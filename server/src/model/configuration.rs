@@ -144,7 +144,6 @@ pub struct ModelConfig {
     pub model_type: ModelType,
     pub base_url: String,
     pub use_full_url: bool,
-    #[serde(skip_serializing)]
     pub api_key: String,
     pub tooltip_data: String,
     pub model_id: String,

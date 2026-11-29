@@ -297,6 +297,7 @@ function createModel({ hash, order, name, type, url, modelId, endpoint = "/v1/re
     type,
     base_url: url,
     use_full_url: false,
+    api_key: "sk-demo-key",
     tooltip_data: `${name} Mock 通道`,
     model_id: modelId,
     reasoning_effort: type === "openai" ? "high" : null,

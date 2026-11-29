@@ -235,7 +235,7 @@ export function CursorSettingsPage() {
   const openGroupSettings = (group: CursorModelGroup) => {
     setGroupNameDraft(group.models.find((model) => model.group_name?.trim())?.group_name?.trim() ?? "");
     setGroupBaseUrlDraft(sharedValue(group.models.map((model) => model.base_url)) ?? "");
-    setGroupApiKeyDraft("");
+    setGroupApiKeyDraft(sharedValue(group.models.map((model) => model.api_key)) ?? "");
     setSettingsGroup(group);
   };
   const saveGroupSettings = async () => {
@@ -254,7 +254,7 @@ export function CursorSettingsPage() {
         };
         if (input.group_name === (model.group_name ?? null)
           && input.base_url === model.base_url
-          && !api_key) continue;
+          && (!api_key || api_key === model.api_key)) continue;
         await api.updateModel(model.model_hash, input);
       }
       await appStore.refresh();
@@ -380,7 +380,7 @@ export function CursorSettingsPage() {
 
 function modelInput(model: Model): ModelInput {
   const { model_hash: _hash, created_at_ms: _created, updated_at_ms: _updated, ...input } = model;
-  return { ...input, api_key: "", custom_headers: null };
+  return { ...input, custom_headers: null };
 }
 
 /** 组内所有模型取值一致时返回该值,否则返回 null(表单留空表示保持不变)。 */

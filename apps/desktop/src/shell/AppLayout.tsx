@@ -13,7 +13,6 @@ import { TooltipTrigger } from "../shared/ui/TooltipTrigger";
 import { flatColorAboutIcon, flatColorAreaChartIcon, flatColorCrystalOscillatorIcon, flatColorSalesPerformanceIcon, flatColorSettingsIcon, refreshIcon } from "../shared/ui/icons";
 import { useMessage } from "../shared/ui/message";
 import { VirtualList } from "../shared/virtual/VirtualList";
-import { useI18n } from "../i18n/store";
 import { appStore, useAppStore } from "../shared/store/appStore";
 import { useUpdateStore } from "../shared/store/updateStore";
 import { workspaceExtensionNeedsAttention } from "../features/models/workspaceExtension";
@@ -27,18 +26,12 @@ type MenuItem =
 
 const keptAlivePages = ["/", "/calls", "/settings", "/harness/cursor", "/plugins"];
 const tutorialReadStorageKey = "cursor-byok:tutorial-read";
-// This repository's README is the user guide; the archived upstream docs site is not.
-const tutorialUrlByLocale = {
-  "zh-CN": "https://github.com/komeadanagito/cursor-byok/blob/main/README-CN.md",
-  "en-US": "https://github.com/komeadanagito/cursor-byok/blob/main/README.md",
-  "pt-BR": "https://github.com/komeadanagito/cursor-byok/blob/main/README.md",
-} as const;
+const tutorialUrl = "https://wcnyg8nymgmy.feishu.cn/docx/LSDydURQroJhpFxpgLcczfaNnBb?from=from_copylink";
 
 export function AppLayout() {
   const { busy, cursorHarness, workspaceExtension } = useAppStore();
   const pluginsNeedAttention = workspaceExtensionNeedsAttention(workspaceExtension);
   const { availableVersion } = useUpdateStore();
-  const { locale } = useI18n();
   const message = useMessage();
   const location = useLocation();
   const [leftActionTarget, setLeftActionTarget] = useState<HTMLDivElement | null>(null);
@@ -64,7 +57,7 @@ export function AppLayout() {
 
   const openTutorial = useCallback(() => {
     setConfirmTutorial(false);
-    void api.openExternalUrl(tutorialUrlByLocale[locale])
+    void api.openExternalUrl(tutorialUrl)
       .then(() => {
         setTutorialRead(true);
         try {
@@ -74,7 +67,7 @@ export function AppLayout() {
         }
       })
       .catch((cause) => message(cause instanceof Error ? cause.message : String(cause)));
-  }, [locale, message]);
+  }, [message]);
 
   return <PageLayout className={styles.root}>
     <Card as="aside" className={styles.menuCard}>

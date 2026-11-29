@@ -27,6 +27,7 @@ export interface Model {
   type: ModelType;
   base_url: string;
   use_full_url: boolean;
+  api_key: string;
   tooltip_data: string;
   model_id: string;
   reasoning_effort: string | null;

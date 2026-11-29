@@ -82,7 +82,7 @@ async fn setup() -> (
 }
 
 #[tokio::test]
-async fn management_model_responses_do_not_echo_saved_credentials() {
+async fn management_model_responses_return_api_key_and_redact_custom_headers() {
     let (router, _, store, _directory) = setup().await;
     let model = store.models().await.unwrap().remove(0);
     let path = format!("/__byok-api__/api/models/{}", model.model_hash);
@@ -98,13 +98,16 @@ async fn management_model_responses_do_not_echo_saved_credentials() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    let assert_redacted = |bytes: &[u8]| {
+    let assert_response = |bytes: &[u8]| {
         let value: Value = serde_json::from_slice(bytes).unwrap();
         let model = if value.is_array() { &value[0] } else { &value };
-        assert!(model.get("api_key").is_none());
+        assert_eq!(
+            model.get("api_key").and_then(Value::as_str),
+            Some("upstream")
+        );
         assert!(model.get("custom_headers").is_none());
     };
-    assert_redacted(body.as_bytes());
+    assert_response(body.as_bytes());
     let (status, body) = send(
         router.clone(),
         "GET",
@@ -114,7 +117,7 @@ async fn management_model_responses_do_not_echo_saved_credentials() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_redacted(body.as_bytes());
+    assert_response(body.as_bytes());
     let mut edited = serde_json::to_value(&input).unwrap();
     edited["display_name"] = "Renamed".into();
     edited.as_object_mut().unwrap().remove("api_key");
