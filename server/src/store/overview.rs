@@ -10,7 +10,7 @@ use crate::{
     Result,
 };
 
-use super::Store;
+use super::{Store, MODEL_TEST_CALL_PREFIX};
 
 const OVERVIEW_DAYS: u64 = 365;
 const MAX_RANGE_BUCKETS: i64 = 60;
@@ -19,10 +19,12 @@ const MINUTE_MS: i64 = 60_000;
 const HOUR_MS: i64 = 60 * MINUTE_MS;
 const DAY_MS: i64 = 24 * HOUR_MS;
 
-/// Time range and model set shared by every overview query; see `bind_filter`.
+/// Time range and model set shared by every overview query, without model
+/// connectivity tests; see `bind_filter`.
 const FILTER_SQL: &str = "(? IS NULL OR c.created_at_ms >= ?)
     AND (? IS NULL OR c.created_at_ms < ?)
-    AND (? IS NULL OR c.model_hash IN (SELECT value FROM json_each(?)))";
+    AND (? IS NULL OR c.model_hash IN (SELECT value FROM json_each(?)))
+    AND c.call_id NOT LIKE ? || '%'";
 
 /// Matches the calls page `outputSpeed`: tokens over the time after the first
 /// text, so a slow first token does not count against generation speed.
@@ -60,6 +62,7 @@ fn bind_filter<'q>(
         .bind(end_ms)
         .bind(model_hashes)
         .bind(model_hashes)
+        .bind(MODEL_TEST_CALL_PREFIX)
 }
 
 impl Store {
@@ -565,6 +568,51 @@ mod tests {
         assert_eq!(overview.metrics.avg_ttft_ms, None);
         assert_eq!(overview.metrics.output_tokens_per_second, None);
         assert!(overview.series.iter().all(|bucket| bucket.calls == 0));
+    }
+
+    /// A connectivity test sends one uncached prompt; counted, it drags the
+    /// cache hit rate and token totals of the model it tested.
+    #[tokio::test]
+    async fn model_connectivity_tests_stay_out_of_the_overview() {
+        let store = store().await;
+        let url = "https://api.anthropic.com/v1/messages";
+        let usage = Usage {
+            input_tokens: Some(100),
+            output_tokens: Some(10),
+            cache_read_tokens: Some(900),
+            ..Usage::default()
+        };
+        record_call(
+            &store,
+            "turn",
+            ProviderType::Anthropic,
+            url,
+            "claude",
+            usage,
+        )
+        .await;
+        let test_call = format!("{MODEL_TEST_CALL_PREFIX}probe");
+        record_call(
+            &store,
+            &test_call,
+            ProviderType::Anthropic,
+            url,
+            "claude",
+            output_usage(5_000, 300),
+        )
+        .await;
+        finish_at(&store, "turn", 1, "completed", Some(100), 500).await;
+        finish_at(&store, &test_call, 2, "completed", Some(100), 500).await;
+
+        let metrics = store
+            .overview(None, None, None, None)
+            .await
+            .unwrap()
+            .metrics;
+        assert_eq!(metrics.llm_calls, 1);
+        assert_eq!(metrics.input_tokens, 100);
+        assert_eq!(metrics.cache_read_tokens, 900);
+        assert_eq!(metrics.output_tokens, 10);
     }
 
     #[tokio::test]

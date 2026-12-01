@@ -1,6 +1,7 @@
 import type {
   CallDetail,
   CursorHarnessStatus,
+  DesktopSettings,
   ExternalApiSettings,
   LlmCall,
   MagpieCatalog,
@@ -47,6 +48,8 @@ const magpieModels: MagpieCatalog["models"] = [
   { id: "google/gemini-2.5-pro", magpie_label: "Gemini 2.5 Pro", context_window: 1_048_576, reasoning: true, modalities: { input: ["text", "image"] } },
   { id: "deepseek/deepseek-v3.2", magpie_label: "DeepSeek V3.2", context_window: 128_000, reasoning: false, modalities: { input: ["text"] } },
 ];
+let remoteEnabled = false;
+let semanticSearchEnabled = true;
 let magpie: MagpieCatalog | null = null;
 let workspaceExtension: WorkspaceExtensionStatus = { state: "missing", installed_version: null, expected_version: "1.1.0", cursor_cli: true };
 const modelPriceMap = new Map<string, ModelPrice>();
@@ -137,6 +140,7 @@ let proxySettings: ProxySettings = {
   has_password: false,
 };
 let tabSettings: TabSettings = { mode: "public", address: "" };
+let desktopSettings: DesktopSettings = { silent_start: false, show_dock_icon: true, language: "" };
 let storage: StatisticsStorage = { call_count: calls.length, trace_count: calls.length };
 
 export function installDemoApi() {
@@ -156,8 +160,25 @@ export function installDemoApi() {
     if (path === "/models" && method === "GET") return json([...models, ...magpieCursorModels()]);
     if (path === "/providers/magpie" && method === "GET") return json(magpie);
     if (path === "/providers/magpie" && method === "POST") {
-      magpie = { port: 18_642, models: magpieModels, disabled: magpie?.disabled ?? ["openai/gpt-5.2-mini", "deepseek/deepseek-v3.2"] };
+      magpie = { port: 18_642, models: magpieModels, disabled: magpie?.disabled ?? ["openai/gpt-5.2-mini", "deepseek/deepseek-v3.2"], aliases: magpie?.aliases ?? {}, protocols: magpie?.protocols ?? {}, group_name: magpie?.group_name ?? null, image_model: magpie?.image_model ?? null };
       return empty();
+    }
+    if (path === "/providers/magpie/customize" && method === "PUT" && magpie) {
+      const input = body as { group_name?: string | null; aliases?: Record<string, string>; protocols?: Record<string, string | null>; image_model?: string };
+      const aliases = { ...magpie.aliases };
+      for (const [id, alias] of Object.entries(input.aliases ?? {})) {
+        if (alias) aliases[id] = alias;
+        else delete aliases[id];
+      }
+      const protocols = { ...magpie.protocols };
+      for (const [id, protocol] of Object.entries(input.protocols ?? {})) {
+        if (protocol) protocols[id] = protocol as MagpieCatalog["protocols"][string];
+        else delete protocols[id];
+      }
+      const group = input.group_name?.trim();
+      const image = input.image_model?.trim();
+      magpie = { ...magpie, aliases, protocols, group_name: input.group_name === undefined ? magpie.group_name : (group && group !== "Magpie" ? group : null), image_model: input.image_model === undefined ? magpie.image_model : (image || null) };
+      return json(magpie);
     }
     if (path === "/providers/magpie" && method === "DELETE") {
       magpie = null;
@@ -263,8 +284,29 @@ export function installDemoApi() {
       tabSettings = body as TabSettings;
       return json(tabSettings);
     }
-    if (path === "/settings/desktop" && method === "GET") return json({ silent_start: false, show_dock_icon: true });
-    if (path === "/settings/desktop") return json(body);
+    if (path === "/settings/desktop" && method === "GET") return json(desktopSettings);
+    if (path === "/settings/desktop") {
+      desktopSettings = body as typeof desktopSettings;
+      return json(desktopSettings);
+    }
+    if (path === "/settings/desktop/language") {
+      desktopSettings = { ...desktopSettings, language: (body as { language?: string } | null)?.language ?? "" };
+      return json(desktopSettings);
+    }
+    if (path === "/settings/semantic-search") {
+      if (method === "PUT") semanticSearchEnabled = Boolean((body as { enabled?: unknown } | null)?.enabled);
+      return json({ enabled: semanticSearchEnabled });
+    }
+    if (path === "/browser-devtools") return json({ connected: false });
+    if (path === "/remote" || path === "/remote/relay") {
+      if (path === "/remote" && method === "PUT") remoteEnabled = Boolean((body as { enabled?: unknown } | null)?.enabled);
+      return json({ enabled: remoteEnabled, cloudflared: true, cursor: remoteEnabled, devices: [], relay: { address: "https://relay-hk1.baocode.dev", token: "" }, public_relay: "https://relay-hk1.baocode.dev", error: null });
+    }
+    if (path === "/remote/pairing") {
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" fill="#fff"/><rect x="4" y="4" width="6" height="6"/><rect x="14" y="4" width="6" height="6"/><rect x="4" y="14" width="6" height="6"/></svg>`;
+      return json({ app: { link: "cnod://demo-pair", svg }, web: { link: "https://example.trycloudflare.com/#demo-pair", svg } });
+    }
+    if (path.startsWith("/remote/devices/")) return empty();
     if (path === "/desktop/open-external-url") {
       const target = (body as { url?: string } | null)?.url;
       if (target) {

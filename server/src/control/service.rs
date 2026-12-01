@@ -32,6 +32,7 @@ use crate::{
 #[derive(Clone)]
 pub struct ControlService {
     pub(super) magpie: crate::provider::magpie::Magpie,
+    remote: crate::remote::RemoteControl,
     store: Store,
     cursor_harness: CursorHarness,
     provider: Arc<dyn Provider>,
@@ -151,11 +152,13 @@ impl ControlService {
         plugin_runtime: PluginRuntime,
         plugins: PluginRegistry,
         clients: crate::network::NetworkClients,
+        remote: crate::remote::RemoteControl,
         app_version: String,
     ) -> Result<Self> {
         Ok(Self {
             cursor_harness: CursorHarness::new(store.clone(), app_version.clone())?,
             magpie: crate::provider::magpie::Magpie::managed(store.clone())?,
+            remote,
             store,
             provider,
             plugin_runtime,
@@ -168,6 +171,10 @@ impl ControlService {
 
     pub(crate) fn magpie(&self) -> &crate::provider::magpie::Magpie {
         &self.magpie
+    }
+
+    pub(crate) fn remote(&self) -> &crate::remote::RemoteControl {
+        &self.remote
     }
 
     pub fn cursor_harness(&self) -> &CursorHarness {
@@ -477,7 +484,11 @@ impl ControlService {
             configured.configure(&mut model);
             model.max_output_tokens = Some(configured.max_output_tokens().unwrap_or(65_536));
         }
-        let call_id = format!("model-test-{}", uuid::Uuid::new_v4());
+        let call_id = format!(
+            "{}{}",
+            crate::store::MODEL_TEST_CALL_PREFIX,
+            uuid::Uuid::new_v4()
+        );
         let invocation = ModelInvocation {
             call_id: call_id.clone(),
             run_id: call_id.clone(),
@@ -835,6 +846,18 @@ impl ControlService {
 
     pub async fn set_desktop_settings(&self, settings: DesktopSettings) -> Result<()> {
         self.store.set_desktop_settings(settings).await
+    }
+
+    pub async fn set_desktop_language(&self, language: &str) -> Result<DesktopSettings> {
+        self.store.set_desktop_language(language).await
+    }
+
+    pub async fn semantic_search_enabled(&self) -> Result<bool> {
+        self.store.semantic_search_enabled().await
+    }
+
+    pub async fn set_semantic_search_enabled(&self, enabled: bool) -> Result<()> {
+        self.store.set_semantic_search_enabled(enabled).await
     }
 
     pub async fn vision_settings(&self) -> Result<crate::store::VisionSettings> {

@@ -169,7 +169,8 @@ fn tool_identifier(name: &str, dynamic_tools: &HashSet<String>) -> String {
         return name.into();
     }
     match name {
-        "CallMcpTool" | "SembleSearch" | "SembleFindRelated" => "MCP".into(),
+        "CallMcpTool" => "MCP".into(),
+        "SemanticSearch" => "SEMANTIC_SEARCH_FULL".into(),
         "CreatePlan" => "CREATE_PLAN_V2".into(),
         "UpdateCurrentStep" => "COMMUNICATE_UPDATE".into(),
         _ => name
@@ -215,16 +216,36 @@ fn wire_content(content: &ProjectedContent, model: &str) -> Result<Value> {
             calls,
         } => {
             let mut parts = Vec::new();
+            let signatures = replay_state
+                .as_ref()
+                .map(encode_replay_signatures)
+                .transpose()?
+                .unwrap_or_default();
             if !thinking.is_empty() || replay_state.is_some() {
-                let mut reasoning = json!({
-                    "type": "reasoning",
-                    "text": thinking,
-                    "providerOptions": {"cursor": {"modelName": model}},
-                });
-                if let Some(replay_state) = replay_state {
-                    reasoning["signature"] = Value::String(encode_replay_state(replay_state)?);
+                if signatures.len() <= 1 {
+                    let mut reasoning = json!({
+                        "type": "reasoning",
+                        "text": thinking,
+                        "providerOptions": {"cursor": {"modelName": model}},
+                    });
+                    if let Some(signature) = signatures.first() {
+                        reasoning["signature"] = Value::String(signature.clone());
+                    }
+                    parts.push(reasoning);
+                } else {
+                    // Several opaque segments: the signature carrier is one
+                    // reasoning part per segment, so each survives the commit
+                    // byte for byte. The thinking text they summarize lives on
+                    // the first part; hydration concatenates it back.
+                    for (index, signature) in signatures.iter().enumerate() {
+                        parts.push(json!({
+                            "type": "reasoning",
+                            "text": if index == 0 { thinking.as_str() } else { "" },
+                            "providerOptions": {"cursor": {"modelName": model}},
+                            "signature": signature,
+                        }));
+                    }
                 }
-                parts.push(reasoning);
             }
             if !text.is_empty() {
                 parts.push(json!({"type":"text", "text":text}));
@@ -250,18 +271,31 @@ fn wire_content(content: &ProjectedContent, model: &str) -> Result<Value> {
     })
 }
 
-fn encode_replay_state(replay_state: &crate::model::ProviderReplayState) -> Result<String> {
+/// The signatures a replay state re-encodes to. A provider envelope is one
+/// self-describing signature. Opaque segments are Cursor's own values: a
+/// single legacy string, or the ordered list hydration assembled when one
+/// assistant message carried several of them.
+fn encode_replay_signatures(
+    replay_state: &crate::model::ProviderReplayState,
+) -> Result<Vec<String>> {
     if replay_state.provider_kind == "cursor_opaque" {
-        return replay_state
-            .value
-            .as_str()
-            .map(str::to_string)
-            .ok_or_else(|| Error::Protocol("Cursor opaque replay state is not a string".into()));
+        let values: Vec<&Value> = match &replay_state.value {
+            Value::Array(segments) => segments.iter().collect(),
+            single => vec![single],
+        };
+        return values
+            .into_iter()
+            .map(|value| {
+                value.as_str().map(str::to_string).ok_or_else(|| {
+                    Error::Protocol("Cursor opaque replay state is not a string".into())
+                })
+            })
+            .collect();
     }
-    Ok(format!(
+    Ok(vec![format!(
         "{REPLAY_ENVELOPE_PREFIX}{}",
         STANDARD.encode(serde_json::to_vec(replay_state)?)
-    ))
+    )])
 }
 
 fn role_name(role: &Role) -> &'static str {

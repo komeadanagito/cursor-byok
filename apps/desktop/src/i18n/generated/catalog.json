@@ -33,7 +33,7 @@
       "refs": [
         {
           "file": "features/calls/CallsPage.tsx",
-          "line": 50,
+          "line": 54,
           "column": 101
         }
       ]
@@ -106,7 +106,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 187,
+          "line": 188,
           "column": 82
         },
         {
@@ -143,8 +143,20 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 166,
+          "line": 168,
           "column": 27
+        }
+      ]
+    },
+    "064d5346ac53f298": {
+      "source": "在 Cursor BYOK App 里扫码。10 分钟内有效，只能配对一台手机；拿到它的人可以操作你的 Cursor，不要转发。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/RemoteControlCard.tsx",
+          "line": 103,
+          "column": 84
         }
       ]
     },
@@ -155,7 +167,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 345,
+          "line": 354,
           "column": 21
         }
       ]
@@ -200,7 +212,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 404,
+          "line": 406,
           "column": 73
         }
       ]
@@ -215,7 +227,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 252,
+          "line": 261,
           "column": 12
         }
       ]
@@ -239,8 +251,20 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 415,
+          "line": 417,
           "column": 89
+        }
+      ]
+    },
+    "09a25f2b0f91bd8e": {
+      "source": "手机遥控",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/RemoteControlCard.tsx",
+          "line": 87,
+          "column": 29
         }
       ]
     },
@@ -302,7 +326,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 104,
+          "line": 105,
           "column": 38
         }
       ]
@@ -314,7 +338,7 @@
       "refs": [
         {
           "file": "features/calls/CallsPage.tsx",
-          "line": 51,
+          "line": 55,
           "column": 47
         }
       ]
@@ -326,8 +350,8 @@
       "refs": [
         {
           "file": "features/models/MagpieProvider.tsx",
-          "line": 93,
-          "column": 12
+          "line": 116,
+          "column": 51
         }
       ]
     },
@@ -338,7 +362,7 @@
       "refs": [
         {
           "file": "features/calls/CallList.tsx",
-          "line": 46,
+          "line": 49,
           "column": 70
         }
       ]
@@ -350,7 +374,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 286,
+          "line": 288,
           "column": 26
         }
       ]
@@ -379,6 +403,40 @@
           "file": "features/calls/ModelPricesCard.tsx",
           "line": 56,
           "column": 15
+        }
+      ]
+    },
+    "0e69b9774b0e5f77": {
+      "source": "开启手机遥控",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/RemoteControlCard.tsx",
+          "line": 91,
+          "column": 20
+        },
+        {
+          "file": "features/settings/RemoteControlCard.tsx",
+          "line": 94,
+          "column": 24
+        }
+      ]
+    },
+    "0e71729a688f4618": {
+      "source": "访问协议",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/MagpieProvider.tsx",
+          "line": 259,
+          "column": 23
+        },
+        {
+          "file": "features/models/MagpieProvider.tsx",
+          "line": 260,
+          "column": 71
         }
       ]
     },
@@ -428,6 +486,20 @@
         }
       ]
     },
+    "10c618d09e95055b": {
+      "source": "网关原生支持：{endpoints}",
+      "kind": "template",
+      "placeholders": [
+        "endpoints"
+      ],
+      "refs": [
+        {
+          "file": "features/models/MagpieProvider.tsx",
+          "line": 259,
+          "column": 49
+        }
+      ]
+    },
     "124be3f86f197802": {
       "source": "Token 消耗",
       "kind": "text",
@@ -452,7 +524,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 414,
+          "line": 416,
           "column": 36
         }
       ]
@@ -464,8 +536,20 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 335,
+          "line": 337,
           "column": 213
+        }
+      ]
+    },
+    "13a46616e16fe5e6": {
+      "source": "未知错误",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "shared/ui/ErrorBoundary.tsx",
+          "line": 43,
+          "column": 42
         }
       ]
     },
@@ -529,7 +613,7 @@
       "refs": [
         {
           "file": "features/plugins/WorkspaceSearchEntry.tsx",
-          "line": 48,
+          "line": 75,
           "column": 74
         }
       ]
@@ -563,17 +647,17 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 340,
+          "line": 342,
           "column": 51
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 340,
+          "line": 342,
           "column": 130
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 355,
+          "line": 357,
           "column": 74
         }
       ]
@@ -599,7 +683,7 @@
       "refs": [
         {
           "file": "features/plugins/WorkspaceSearchEntry.tsx",
-          "line": 55,
+          "line": 82,
           "column": 9
         }
       ]
@@ -647,7 +731,7 @@
       "refs": [
         {
           "file": "features/plugins/WorkspaceSearchEntry.tsx",
-          "line": 87,
+          "line": 124,
           "column": 41
         },
         {
@@ -681,7 +765,7 @@
       "refs": [
         {
           "file": "features/calls/CallsPage.tsx",
-          "line": 51,
+          "line": 55,
           "column": 115
         }
       ]
@@ -713,7 +797,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 176,
+          "line": 185,
           "column": 23
         },
         {
@@ -759,7 +843,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 377,
+          "line": 379,
           "column": 52
         }
       ]
@@ -771,7 +855,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 290,
+          "line": 292,
           "column": 131
         }
       ]
@@ -809,18 +893,30 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 74,
+          "line": 75,
           "column": 42
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 192,
+          "line": 193,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 219,
+          "line": 220,
           "column": 58
+        }
+      ]
+    },
+    "1cc261361b1d391b": {
+      "source": "这个渠道下的模型在 Cursor 里都归到这个组名下；清空或填 Magpie 恢复默认",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/MagpieProvider.tsx",
+          "line": 229,
+          "column": 40
         }
       ]
     },
@@ -935,7 +1031,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 408,
+          "line": 410,
           "column": 89
         }
       ]
@@ -947,7 +1043,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 262,
+          "line": 264,
           "column": 43
         }
       ]
@@ -964,6 +1060,18 @@
         }
       ]
     },
+    "22bd81a0f7a133d4": {
+      "source": "配对手机",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/RemoteControlCard.tsx",
+          "line": 87,
+          "column": 170
+        }
+      ]
+    },
     "22c6b4eb4caee6ae": {
       "source": "代理设置已保存",
       "kind": "text",
@@ -971,7 +1079,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 129,
+          "line": 130,
           "column": 15
         }
       ]
@@ -983,7 +1091,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 333,
+          "line": 335,
           "column": 136
         }
       ]
@@ -995,7 +1103,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 313,
+          "line": 315,
           "column": 24
         }
       ]
@@ -1023,7 +1131,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 329,
+          "line": 338,
           "column": 122
         }
       ]
@@ -1071,7 +1179,7 @@
       "refs": [
         {
           "file": "features/calls/CallList.tsx",
-          "line": 127,
+          "line": 130,
           "column": 99
         }
       ]
@@ -1135,7 +1243,7 @@
       "refs": [
         {
           "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 66,
+          "line": 68,
           "column": 19
         }
       ]
@@ -1152,7 +1260,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 407,
+          "line": 409,
           "column": 186
         }
       ]
@@ -1181,12 +1289,12 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 345,
+          "line": 347,
           "column": 20
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 377,
+          "line": 379,
           "column": 76
         },
         {
@@ -1196,7 +1304,7 @@
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 309,
+          "line": 318,
           "column": 70
         },
         {
@@ -1211,7 +1319,7 @@
         },
         {
           "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 85,
+          "line": 87,
           "column": 20
         },
         {
@@ -1220,13 +1328,18 @@
           "column": 66
         },
         {
+          "file": "features/settings/RemoteControlCard.tsx",
+          "line": 114,
+          "column": 86
+        },
+        {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 183,
+          "line": 184,
           "column": 81
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 305,
+          "line": 307,
           "column": 22
         },
         {
@@ -1251,7 +1364,7 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 128,
+          "line": 122,
           "column": 20
         }
       ]
@@ -1263,7 +1376,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 344,
+          "line": 346,
           "column": 14
         }
       ]
@@ -1306,8 +1419,20 @@
       "refs": [
         {
           "file": "features/models/MagpieProvider.tsx",
-          "line": 106,
-          "column": 35
+          "line": 129,
+          "column": 37
+        }
+      ]
+    },
+    "2dfd9ac9fcd54e3f": {
+      "source": "已开启代码检索优化，新的对话生效",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/plugins/WorkspaceSearchEntry.tsx",
+          "line": 40,
+          "column": 22
         }
       ]
     },
@@ -1346,7 +1471,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 421,
+          "line": 423,
           "column": 70
         }
       ]
@@ -1358,7 +1483,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 153,
+          "line": 154,
           "column": 15
         }
       ]
@@ -1370,12 +1495,12 @@
       "refs": [
         {
           "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 76,
+          "line": 78,
           "column": 24
         },
         {
           "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 86,
+          "line": 88,
           "column": 33
         }
       ]
@@ -1399,7 +1524,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 127,
+          "line": 121,
           "column": 14
         }
       ]
@@ -1421,7 +1546,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 377,
+          "line": 379,
           "column": 99
         },
         {
@@ -1479,7 +1604,7 @@
       "refs": [
         {
           "file": "features/plugins/WorkspaceSearchEntry.tsx",
-          "line": 87,
+          "line": 124,
           "column": 81
         }
       ]
@@ -1496,6 +1621,18 @@
         }
       ]
     },
+    "30b1607cf0c59c0c": {
+      "source": "配对的手机可以让 Cursor 在这台电脑上运行命令。Cursor BYOK 接管 Cursor 期间，Cursor 自带的远程控制一直由 Cursor BYOK 应答。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/RemoteControlCard.tsx",
+          "line": 116,
+          "column": 8
+        }
+      ]
+    },
     "3260348163d03b8e": {
       "source": "留空保持不变",
       "kind": "text",
@@ -1508,12 +1645,12 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 370,
+          "line": 372,
           "column": 35
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 373,
+          "line": 375,
           "column": 41
         }
       ]
@@ -1559,7 +1696,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 247,
+          "line": 249,
           "column": 27
         }
       ]
@@ -1607,7 +1744,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 406,
+          "line": 408,
           "column": 137
         }
       ]
@@ -1651,7 +1788,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 315,
+          "line": 317,
           "column": 42
         }
       ]
@@ -1663,7 +1800,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 277,
+          "line": 286,
           "column": 32
         }
       ]
@@ -1723,7 +1860,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 297,
+          "line": 299,
           "column": 14
         }
       ]
@@ -1735,8 +1872,8 @@
       "refs": [
         {
           "file": "features/models/MagpieProvider.tsx",
-          "line": 133,
-          "column": 92
+          "line": 157,
+          "column": 94
         },
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
@@ -1757,7 +1894,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 247,
+          "line": 249,
           "column": 39
         }
       ]
@@ -1769,7 +1906,7 @@
       "refs": [
         {
           "file": "features/plugins/WorkspaceSearchEntry.tsx",
-          "line": 54,
+          "line": 81,
           "column": 9
         }
       ]
@@ -1796,7 +1933,7 @@
       "refs": [
         {
           "file": "features/plugins/WorkspaceSearchEntry.tsx",
-          "line": 42,
+          "line": 69,
           "column": 10
         }
       ]
@@ -1834,12 +1971,12 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 254,
+          "line": 256,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 260,
+          "line": 262,
           "column": 26
         }
       ]
@@ -1853,6 +1990,11 @@
           "file": "features/plugins/MagpieEntry.tsx",
           "line": 34,
           "column": 46
+        },
+        {
+          "file": "features/settings/BrowserDevToolsCard.tsx",
+          "line": 49,
+          "column": 97
         }
       ]
     },
@@ -1865,7 +2007,7 @@
       "refs": [
         {
           "file": "features/plugins/WorkspaceSearchEntry.tsx",
-          "line": 29,
+          "line": 56,
           "column": 26
         }
       ]
@@ -1889,7 +2031,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 335,
+          "line": 337,
           "column": 199
         }
       ]
@@ -1901,18 +2043,23 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 361,
+          "line": 363,
           "column": 80
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 309,
+          "line": 318,
           "column": 80
         },
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
           "line": 499,
           "column": 82
+        },
+        {
+          "file": "features/settings/RemoteControlCard.tsx",
+          "line": 157,
+          "column": 34
         }
       ]
     },
@@ -1923,7 +2070,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 123,
+          "line": 132,
           "column": 68
         }
       ]
@@ -1935,7 +2082,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 160,
+          "line": 161,
           "column": 66
         }
       ]
@@ -1947,8 +2094,20 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 280,
+          "line": 282,
           "column": 52
+        }
+      ]
+    },
+    "413068f0bf1ee31d": {
+      "source": "手机和电脑不在同一网络时，由 BaoCode 的公共中继转发，它读不到对话内容。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/RemoteControlCard.tsx",
+          "line": 142,
+          "column": 13
         }
       ]
     },
@@ -1981,7 +2140,7 @@
       "refs": [
         {
           "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 65,
+          "line": 67,
           "column": 20
         }
       ]
@@ -2010,18 +2169,6 @@
         }
       ]
     },
-    "44a7180294593ce1": {
-      "source": "把配对码粘贴到 Chrome 扩展，再共享要调试的标签页。重新配对会替换旧连接。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/BrowserDevToolsCard.tsx",
-          "line": 31,
-          "column": 19
-        }
-      ]
-    },
     "461d6a57900c2ed7": {
       "source": "连通性测试失败：{error}",
       "kind": "template",
@@ -2031,7 +2178,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 175,
+          "line": 177,
           "column": 27
         }
       ]
@@ -2132,6 +2279,11 @@
       "placeholders": [],
       "refs": [
         {
+          "file": "features/settings/BrowserDevToolsCard.tsx",
+          "line": 49,
+          "column": 62
+        },
+        {
           "file": "features/settings/CommitSettingsCard.tsx",
           "line": 166,
           "column": 8
@@ -2192,7 +2344,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 407,
+          "line": 409,
           "column": 34
         }
       ]
@@ -2219,7 +2371,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 355,
+          "line": 357,
           "column": 703
         }
       ]
@@ -2231,7 +2383,7 @@
       "refs": [
         {
           "file": "features/calls/CallsPage.tsx",
-          "line": 42,
+          "line": 46,
           "column": 43
         },
         {
@@ -2251,7 +2403,7 @@
       "refs": [
         {
           "file": "features/models/MagpieProvider.tsx",
-          "line": 19,
+          "line": 32,
           "column": 34
         },
         {
@@ -2282,7 +2434,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 308,
+          "line": 317,
           "column": 12
         }
       ]
@@ -2306,7 +2458,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 123,
+          "line": 132,
           "column": 46
         }
       ]
@@ -2330,8 +2482,8 @@
       "refs": [
         {
           "file": "features/models/MagpieProvider.tsx",
-          "line": 125,
-          "column": 91
+          "line": 149,
+          "column": 93
         }
       ]
     },
@@ -2342,7 +2494,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 95,
+          "line": 89,
           "column": 67
         }
       ]
@@ -2354,8 +2506,8 @@
       "refs": [
         {
           "file": "features/calls/CallList.tsx",
-          "line": 117,
-          "column": 131
+          "line": 120,
+          "column": 150
         }
       ]
     },
@@ -2383,7 +2535,7 @@
       "refs": [
         {
           "file": "features/calls/CallList.tsx",
-          "line": 43,
+          "line": 46,
           "column": 16
         }
       ]
@@ -2421,6 +2573,11 @@
           "column": 166
         },
         {
+          "file": "features/settings/RemoteControlCard.tsx",
+          "line": 156,
+          "column": 37
+        },
+        {
           "file": "features/settings/TabSettingsCard.tsx",
           "line": 32,
           "column": 12
@@ -2453,7 +2610,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 212,
+          "line": 214,
           "column": 13
         }
       ]
@@ -2477,12 +2634,12 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 319,
+          "line": 321,
           "column": 68
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 115,
+          "line": 109,
           "column": 51
         }
       ]
@@ -2506,7 +2663,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 181,
+          "line": 182,
           "column": 26
         }
       ]
@@ -2530,7 +2687,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 270,
+          "line": 272,
           "column": 47
         }
       ]
@@ -2571,7 +2728,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 340,
+          "line": 342,
           "column": 63
         }
       ]
@@ -2593,7 +2750,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 407,
+          "line": 409,
           "column": 83
         }
       ]
@@ -2605,17 +2762,17 @@
       "refs": [
         {
           "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 76,
+          "line": 78,
           "column": 36
         },
         {
           "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 86,
+          "line": 88,
           "column": 45
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 240,
+          "line": 242,
           "column": 78
         }
       ]
@@ -2629,7 +2786,7 @@
       "refs": [
         {
           "file": "features/calls/CallList.tsx",
-          "line": 60,
+          "line": 63,
           "column": 8
         }
       ]
@@ -2663,7 +2820,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 244,
+          "line": 246,
           "column": 21
         }
       ]
@@ -2718,7 +2875,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 334,
+          "line": 336,
           "column": 124
         }
       ]
@@ -2732,6 +2889,11 @@
           "file": "features/plugins/MagpieEntry.tsx",
           "line": 35,
           "column": 72
+        },
+        {
+          "file": "features/settings/BrowserDevToolsCard.tsx",
+          "line": 49,
+          "column": 86
         }
       ]
     },
@@ -2754,7 +2916,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 301,
+          "line": 310,
           "column": 7
         }
       ]
@@ -2879,15 +3041,15 @@
         }
       ]
     },
-    "613278f1a398e7f3": {
-      "source": "已开始导出，请选择保存位置",
+    "6135d4159e892541": {
+      "source": "移除",
       "kind": "text",
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 28,
-          "column": 13
+          "file": "features/settings/RemoteControlCard.tsx",
+          "line": 111,
+          "column": 86
         }
       ]
     },
@@ -3003,7 +3165,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 610,
+          "line": 662,
           "column": 43
         }
       ]
@@ -3015,7 +3177,7 @@
       "refs": [
         {
           "file": "features/calls/CallList.tsx",
-          "line": 45,
+          "line": 48,
           "column": 41
         }
       ]
@@ -3058,7 +3220,7 @@
       "refs": [
         {
           "file": "features/calls/CallsPage.tsx",
-          "line": 55,
+          "line": 59,
           "column": 25
         }
       ]
@@ -3101,6 +3263,18 @@
         }
       ]
     },
+    "662c63f064b5cdb4": {
+      "source": "跟随网关",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/MagpieProvider.tsx",
+          "line": 25,
+          "column": 23
+        }
+      ]
+    },
     "67b5ca9b62f36c21": {
       "source": "这不是 cursor-byok 的迁移文件",
       "kind": "text",
@@ -3108,7 +3282,7 @@
       "refs": [
         {
           "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 38,
+          "line": 40,
           "column": 17
         }
       ]
@@ -3137,8 +3311,25 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 104,
+          "line": 105,
           "column": 55
+        }
+      ]
+    },
+    "6817123d40b3e00e": {
+      "source": "代码检索优化",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/plugins/WorkspaceSearchEntry.tsx",
+          "line": 92,
+          "column": 50
+        },
+        {
+          "file": "features/plugins/WorkspaceSearchEntry.tsx",
+          "line": 103,
+          "column": 22
         }
       ]
     },
@@ -3161,7 +3352,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 61,
+          "line": 55,
           "column": 47
         }
       ]
@@ -3185,7 +3376,7 @@
       "refs": [
         {
           "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 96,
+          "line": 98,
           "column": 45
         }
       ]
@@ -3282,8 +3473,25 @@
       "refs": [
         {
           "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 73,
+          "line": 75,
           "column": 19
+        }
+      ]
+    },
+    "715ce81251a45319": {
+      "source": "中继",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/RemoteControlCard.tsx",
+          "line": 150,
+          "column": 18
+        },
+        {
+          "file": "features/settings/RemoteControlCard.tsx",
+          "line": 154,
+          "column": 28
         }
       ]
     },
@@ -3299,7 +3507,7 @@
         },
         {
           "file": "features/calls/CallList.tsx",
-          "line": 44,
+          "line": 47,
           "column": 16
         }
       ]
@@ -3311,7 +3519,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 332,
+          "line": 334,
           "column": 105
         }
       ]
@@ -3323,12 +3531,12 @@
       "refs": [
         {
           "file": "shared/store/appStore.ts",
-          "line": 246,
+          "line": 259,
           "column": 23
         },
         {
           "file": "shared/store/appStore.ts",
-          "line": 253,
+          "line": 266,
           "column": 25
         }
       ]
@@ -3340,7 +3548,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 171,
+          "line": 172,
           "column": 16
         }
       ]
@@ -3388,8 +3596,8 @@
       "refs": [
         {
           "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 68,
-          "column": 59
+          "line": 70,
+          "column": 72
         }
       ]
     },
@@ -3412,7 +3620,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 272,
+          "line": 274,
           "column": 26
         }
       ]
@@ -3448,7 +3656,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 605,
+          "line": 657,
           "column": 43
         }
       ]
@@ -3465,6 +3673,18 @@
         }
       ]
     },
+    "7b350e685e43e75e": {
+      "source": "浏览器用的隧道没有连上，App 不受影响。要用浏览器请重新开启。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/RemoteControlCard.tsx",
+          "line": 98,
+          "column": 59
+        }
+      ]
+    },
     "7ba2d6728fe2531b": {
       "source": "确认清理",
       "kind": "text",
@@ -3472,7 +3692,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 306,
+          "line": 308,
           "column": 23
         }
       ]
@@ -3484,7 +3704,7 @@
       "refs": [
         {
           "file": "features/plugins/WorkspaceSearchEntry.tsx",
-          "line": 83,
+          "line": 120,
           "column": 14
         }
       ]
@@ -3508,7 +3728,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 344,
+          "line": 353,
           "column": 31
         }
       ]
@@ -3537,7 +3757,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 402,
+          "line": 404,
           "column": 67
         }
       ]
@@ -3549,7 +3769,7 @@
       "refs": [
         {
           "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 61,
+          "line": 63,
           "column": 29
         }
       ]
@@ -3575,7 +3795,7 @@
       "refs": [
         {
           "file": "App.tsx",
-          "line": 62,
+          "line": 63,
           "column": 21
         }
       ]
@@ -3587,7 +3807,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 147,
+          "line": 148,
           "column": 83
         }
       ]
@@ -3640,18 +3860,6 @@
         }
       ]
     },
-    "801ad7eb1183d8f0": {
-      "source": "工作区搜索",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/WorkspaceSearchEntry.tsx",
-          "line": 65,
-          "column": 50
-        }
-      ]
-    },
     "802b0faf0ceb513e": {
       "source": "{label} 剩余 {percent}%",
       "kind": "template",
@@ -3674,7 +3882,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 149,
+          "line": 158,
           "column": 7
         }
       ]
@@ -3686,7 +3894,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 543,
+          "line": 594,
           "column": 21
         }
       ]
@@ -3698,8 +3906,20 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 116,
+          "line": 125,
           "column": 25
+        }
+      ]
+    },
+    "835393b2b33bb979": {
+      "source": "装好扩展就会自动连接，不用配对。Cursor 会自己打开网页，或把你已打开的网页放进蓝色「Cursor」标签组；拖出标签组就收回了。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/BrowserDevToolsCard.tsx",
+          "line": 47,
+          "column": 19
         }
       ]
     },
@@ -3713,7 +3933,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 210,
+          "line": 212,
           "column": 11
         }
       ]
@@ -3728,7 +3948,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 329,
+          "line": 338,
           "column": 20
         }
       ]
@@ -3822,7 +4042,7 @@
       "refs": [
         {
           "file": "features/plugins/WorkspaceSearchEntry.tsx",
-          "line": 76,
+          "line": 113,
           "column": 12
         }
       ]
@@ -3870,7 +4090,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 341,
+          "line": 350,
           "column": 32
         }
       ]
@@ -3945,7 +4165,7 @@
         },
         {
           "file": "features/calls/CallList.tsx",
-          "line": 42,
+          "line": 45,
           "column": 16
         }
       ]
@@ -3957,7 +4177,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 57,
+          "line": 51,
           "column": 29
         }
       ]
@@ -3969,8 +4189,20 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 243,
+          "line": 245,
           "column": 22
+        }
+      ]
+    },
+    "8da97ddda990e7c4": {
+      "source": "开启",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/RemoteControlCard.tsx",
+          "line": 114,
+          "column": 109
         }
       ]
     },
@@ -4024,20 +4256,8 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 422,
+          "line": 424,
           "column": 87
-        }
-      ]
-    },
-    "90d2e06881e1accb": {
-      "source": "已复制 Chrome 扩展配对码",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/BrowserDevToolsCard.tsx",
-          "line": 19,
-          "column": 15
         }
       ]
     },
@@ -4060,7 +4280,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 55,
+          "line": 49,
           "column": 39
         }
       ]
@@ -4072,7 +4292,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 265,
+          "line": 274,
           "column": 18
         }
       ]
@@ -4084,7 +4304,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 163,
+          "line": 164,
           "column": 7
         }
       ]
@@ -4110,12 +4330,12 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 319,
+          "line": 321,
           "column": 79
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 115,
+          "line": 109,
           "column": 62
         }
       ]
@@ -4139,7 +4359,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 343,
+          "line": 352,
           "column": 31
         }
       ]
@@ -4151,7 +4371,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 377,
+          "line": 379,
           "column": 250
         }
       ]
@@ -4168,6 +4388,18 @@
         }
       ]
     },
+    "9563a41fe17a8824": {
+      "source": "网关会为不在原生协议里的请求做转换",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/MagpieProvider.tsx",
+          "line": 259,
+          "column": 98
+        }
+      ]
+    },
     "95e35aabd9a9ffa8": {
       "source": "内置",
       "kind": "text",
@@ -4180,7 +4412,7 @@
         },
         {
           "file": "features/plugins/WorkspaceSearchEntry.tsx",
-          "line": 66,
+          "line": 93,
           "column": 50
         }
       ]
@@ -4192,7 +4424,7 @@
       "refs": [
         {
           "file": "features/plugins/WorkspaceSearchEntry.tsx",
-          "line": 52,
+          "line": 79,
           "column": 7
         }
       ]
@@ -4365,7 +4597,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 133,
+          "line": 127,
           "column": 11
         }
       ]
@@ -4389,7 +4621,7 @@
       "refs": [
         {
           "file": "features/plugins/WorkspaceSearchEntry.tsx",
-          "line": 23,
+          "line": 50,
           "column": 15
         }
       ]
@@ -4423,7 +4655,7 @@
       "refs": [
         {
           "file": "features/settings/BrowserDevToolsCard.tsx",
-          "line": 26,
+          "line": 42,
           "column": 29
         }
       ]
@@ -4440,6 +4672,18 @@
         }
       ]
     },
+    "9d75415fec61c71d": {
+      "source": "关掉再打开手机遥控后生效。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/RemoteControlCard.tsx",
+          "line": 151,
+          "column": 47
+        }
+      ]
+    },
     "9db205c6055bacc4": {
       "source": "插件运行时初始化失败",
       "kind": "text",
@@ -4447,12 +4691,12 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 109,
+          "line": 118,
           "column": 9
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 303,
+          "line": 312,
           "column": 9
         }
       ]
@@ -4490,7 +4734,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 89,
+          "line": 98,
           "column": 11
         }
       ]
@@ -4502,7 +4746,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 342,
+          "line": 351,
           "column": 30
         }
       ]
@@ -4516,7 +4760,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 178,
+          "line": 187,
           "column": 17
         },
         {
@@ -4538,20 +4782,8 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 251,
+          "line": 253,
           "column": 26
-        }
-      ]
-    },
-    "9f75c59d45e2a160": {
-      "source": "配对 Chrome 扩展",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/BrowserDevToolsCard.tsx",
-          "line": 30,
-          "column": 20
         }
       ]
     },
@@ -4586,7 +4818,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 66,
+          "line": 67,
           "column": 34
         }
       ]
@@ -4600,7 +4832,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 221,
+          "line": 223,
           "column": 22
         }
       ]
@@ -4614,6 +4846,18 @@
           "file": "shared/ui/FormControls.tsx",
           "line": 15,
           "column": 81
+        }
+      ]
+    },
+    "a15d88d5b564acd8": {
+      "source": "中继地址",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/RemoteControlCard.tsx",
+          "line": 162,
+          "column": 25
         }
       ]
     },
@@ -4653,12 +4897,12 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 355,
+          "line": 357,
           "column": 432
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 364,
+          "line": 366,
           "column": 193
         },
         {
@@ -4682,8 +4926,13 @@
           "column": 103
         },
         {
+          "file": "features/settings/RemoteControlCard.tsx",
+          "line": 168,
+          "column": 85
+        },
+        {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 184,
+          "line": 185,
           "column": 133
         },
         {
@@ -4710,8 +4959,8 @@
       "refs": [
         {
           "file": "features/models/MagpieProvider.tsx",
-          "line": 121,
-          "column": 85
+          "line": 145,
+          "column": 87
         }
       ]
     },
@@ -4748,8 +4997,32 @@
       "refs": [
         {
           "file": "features/calls/CallList.tsx",
-          "line": 35,
+          "line": 38,
           "column": 73
+        }
+      ]
+    },
+    "a421b6c30b03e85a": {
+      "source": "用你自己的 iroh 中继转发，它读不到对话内容。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/RemoteControlCard.tsx",
+          "line": 143,
+          "column": 13
+        }
+      ]
+    },
+    "a46928d3ed8de668": {
+      "source": "不用中继，App 只能和电脑在同一网络时使用。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/RemoteControlCard.tsx",
+          "line": 144,
+          "column": 10
         }
       ]
     },
@@ -4774,7 +5047,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 149,
+          "line": 151,
           "column": 15
         }
       ]
@@ -4786,7 +5059,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 129,
+          "line": 123,
           "column": 21
         }
       ]
@@ -4829,7 +5102,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 90,
+          "line": 99,
           "column": 11
         }
       ]
@@ -4841,7 +5114,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 355,
+          "line": 357,
           "column": 715
         }
       ]
@@ -4908,7 +5181,7 @@
       "refs": [
         {
           "file": "features/calls/CallsPage.tsx",
-          "line": 52,
+          "line": 56,
           "column": 40
         }
       ]
@@ -4922,6 +5195,11 @@
           "file": "features/models/CursorModelEditor.tsx",
           "line": 163,
           "column": 25
+        },
+        {
+          "file": "features/models/MagpieProvider.tsx",
+          "line": 256,
+          "column": 23
         }
       ]
     },
@@ -4937,6 +5215,18 @@
         }
       ]
     },
+    "ab17d141d44c1048": {
+      "source": "已在浏览器中开始导出，请选择保存位置",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/MigrationSettingsCard.tsx",
+          "line": 27,
+          "column": 15
+        }
+      ]
+    },
     "ab9084a640fbb864": {
       "source": "全不选",
       "kind": "text",
@@ -4944,8 +5234,8 @@
       "refs": [
         {
           "file": "features/models/MagpieProvider.tsx",
-          "line": 133,
-          "column": 81
+          "line": 157,
+          "column": 83
         },
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
@@ -4966,8 +5256,8 @@
       "refs": [
         {
           "file": "features/models/MagpieProvider.tsx",
-          "line": 103,
-          "column": 18
+          "line": 126,
+          "column": 20
         }
       ]
     },
@@ -5014,7 +5304,7 @@
       "refs": [
         {
           "file": "features/calls/CallsPage.tsx",
-          "line": 41,
+          "line": 45,
           "column": 119
         },
         {
@@ -5031,8 +5321,8 @@
       "refs": [
         {
           "file": "features/calls/CallList.tsx",
-          "line": 117,
-          "column": 67
+          "line": 120,
+          "column": 74
         }
       ]
     },
@@ -5045,6 +5335,18 @@
           "file": "features/calls/CallDetailsPage.tsx",
           "line": 35,
           "column": 69
+        }
+      ]
+    },
+    "ae6b345e7ca2e5aa": {
+      "source": "留空恢复网关原本的名称",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/MagpieProvider.tsx",
+          "line": 256,
+          "column": 40
         }
       ]
     },
@@ -5082,12 +5384,12 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 139,
+          "line": 133,
           "column": 64
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 139,
+          "line": 133,
           "column": 125
         }
       ]
@@ -5152,6 +5454,18 @@
         }
       ]
     },
+    "b224d33346ee4ed6": {
+      "source": "默认生图模型",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/MagpieProvider.tsx",
+          "line": 232,
+          "column": 23
+        }
+      ]
+    },
     "b254ff315d861346": {
       "source": "请重试初始化",
       "kind": "text",
@@ -5159,12 +5473,12 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 114,
+          "line": 123,
           "column": 7
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 332,
+          "line": 341,
           "column": 70
         }
       ]
@@ -5181,7 +5495,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 364,
+          "line": 366,
           "column": 49
         }
       ]
@@ -5198,6 +5512,18 @@
         }
       ]
     },
+    "b47e996ce4665762": {
+      "source": "没有找到 cloudflared，只能用 App 连接。要用浏览器请先安装。macOS：brew install cloudflared",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/RemoteControlCard.tsx",
+          "line": 97,
+          "column": 75
+        }
+      ]
+    },
     "b48b6518293a604e": {
       "source": "导入配置",
       "kind": "text",
@@ -5205,7 +5531,7 @@
       "refs": [
         {
           "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 72,
+          "line": 74,
           "column": 20
         }
       ]
@@ -5217,7 +5543,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 112,
+          "line": 121,
           "column": 11
         }
       ]
@@ -5229,7 +5555,7 @@
       "refs": [
         {
           "file": "features/calls/CallsPage.tsx",
-          "line": 52,
+          "line": 56,
           "column": 101
         }
       ]
@@ -5245,6 +5571,18 @@
           "file": "features/home/metrics/HomeMetrics.tsx",
           "line": 83,
           "column": 5
+        }
+      ]
+    },
+    "b59454f2d9778281": {
+      "source": "用手机 App 或浏览器查看 Cursor 对话、发消息、批准操作和回答提问。App 的配对长期有效，重新开启不用再配；浏览器的地址每次都会变，要重新配对。不用的手机在下面移除。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/RemoteControlCard.tsx",
+          "line": 92,
+          "column": 19
         }
       ]
     },
@@ -5267,7 +5605,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 160,
+          "line": 161,
           "column": 45
         }
       ]
@@ -5305,7 +5643,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 289,
+          "line": 291,
           "column": 22
         }
       ]
@@ -5322,6 +5660,18 @@
         }
       ]
     },
+    "b8784c8dd5636ff2": {
+      "source": "重试",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "shared/ui/ErrorBoundary.tsx",
+          "line": 47,
+          "column": 16
+        }
+      ]
+    },
     "b89a0e4584f27ab5": {
       "source": "打开终端",
       "kind": "text",
@@ -5329,7 +5679,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 361,
+          "line": 363,
           "column": 103
         }
       ]
@@ -5409,7 +5759,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 213,
+          "line": 215,
           "column": 13
         }
       ]
@@ -5421,8 +5771,8 @@
       "refs": [
         {
           "file": "features/models/MagpieProvider.tsx",
-          "line": 120,
-          "column": 82
+          "line": 143,
+          "column": 84
         }
       ]
     },
@@ -5438,6 +5788,18 @@
         }
       ]
     },
+    "bb2f248839c6f64b": {
+      "source": "还没有连上 Cursor。在 Cursor 里打开 Agents Window，可以最小化，不要关闭；还连不上就重启一次 Cursor。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/RemoteControlCard.tsx",
+          "line": 100,
+          "column": 10
+        }
+      ]
+    },
     "bb4e1ee4a6ae46df": {
       "source": "调用记录 {calls} 条 · 追踪记录 {traces} 条",
       "kind": "template",
@@ -5448,7 +5810,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 290,
+          "line": 292,
           "column": 31
         }
       ]
@@ -5460,8 +5822,20 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 280,
+          "line": 282,
           "column": 40
+        }
+      ]
+    },
+    "bc407d20b65a706b": {
+      "source": "渠道名称",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/MagpieProvider.tsx",
+          "line": 229,
+          "column": 23
         }
       ]
     },
@@ -5472,7 +5846,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 123,
+          "line": 132,
           "column": 83
         }
       ]
@@ -5484,12 +5858,12 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 369,
+          "line": 371,
           "column": 45
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 372,
+          "line": 374,
           "column": 42
         }
       ]
@@ -5527,12 +5901,12 @@
       "refs": [
         {
           "file": "features/models/MagpieProvider.tsx",
-          "line": 97,
-          "column": 18
+          "line": 120,
+          "column": 20
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 309,
+          "line": 318,
           "column": 45
         }
       ]
@@ -5544,7 +5918,7 @@
       "refs": [
         {
           "file": "features/calls/CallsPage.tsx",
-          "line": 42,
+          "line": 46,
           "column": 32
         },
         {
@@ -5561,7 +5935,7 @@
       "refs": [
         {
           "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 43,
+          "line": 45,
           "column": 15
         }
       ]
@@ -5603,7 +5977,7 @@
       "refs": [
         {
           "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 104,
+          "line": 106,
           "column": 18
         }
       ]
@@ -5615,7 +5989,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 111,
+          "line": 120,
           "column": 11
         }
       ]
@@ -5629,6 +6003,18 @@
           "file": "features/plugins/PluginResourcePanels.tsx",
           "line": 444,
           "column": 66
+        }
+      ]
+    },
+    "c7060386d549f924": {
+      "source": "中继令牌",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/RemoteControlCard.tsx",
+          "line": 165,
+          "column": 25
         }
       ]
     },
@@ -5651,20 +6037,8 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 355,
+          "line": 357,
           "column": 62
-        }
-      ]
-    },
-    "c85ef7328f09e129": {
-      "source": "生成配对码",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/BrowserDevToolsCard.tsx",
-          "line": 26,
-          "column": 139
         }
       ]
     },
@@ -5760,8 +6134,32 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 117,
+          "line": 126,
           "column": 9
+        }
+      ]
+    },
+    "cd438b6e6a8d2cec": {
+      "source": "默认（BaoCode）",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/RemoteControlCard.tsx",
+          "line": 155,
+          "column": 37
+        }
+      ]
+    },
+    "ce4ea26520f99579": {
+      "source": "已关闭代码检索优化，新的对话生效",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/plugins/WorkspaceSearchEntry.tsx",
+          "line": 40,
+          "column": 46
         }
       ]
     },
@@ -5772,12 +6170,12 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 169,
+          "line": 170,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 175,
+          "line": 176,
           "column": 20
         }
       ]
@@ -5789,7 +6187,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 206,
+          "line": 207,
           "column": 21
         }
       ]
@@ -5804,7 +6202,7 @@
       "refs": [
         {
           "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 91,
+          "line": 93,
           "column": 16
         }
       ]
@@ -5845,6 +6243,18 @@
         }
       ]
     },
+    "d15b63067494da23": {
+      "source": "页面渲染出现异常",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "shared/ui/ErrorBoundary.tsx",
+          "line": 41,
+          "column": 20
+        }
+      ]
+    },
     "d1a3d72618d1ed27": {
       "source": "所有调用汇总、详细内容和追踪记录都会被删除。模型配置、CA 和应用设置不会受到影响，此操作无法撤销。",
       "kind": "text",
@@ -5852,7 +6262,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 162,
+          "line": 163,
           "column": 7
         }
       ]
@@ -5864,7 +6274,7 @@
       "refs": [
         {
           "file": "features/models/MagpieProvider.tsx",
-          "line": 84,
+          "line": 106,
           "column": 39
         }
       ]
@@ -5893,7 +6303,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 207,
+          "line": 216,
           "column": 20
         }
       ]
@@ -5922,8 +6332,20 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 369,
+          "line": 371,
           "column": 27
+        }
+      ]
+    },
+    "d3bd5a313d9a7eab": {
+      "source": "Cursor 的 GenerateImage 工具用它出图；清空关闭生图",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/MagpieProvider.tsx",
+          "line": 232,
+          "column": 42
         }
       ]
     },
@@ -5934,13 +6356,13 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 355,
+          "line": 357,
           "column": 675
         },
         {
           "file": "features/models/MagpieProvider.tsx",
-          "line": 106,
-          "column": 23
+          "line": 129,
+          "column": 25
         },
         {
           "file": "shared/ui/Modal.tsx",
@@ -6019,6 +6441,18 @@
         }
       ]
     },
+    "d63e37a39886fa56": {
+      "source": "要开启手机遥控吗？",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/RemoteControlCard.tsx",
+          "line": 114,
+          "column": 45
+        }
+      ]
+    },
     "d6b1f203680f5496": {
       "source": "留空使用 adaptive thinking",
       "kind": "text",
@@ -6038,7 +6472,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 353,
+          "line": 355,
           "column": 11
         }
       ]
@@ -6052,7 +6486,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 333,
+          "line": 342,
           "column": 44
         }
       ]
@@ -6064,7 +6498,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 366,
+          "line": 368,
           "column": 27
         }
       ]
@@ -6078,12 +6512,12 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 239,
+          "line": 248,
           "column": 36
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 243,
+          "line": 252,
           "column": 24
         },
         {
@@ -6100,7 +6534,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 81,
+          "line": 75,
           "column": 54
         }
       ]
@@ -6124,13 +6558,13 @@
       "refs": [
         {
           "file": "features/models/MagpieProvider.tsx",
-          "line": 115,
-          "column": 30
+          "line": 138,
+          "column": 32
         },
         {
           "file": "features/models/MagpieProvider.tsx",
-          "line": 116,
-          "column": 29
+          "line": 139,
+          "column": 31
         }
       ]
     },
@@ -6143,7 +6577,7 @@
       "refs": [
         {
           "file": "features/plugins/WorkspaceSearchEntry.tsx",
-          "line": 38,
+          "line": 65,
           "column": 10
         }
       ]
@@ -6155,7 +6589,7 @@
       "refs": [
         {
           "file": "features/calls/CallsPage.tsx",
-          "line": 50,
+          "line": 54,
           "column": 40
         }
       ]
@@ -6179,7 +6613,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 362,
+          "line": 364,
           "column": 47
         }
       ]
@@ -6249,7 +6683,7 @@
       "refs": [
         {
           "file": "features/plugins/WorkspaceSearchEntry.tsx",
-          "line": 68,
+          "line": 95,
           "column": 55
         }
       ]
@@ -6265,7 +6699,7 @@
       "refs": [
         {
           "file": "features/calls/CallList.tsx",
-          "line": 87,
+          "line": 90,
           "column": 7
         }
       ]
@@ -6289,7 +6723,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 148,
+          "line": 157,
           "column": 7
         }
       ]
@@ -6365,13 +6799,18 @@
           "column": 64
         },
         {
+          "file": "features/models/MagpieProvider.tsx",
+          "line": 144,
+          "column": 87
+        },
+        {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 325,
+          "line": 327,
           "column": 30
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 59,
+          "line": 53,
           "column": 29
         }
       ]
@@ -6474,6 +6913,18 @@
         }
       ]
     },
+    "e178742c587c2947": {
+      "source": "渠道设置",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/MagpieProvider.tsx",
+          "line": 228,
+          "column": 36
+        }
+      ]
+    },
     "e17a5b9c90cda6ab": {
       "source": "模型已复制",
       "kind": "text",
@@ -6481,7 +6932,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 233,
+          "line": 235,
           "column": 26
         }
       ]
@@ -6495,6 +6946,18 @@
           "file": "features/home/charts/DailyTokenUsageChart.tsx",
           "line": 141,
           "column": 15
+        }
+      ]
+    },
+    "e19c3b9e266c69c9": {
+      "source": "浏览器",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/RemoteControlCard.tsx",
+          "line": 104,
+          "column": 51
         }
       ]
     },
@@ -6543,7 +7006,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 56,
+          "line": 50,
           "column": 44
         }
       ]
@@ -6642,7 +7105,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 80,
+          "line": 81,
           "column": 17
         }
       ]
@@ -6666,8 +7129,27 @@
       "refs": [
         {
           "file": "features/calls/CallsPage.tsx",
-          "line": 53,
+          "line": 57,
           "column": 66
+        }
+      ]
+    },
+    "e6b58f5fe9e78051": {
+      "source": "编辑 {model}",
+      "kind": "template",
+      "placeholders": [
+        "model"
+      ],
+      "refs": [
+        {
+          "file": "features/models/MagpieProvider.tsx",
+          "line": 171,
+          "column": 37
+        },
+        {
+          "file": "features/models/MagpieProvider.tsx",
+          "line": 251,
+          "column": 12
         }
       ]
     },
@@ -6690,7 +7172,7 @@
       "refs": [
         {
           "file": "features/calls/CallList.tsx",
-          "line": 107,
+          "line": 110,
           "column": 109
         }
       ]
@@ -6743,20 +7225,8 @@
       "refs": [
         {
           "file": "features/plugins/WorkspaceSearchEntry.tsx",
-          "line": 87,
+          "line": 124,
           "column": 91
-        }
-      ]
-    },
-    "e91c1c39c2519de4": {
-      "source": "Chrome 扩展配对码",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/BrowserDevToolsCard.tsx",
-          "line": 34,
-          "column": 77
         }
       ]
     },
@@ -6772,6 +7242,18 @@
         }
       ]
     },
+    "e9f55d147c08906a": {
+      "source": "用手机相机扫码。10 分钟内有效，只能配对一台手机；拿到它的人可以操作你的 Cursor，不要转发。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/RemoteControlCard.tsx",
+          "line": 104,
+          "column": 106
+        }
+      ]
+    },
     "ea26b760e930a7ca": {
       "source": "调用观测",
       "kind": "text",
@@ -6779,7 +7261,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 166,
+          "line": 167,
           "column": 26
         }
       ]
@@ -6791,7 +7273,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 366,
+          "line": 368,
           "column": 44
         }
       ]
@@ -6803,7 +7285,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 362,
+          "line": 364,
           "column": 77
         }
       ]
@@ -6815,7 +7297,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 271,
+          "line": 280,
           "column": 20
         }
       ]
@@ -6827,7 +7309,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 331,
+          "line": 333,
           "column": 98
         }
       ]
@@ -6839,7 +7321,7 @@
       "refs": [
         {
           "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 84,
+          "line": 86,
           "column": 14
         }
       ]
@@ -6851,7 +7333,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 361,
+          "line": 363,
           "column": 53
         }
       ]
@@ -6875,7 +7357,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 225,
+          "line": 226,
           "column": 16
         }
       ]
@@ -6906,6 +7388,18 @@
         {
           "file": "features/calls/CallDetails.tsx",
           "line": 49,
+          "column": 20
+        }
+      ]
+    },
+    "f0eeb536feff2cfa": {
+      "source": "Chrome 扩展",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/BrowserDevToolsCard.tsx",
+          "line": 46,
           "column": 20
         }
       ]
@@ -6999,7 +7493,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 197,
+          "line": 206,
           "column": 32
         },
         {
@@ -7016,12 +7510,12 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 76,
+          "line": 85,
           "column": 14
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 60,
+          "line": 54,
           "column": 46
         }
       ]
@@ -7035,7 +7529,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 255,
+          "line": 257,
           "column": 21
         }
       ]
@@ -7071,7 +7565,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 146,
+          "line": 155,
           "column": 7
         },
         {
@@ -7114,7 +7608,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 193,
+          "line": 194,
           "column": 21
         }
       ]
@@ -7126,7 +7620,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 93,
+          "line": 102,
           "column": 20
         },
         {
@@ -7143,7 +7637,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 318,
+          "line": 327,
           "column": 23
         }
       ]
@@ -7172,7 +7666,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 123,
+          "line": 132,
           "column": 19
         },
         {
@@ -7201,12 +7695,12 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 107,
+          "line": 116,
           "column": 7
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 340,
+          "line": 349,
           "column": 29
         }
       ]
@@ -7233,7 +7727,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 346,
+          "line": 348,
           "column": 21
         }
       ]
@@ -7250,6 +7744,18 @@
         }
       ]
     },
+    "fcda50a2f6fb5174": {
+      "source": "配对二维码",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/RemoteControlCard.tsx",
+          "line": 175,
+          "column": 72
+        }
+      ]
+    },
     "fd00be32a8b109e2": {
       "source": "在新窗口查看详情",
       "kind": "text",
@@ -7257,12 +7763,12 @@
       "refs": [
         {
           "file": "features/calls/CallList.tsx",
-          "line": 131,
+          "line": 134,
           "column": 32
         },
         {
           "file": "features/calls/CallList.tsx",
-          "line": 135,
+          "line": 138,
           "column": 25
         }
       ]
@@ -7286,7 +7792,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 197,
+          "line": 206,
           "column": 45
         },
         {
@@ -7332,8 +7838,8 @@
       "refs": [
         {
           "file": "features/models/MagpieProvider.tsx",
-          "line": 100,
-          "column": 39
+          "line": 123,
+          "column": 41
         }
       ]
     },
@@ -7344,7 +7850,7 @@
       "refs": [
         {
           "file": "features/home/HomePage.tsx",
-          "line": 193,
+          "line": 197,
           "column": 25
         }
       ]
@@ -7356,7 +7862,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 62,
+          "line": 56,
           "column": 48
         }
       ]
@@ -7368,7 +7874,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 316,
+          "line": 318,
           "column": 38
         }
       ]
@@ -7395,7 +7901,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 184,
+          "line": 185,
           "column": 121
         },
         {
@@ -7424,17 +7930,17 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 75,
+          "line": 76,
           "column": 46
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 205,
+          "line": 206,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 220,
+          "line": 221,
           "column": 58
         }
       ]

@@ -31,8 +31,17 @@ export function PluginManagementPage() {
   useEffect(() => {
     if (pluginRuntime?.state !== "initializing") return;
     if (!cancelRequested.current) setProgressOpen(true);
-    const timer = window.setInterval(() => void appStore.refreshPluginRuntime(), 300);
-    return () => window.clearInterval(timer);
+    let disposed = false;
+    let timer: number | null = null;
+    const poll = async () => {
+      await appStore.refreshPluginRuntime();
+      if (!disposed) timer = window.setTimeout(() => void poll(), 300);
+    };
+    timer = window.setTimeout(() => void poll(), 300);
+    return () => {
+      disposed = true;
+      if (timer !== null) window.clearTimeout(timer);
+    };
   }, [pluginRuntime?.state]);
 
   const initialize = async () => {

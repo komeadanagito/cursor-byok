@@ -7,11 +7,11 @@ use std::{
     },
 };
 
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, OwnedMutexGuard};
 
 use crate::{cursor::protocol::proto::agent::v1 as pb, model::ToolCall, Error, Result};
 
-use super::edit::EditWrite;
+use super::{edit::EditWrite, semantic_search::SearchStage};
 
 #[derive(Clone, Default)]
 pub struct CursorToolRuntime {
@@ -20,6 +20,7 @@ pub struct CursorToolRuntime {
     interactions: Arc<Mutex<HashMap<u32, PendingInteraction>>>,
     completed: Arc<Mutex<HashMap<u32, String>>>,
     interrupted: Arc<Mutex<HashSet<u32>>>,
+    search_install: Arc<Mutex<()>>,
 }
 
 pub(crate) struct PendingExec {
@@ -36,6 +37,16 @@ pub(crate) enum ExecStage {
     DynamicMcp(pb::McpToolDefinition),
     EditRead,
     EditWrite(EditWrite),
+    Search(SearchStage),
+}
+
+impl ExecStage {
+    pub(crate) fn into_search(self) -> Option<SearchStage> {
+        match self {
+            Self::Search(stage) => Some(stage),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -46,7 +57,14 @@ pub struct ExecContext {
     pub subagent_model: Option<SubagentModel>,
     pub allow_subagents: bool,
     pub subagents_disabled: bool,
+    /// The user's configured models; the model never sees their ids, so a
+    /// subagent model it names must be resolved back to one of these.
+    pub subagent_choices: Vec<SubagentChoice>,
+    pub semantic_search_disabled: bool,
     pub terminals_folder: String,
+    pub os_version: String,
+    pub project_folder: String,
+    pub workspace_paths: Vec<String>,
     pub admin_command_denylist: Vec<String>,
     pub mcp_routes: HashMap<(String, String), McpRoute>,
 }
@@ -63,6 +81,16 @@ pub struct McpRoute {
 pub enum SubagentModel {
     Model(String),
     Disabled,
+}
+
+/// One of the user's models as a subagent can request it. `id` is the BYOK id
+/// the subagent Run must carry; `model_id` and `display_name` are what the
+/// model can learn from the picker and therefore what it may pass to Task.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SubagentChoice {
+    pub id: String,
+    pub model_id: String,
+    pub display_name: String,
 }
 
 impl ExecContext {
@@ -91,12 +119,14 @@ impl ExecContext {
         let model = match &self.subagent_model {
             Some(SubagentModel::Model(model)) => model.clone(),
             Some(SubagentModel::Disabled) => unreachable!("disabled Task returned above"),
-            None => arguments
+            None => match arguments
                 .get("model")
                 .and_then(serde_json::Value::as_str)
                 .filter(|model| *model != "inherit")
-                .unwrap_or(&self.default_subagent_model)
-                .to_string(),
+            {
+                Some(requested) => self.resolve_subagent_model(subagent_type, requested)?,
+                None => self.default_subagent_model.clone(),
+            },
         };
         if model.is_empty() {
             return Err(Error::Protocol(format!(
@@ -111,11 +141,54 @@ impl ExecContext {
             .insert("model".into(), serde_json::Value::String(model));
         Ok(prepared)
     }
+
+    /// Resolves the name the model passed for a subagent back to a BYOK model
+    /// id; the model sees names, while a subagent Run routes locally only when
+    /// it carries the BYOK id. Unknown names pass through so a Cursor model
+    /// slug can still reach its official upstream.
+    fn resolve_subagent_model(&self, subagent_type: &str, requested: &str) -> Result<String> {
+        if let Some(exact) = self
+            .subagent_choices
+            .iter()
+            .find(|choice| choice.id == requested)
+        {
+            return Ok(exact.id.clone());
+        }
+        let matches = self
+            .subagent_choices
+            .iter()
+            .filter(|choice| {
+                choice.display_name.eq_ignore_ascii_case(requested)
+                    || choice.model_id.eq_ignore_ascii_case(requested)
+                    || choice
+                        .model_id
+                        .rsplit('/')
+                        .next()
+                        .is_some_and(|tail| tail.eq_ignore_ascii_case(requested))
+            })
+            .collect::<Vec<_>>();
+        match matches.as_slice() {
+            [] => Ok(requested.to_string()),
+            [choice] => Ok(choice.id.clone()),
+            choices => {
+                let candidates = choices
+                    .iter()
+                    .map(|choice| format!("{} ({})", choice.display_name, choice.model_id))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                Err(Error::Protocol(format!(
+                    "Task subagent model {requested} for {subagent_type} matches several configured models: {candidates}. Retry with an exact model id."
+                )))
+            }
+        }
+    }
 }
 
 pub(crate) struct PendingInteraction {
     pub call: ToolCall,
     pub started_at_ms: u64,
+    /// Where files the interaction writes go; empty where no context was there.
+    pub project_folder: String,
 }
 
 impl CursorToolRuntime {
@@ -126,6 +199,7 @@ impl CursorToolRuntime {
             interactions: Arc::new(Mutex::new(HashMap::new())),
             completed: Arc::new(Mutex::new(HashMap::new())),
             interrupted: self.interrupted.clone(),
+            search_install: self.search_install.clone(),
         }
     }
 
@@ -174,6 +248,33 @@ impl CursorToolRuntime {
         .await
     }
 
+    pub(crate) async fn reserve_search(
+        &self,
+        call: &ToolCall,
+        context: &ExecContext,
+        stage: SearchStage,
+        started_at_ms: u64,
+    ) -> Result<u32> {
+        self.reserve_exec_stage(call, context, ExecStage::Search(stage), Some(started_at_ms))
+            .await
+    }
+
+    pub(crate) async fn is_search(&self, id: u32) -> bool {
+        self.execs
+            .lock()
+            .await
+            .get(&id)
+            .is_some_and(|entry| matches!(entry.stage, ExecStage::Search(_)))
+    }
+
+    pub(crate) fn try_install_turn(&self) -> Option<OwnedMutexGuard<()>> {
+        self.search_install.clone().try_lock_owned().ok()
+    }
+
+    pub(crate) async fn install_turn(&self) -> OwnedMutexGuard<()> {
+        self.search_install.clone().lock_owned().await
+    }
+
     async fn reserve_exec_stage(
         &self,
         call: &ToolCall,
@@ -196,13 +297,14 @@ impl CursorToolRuntime {
         Ok(id)
     }
 
-    pub async fn reserve_interaction(&self, call: &ToolCall) -> Result<u32> {
+    pub async fn reserve_interaction(&self, call: &ToolCall, project_folder: &str) -> Result<u32> {
         let id = self.next_id()?;
         self.interactions.lock().await.insert(
             id,
             PendingInteraction {
                 call: call.clone(),
                 started_at_ms: now_ms(),
+                project_folder: project_folder.to_owned(),
             },
         );
         Ok(id)
@@ -364,4 +466,155 @@ pub(crate) fn now_ms() -> u64 {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis() as u64
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn choice(id: &str, model_id: &str, display_name: &str) -> SubagentChoice {
+        SubagentChoice {
+            id: id.into(),
+            model_id: model_id.into(),
+            display_name: display_name.into(),
+        }
+    }
+
+    fn context() -> ExecContext {
+        ExecContext {
+            default_subagent_model: "magpie-aW5oZXJpdGVk".into(),
+            subagent_choices: vec![
+                choice(
+                    "magpie-Y29kZXgvZ3B0LTYuMi1zb2w",
+                    "codex/gpt-6.2-sol",
+                    "GPT 6.2 Sol",
+                ),
+                choice(
+                    "magpie-bW95dXUtdWx0cmFmYXN0L2dwdC02LjItc29s",
+                    "moyuu-ultrafast/gpt-6.2-sol",
+                    "GPT 6.2 Sol Ultrafast",
+                ),
+                choice("byok-0123456789abcdef", "opus-5-5", "My Opus"),
+            ],
+            ..Default::default()
+        }
+    }
+
+    fn task_call(model: &str) -> ToolCall {
+        ToolCall {
+            index: 0,
+            call_id: "call-task".into(),
+            model_call_id: "model:0".into(),
+            name: "Task".into(),
+            arguments_text: "{}".into(),
+            arguments: json!({
+                "description": "Explore",
+                "prompt": "Look around",
+                "subagent_type": "generalPurpose",
+                "model": model,
+            }),
+            argument_error: None,
+        }
+    }
+
+    fn prepared_model(prepared: &ToolCall) -> &str {
+        prepared.arguments["model"]
+            .as_str()
+            .expect("prepared Task keeps a model argument")
+    }
+
+    #[test]
+    fn a_subagent_model_named_by_its_display_name_runs_on_the_byok_model() {
+        let prepared = context().prepare_call(&task_call("My Opus")).unwrap();
+        assert_eq!(prepared_model(&prepared), "byok-0123456789abcdef");
+    }
+
+    #[test]
+    fn a_subagent_model_named_by_its_full_model_id_runs_on_the_byok_model() {
+        let prepared = context()
+            .prepare_call(&task_call("moyuu-ultrafast/gpt-6.2-sol"))
+            .unwrap();
+        assert_eq!(
+            prepared_model(&prepared),
+            "magpie-bW95dXUtdWx0cmFmYXN0L2dwdC02LjItc29s"
+        );
+    }
+
+    #[test]
+    fn a_subagent_model_named_by_its_tail_runs_on_the_byok_model() {
+        let prepared = context().prepare_call(&task_call("opus-5-5")).unwrap();
+        assert_eq!(prepared_model(&prepared), "byok-0123456789abcdef");
+    }
+
+    #[test]
+    fn a_subagent_model_name_matches_case_insensitively() {
+        let prepared = context().prepare_call(&task_call("my opus")).unwrap();
+        assert_eq!(prepared_model(&prepared), "byok-0123456789abcdef");
+        let prepared = context()
+            .prepare_call(&task_call("MOYUU-ULTRAFAST/GPT-6.2-SOL"))
+            .unwrap();
+        assert_eq!(
+            prepared_model(&prepared),
+            "magpie-bW95dXUtdWx0cmFmYXN0L2dwdC02LjItc29s"
+        );
+    }
+
+    #[test]
+    fn an_ambiguous_subagent_model_name_lists_the_candidates() {
+        let error = context()
+            .prepare_call(&task_call("gpt-6.2-sol"))
+            .expect_err("a tail shared by two models cannot pick one silently");
+        let Error::Protocol(message) = error else {
+            panic!("an ambiguous name must fail as a tool validation error")
+        };
+        for candidate in [
+            "GPT 6.2 Sol (codex/gpt-6.2-sol)",
+            "GPT 6.2 Sol Ultrafast (moyuu-ultrafast/gpt-6.2-sol)",
+        ] {
+            assert!(
+                message.contains(candidate),
+                "missing {candidate} in: {message}"
+            );
+        }
+        assert!(
+            message.contains("gpt-6.2-sol"),
+            "names the request: {message}"
+        );
+    }
+
+    #[test]
+    fn an_exact_byok_id_stays_unchanged() {
+        let prepared = context()
+            .prepare_call(&task_call("magpie-Y29kZXgvZ3B0LTYuMi1zb2w"))
+            .unwrap();
+        assert_eq!(prepared_model(&prepared), "magpie-Y29kZXgvZ3B0LTYuMi1zb2w");
+    }
+
+    #[test]
+    fn an_unknown_subagent_model_passes_through_unchanged() {
+        let prepared = context()
+            .prepare_call(&task_call("claude-opus-5-thinking-high"))
+            .unwrap();
+        assert_eq!(prepared_model(&prepared), "claude-opus-5-thinking-high");
+    }
+
+    #[test]
+    fn an_inherited_subagent_model_keeps_the_run_default() {
+        let prepared = context().prepare_call(&task_call("inherit")).unwrap();
+        assert_eq!(prepared_model(&prepared), "magpie-aW5oZXJpdGVk");
+        let mut omitted = task_call("inherit");
+        omitted.arguments.as_object_mut().unwrap().remove("model");
+        let prepared = context().prepare_call(&omitted).unwrap();
+        assert_eq!(prepared_model(&prepared), "magpie-aW5oZXJpdGVk");
+    }
+
+    #[test]
+    fn a_subagent_model_override_skips_name_resolution() {
+        let mut context = context();
+        context.subagent_model = Some(SubagentModel::Model("magpie-b3ZlcnJpZGU".into()));
+        let prepared = context.prepare_call(&task_call("My Opus")).unwrap();
+        assert_eq!(prepared_model(&prepared), "magpie-b3ZlcnJpZGU");
+    }
 }

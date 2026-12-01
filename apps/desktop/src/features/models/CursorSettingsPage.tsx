@@ -75,8 +75,10 @@ export function CursorSettingsPage() {
   }, [searchParams, setSearchParams]);
 
   useEffect(() => {
-    if (caCommand) void api.copyCursorText(caCommand);
-  }, [caCommand]);
+    if (caCommand) {
+      void api.copyCursorText(caCommand).catch((cause) => message(errorText(cause)));
+    }
+  }, [caCommand, message]);
 
   const initializeCa = async () => {
     const status = await appStore.initializeCursorCa();

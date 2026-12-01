@@ -13,13 +13,16 @@ use std::collections::BTreeMap;
 use crate::{
     cursor::protocol::proto::agent::v1 as pb,
     model::ToolCall,
+    provider::images::ImageGeneration,
     search::{WebFetch, WebSearch},
+    store::Store,
     Error, Result,
 };
 
 use super::{
     compat,
     runtime::{CursorToolRuntime, ExecContext, PendingInteraction},
+    semantic_search::{self, SemanticPackage},
     tool_call_result::{ToolCompletion, ToolResultSender},
 };
 
@@ -37,9 +40,12 @@ impl ToolStart {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn start(
     runtime: &CursorToolRuntime,
     results: &ToolResultSender,
+    package: &SemanticPackage,
+    store: Option<&Store>,
     call: &ToolCall,
     message_index: usize,
     dynamic_mcp: &BTreeMap<String, pb::McpToolDefinition>,
@@ -50,10 +56,10 @@ pub(super) async fn start(
     }
 
     if devtools::is_local_mcp(call) {
-        return devtools::start(runtime, results, call).await;
+        return devtools::start(runtime, results, store, call).await;
     }
     if is_mcp_auth(call) {
-        return interaction::start(runtime, call).await;
+        return interaction::start(runtime, call, context).await;
     }
 
     if context.task_disabled(call) {
@@ -68,9 +74,33 @@ pub(super) async fn start(
         | "callmcptool" | "fetchmcpresource" | "getmcptools" => {
             exec::start(runtime, call, context).await
         }
+        "semanticsearch" if context.semantic_search_disabled => {
+            // The model can still call the tool from a checkpoint prompt that
+            // predates the setting change; refuse it instead of silently
+            // searching an index the user asked to retire.
+            Ok(ToolStart {
+                messages: Vec::new(),
+                completion: Some(compat::failure_with_message(
+                    call,
+                    "SemanticSearch is disabled in the Cursor BYOK settings".into(),
+                )),
+            })
+        }
+        "semanticsearch" => Ok(
+            match semantic_search::start(runtime, package, call, context).await? {
+                Ok(message) => ToolStart {
+                    messages: vec![message],
+                    completion: None,
+                },
+                Err(completion) => ToolStart {
+                    messages: Vec::new(),
+                    completion: Some(completion),
+                },
+            },
+        ),
         "write" | "strreplace" | "editnotebook" => edit::start(runtime, call, context).await,
         "askquestion" | "websearch" | "webfetch" | "switchmode" | "createplan"
-        | "generateimage" => interaction::start(runtime, call).await,
+        | "generateimage" => interaction::start(runtime, call, context).await,
         "todowrite" | "updatecurrentstep" => local::start(call, message_index),
         _ => Ok(unavailable_tool(call)),
     }
@@ -145,13 +175,15 @@ pub(super) async fn resume_interaction(
     results: &ToolResultSender,
     search: &WebSearch,
     fetch: &WebFetch,
+    images: Option<&ImageGeneration>,
+    store: Option<&Store>,
     pending: PendingInteraction,
     response: &pb::InteractionResponse,
 ) -> Result<ToolStart> {
     if devtools::is_local_run(&pending.call) {
-        return devtools::resume(results, pending, response);
+        return devtools::resume(results, store, pending, response).await;
     }
-    interaction::resume(results, search, fetch, pending, response).await
+    interaction::resume(results, search, fetch, images, pending, response).await
 }
 
 fn is_shell_tool(name: &str) -> bool {

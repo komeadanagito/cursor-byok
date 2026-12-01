@@ -75,8 +75,7 @@ impl ConversationRuntime {
             );
             let mut inbox = OrderedInbox::starting_at(0);
             let tool_runtime_factory = CursorToolRuntime::default();
-            let context_sync =
-                RequestContextSynchronizer::new(handle.clone(), dependencies.store.clone());
+            let context_sync = RequestContextSynchronizer::new(handle.clone());
             let mut current = None::<RunGeneration>;
             let mut next_generation = 1_u64;
             let mut pending_finish = None::<(u64, TransportFinish)>;
@@ -256,6 +255,15 @@ impl ConversationRuntime {
                                             }
                                             Ok(codec::ClientExecEvent::Completed(result)) => {
                                                 generation.results.send(*result)
+                                            }
+                                            Ok(codec::ClientExecEvent::Search(reply)) => {
+                                                let handle = handle.clone();
+                                                generation.tools.continue_search(
+                                                    *reply,
+                                                    move |message| {
+                                                        let _ = handle.emit(&message);
+                                                    },
+                                                )
                                             }
                                             Ok(codec::ClientExecEvent::Pending) => {}
                                             Err(error) => generation.results.send_error(error),
@@ -547,6 +555,7 @@ async fn start_generation(
         results.clone(),
         dependencies.store.clone(),
         dependencies.web_cache.clone(),
+        dependencies.semantic.clone(),
     );
     let generation = RunGeneration {
         id: *next_generation,
@@ -616,8 +625,14 @@ fn spawn_run_request(
     results: ToolResultReceiver,
     runtime_actions: mpsc::UnboundedReceiver<compile::RuntimeAction>,
 ) {
-    tokio::spawn(async move {
-        let _finished = FinishGeneration(generation.finished.clone());
+    let generation_id = generation.id;
+    let superseded = generation.superseded.clone();
+    let finished = generation.finished.clone();
+    let outer_handle = handle.clone();
+    let inner = tokio::spawn(async move {
+        let _finished = FinishGeneration(finished);
+        #[cfg(test)]
+        inject_test_panic(handle.request_id());
         if let Some(previous_finished) = previous_finished {
             tokio::select! {
                 biased;
@@ -648,6 +663,7 @@ fn spawn_run_request(
                     blob_sync: &blob_sync,
                     context_sync: &context_sync,
                     local_rules_dir: dependencies.local_rules_dir.as_deref(),
+                    plugins: dependencies.plugins.as_ref(),
                 },
             ) => prepared,
         };
@@ -838,6 +854,40 @@ fn spawn_run_request(
                 .await;
         }
     });
+    tokio::spawn(async move {
+        // A panic inside the generation task never sends RunFinished, which
+        // leaves Cursor waiting for a first token forever, so a panicked Run
+        // is reported as a failed finish instead of disappearing.
+        let Err(error) = inner.await else {
+            return;
+        };
+        if !error.is_panic() {
+            return;
+        }
+        let payload = error.into_panic();
+        let message = payload
+            .downcast_ref::<&str>()
+            .map(|message| (*message).to_owned())
+            .or_else(|| payload.downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "non-string panic payload".into());
+        tracing::error!(
+            request_id = outer_handle.request_id(),
+            generation = generation_id,
+            panic = %message,
+            "Cursor Run task panicked"
+        );
+        if superseded.is_cancelled() {
+            return;
+        }
+        let _ = outer_handle
+            .command(TransportCommand::RunFinished {
+                generation: generation_id,
+                finish: RunFinish::Transport(TransportFinish::Failed(crate::Error::Protocol(
+                    format!("Cursor Run task panicked: {message}"),
+                ))),
+            })
+            .await;
+    });
 }
 
 fn runtime_action_name(action: &pb::conversation_action::Action) -> &'static str {
@@ -859,5 +909,138 @@ fn runtime_action_name(action: &pb::conversation_action::Action) -> &'static str
         Action::SubscriptionNotificationAction(_) => "SubscriptionNotificationAction",
         Action::GoalContinuationAction(_) => "GoalContinuationAction",
         Action::InjectContextAction(_) => "InjectContextAction",
+    }
+}
+
+// Test-only trigger for the regression test below. No wire input reaches a
+// panic inside the generation task deterministically: every malformed input
+// compile::prepare parses is already an Err, the provider runs inside the
+// separate engine task whose JoinError is swallowed, and the unreachable!()
+// arms in insert_messages are all guarded by enum validation above them.
+#[cfg(test)]
+static TEST_PANIC_REQUEST: parking_lot::Mutex<Option<String>> = parking_lot::Mutex::new(None);
+
+#[cfg(test)]
+fn inject_test_panic(request_id: &str) {
+    if TEST_PANIC_REQUEST.lock().as_deref() == Some(request_id) {
+        panic!("injected generation task panic");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use tokio_util::sync::CancellationToken;
+
+    use super::TEST_PANIC_REQUEST;
+    use crate::{
+        cursor::{
+            prompting::{PromptAssets, PromptCompiler},
+            protocol::{connect, proto::agent::v1 as pb},
+            transport::TransportRegistry,
+            TransportCommand,
+        },
+        model::ModelInvocation,
+        provider::{Provider, ProviderStream},
+        store::Store,
+    };
+
+    struct PendingProvider;
+
+    impl Provider for PendingProvider {
+        fn stream(
+            &self,
+            invocation: ModelInvocation,
+            _cancellation: CancellationToken,
+        ) -> ProviderStream {
+            let _ = invocation.request;
+            Box::pin(futures_util::stream::pending())
+        }
+    }
+
+    async fn temp_store() -> (tempfile::TempDir, Store) {
+        let directory = tempfile::tempdir().unwrap();
+        let url = format!("sqlite://{}", directory.path().join("test.db").display());
+        let store = Store::connect(&url).await.unwrap();
+        (directory, store)
+    }
+
+    /// A Run whose generation task panics must still end Cursor's stream with
+    /// an error frame: without a terminal frame Cursor waits for a first token
+    /// forever, because a panicked tokio task never sends RunFinished.
+    #[tokio::test]
+    async fn a_panicked_run_still_ends_the_stream_with_an_error() {
+        let (_directory, store) = temp_store().await;
+        let assets = PromptAssets::load(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("prompt/cursor")
+                .as_path(),
+        )
+        .unwrap();
+        let registry = TransportRegistry::new(
+            store,
+            Arc::new(PendingProvider),
+            PromptCompiler::new(assets),
+        );
+        let handle = registry.get_or_create("panic-request").await.unwrap();
+        let mut output = handle.subscribe();
+
+        *TEST_PANIC_REQUEST.lock() = Some("panic-request".into());
+        handle
+            .command(TransportCommand::Append {
+                seqno: 0,
+                message: Box::new(pb::AgentClientMessage {
+                    message: Some(pb::agent_client_message::Message::RunRequest(
+                        pb::AgentRunRequest {
+                            action: Some(pb::ConversationAction {
+                                action: Some(pb::conversation_action::Action::UserMessageAction(
+                                    pb::UserMessageAction {
+                                        user_message: Some(pb::UserMessage {
+                                            text: "hello".into(),
+                                            message_id: "panic-user-1".into(),
+                                            mode: pb::AgentMode::Agent as i32,
+                                            ..Default::default()
+                                        }),
+                                        ..Default::default()
+                                    },
+                                )),
+                                ..Default::default()
+                            }),
+                            conversation_id: Some("panic-conversation".into()),
+                            run_id: Some("panic-request".into()),
+                            requested_model: Some(pb::RequestedModel {
+                                model_id: "test-model".into(),
+                                ..Default::default()
+                            }),
+                            ..Default::default()
+                        },
+                    )),
+                }),
+            })
+            .await
+            .unwrap();
+
+        let frame = tokio::time::timeout(std::time::Duration::from_secs(5), output.recv())
+            .await
+            .expect("a panicked run must still finish the stream")
+            .expect("output stays open until EndStream");
+        *TEST_PANIC_REQUEST.lock() = None;
+        let frames = connect::decode_frames(&frame).unwrap();
+        let (_, payload) = frames
+            .into_iter()
+            .find(|(flags, _)| flags & connect::END_STREAM_FLAG != 0)
+            .expect("the terminal frame is an end stream frame");
+        let payload: serde_json::Value = serde_json::from_slice(&payload).unwrap();
+        assert!(
+            payload["error"]["message"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("panicked"),
+            "the stream ends with the panic, not silence: {payload}"
+        );
+        assert_eq!(output.recv().await, None);
+
+        registry.shutdown().await;
     }
 }

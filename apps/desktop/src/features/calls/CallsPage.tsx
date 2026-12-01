@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useKeepAliveContext } from "keepalive-for-react";
 import { CallList } from "./CallList";
 import { PageActions } from "../../shell/PageActions";
 import { Checkbox } from "../../shared/ui/Checkbox";
@@ -9,6 +10,7 @@ import { appStore, useAppStore } from "../../shared/store/appStore";
 const CALL_REFRESH_INTERVAL_MS = 2_000;
 
 export function CallsPage() {
+  const { active } = useKeepAliveContext();
   const { calls, theme } = useAppStore();
   const dark = theme === "default-dark";
   const [model, setModel] = useState("");
@@ -17,6 +19,7 @@ export function CallsPage() {
   const [failures, setFailures] = useState(false);
 
   useEffect(() => {
+    if (!active) return;
     let disposed = false;
     let timer: number | null = null;
     const poll = async () => {
@@ -26,6 +29,7 @@ export function CallsPage() {
     const onVisibility = () => {
       if (document.visibilityState === "visible") void appStore.refreshCalls();
     };
+    void appStore.refreshCalls();
     timer = window.setTimeout(() => void poll(), CALL_REFRESH_INTERVAL_MS);
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
@@ -33,7 +37,7 @@ export function CallsPage() {
       if (timer !== null) window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, []);
+  }, [active]);
 
   const models = [...new Map(calls.map((call) => [call.model_id, call.display_name])).entries()];
   const conversations = [...new Set(calls.map((call) => call.conversation_id).filter(Boolean))];

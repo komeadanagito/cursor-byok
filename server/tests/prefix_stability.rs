@@ -140,7 +140,7 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
             .as_path(),
     )
     .unwrap();
-    assert_eq!(assets.mode(Mode::Agent).tools.len(), 19);
+    assert_eq!(assets.mode(Mode::Agent).tools.len(), 20);
     assert_eq!(
         assets
             .mode(Mode::Agent)
@@ -150,6 +150,7 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
             .collect::<Vec<_>>(),
         vec![
             "Shell",
+            "SemanticSearch",
             "Grep",
             "Delete",
             "WebSearch",
@@ -179,6 +180,7 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
             "Delete",
             "FetchMcpResource",
             "Glob",
+            "SemanticSearch",
             "Grep",
             "Read",
             "ReadLints",
@@ -190,7 +192,7 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
             "WebSearch",
             "Write",
         ],
-        "658cb3ebf719528e98d50cc7959f30f3533555c2f277af52638e477d4b62f7fe",
+        "b929f71a753ce7d4e60a50386aa45682584eae42b55a00302cbac7b4e677ded4",
     );
     assert_mode(
         &assets,
@@ -198,6 +200,7 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
         &[
             "Shell",
             "Glob",
+            "SemanticSearch",
             "Grep",
             "Read",
             "TodoWrite",
@@ -210,7 +213,7 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
             "FetchMcpResource",
             "CallMcpTool",
         ],
-        "25a95af0798b3622e4ff92874ead471c79d218daece7c48c00a8bff58f7abcbc",
+        "f54b33a86dfb7b0eec9f4be12efcb79da8aa2c5f22997b8922575e89e1907ade",
     );
     assert_mode(
         &assets,
@@ -221,6 +224,7 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
             "Delete",
             "FetchMcpResource",
             "Glob",
+            "SemanticSearch",
             "Grep",
             "Read",
             "ReadLints",
@@ -232,7 +236,7 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
             "WebSearch",
             "Write",
         ],
-        "658cb3ebf719528e98d50cc7959f30f3533555c2f277af52638e477d4b62f7fe",
+        "b929f71a753ce7d4e60a50386aa45682584eae42b55a00302cbac7b4e677ded4",
     );
     assert_mode(
         &assets,
@@ -243,6 +247,7 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
             "Delete",
             "FetchMcpResource",
             "Glob",
+            "SemanticSearch",
             "Grep",
             "Read",
             "ReadLints",
@@ -256,13 +261,14 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
             "Write",
             "GenerateImage",
         ],
-        "6b4223d58d3eae141ed6a91090e95825177db42a4199b68156e09b8d6e849e76",
+        "fba5f9a88258dc59a973e57fc79f18e1741d9fd483d81368c68c5d9f32aeb6db",
     );
     assert_mode(
         &assets,
         Mode::Subagent,
         &[
             "Shell",
+            "SemanticSearch",
             "Grep",
             "Delete",
             "WebSearch",
@@ -281,17 +287,11 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
             "UpdateCurrentStep",
             "CallMcpTool",
         ],
-        "9a4579aa3ffc358b99f3fd161e3bd247524beeb1e989caba3c16d659ff3b7744",
-    );
-    assert_mode(
-        &assets,
-        Mode::Compaction,
-        &[],
-        "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "40cf1e60a798e8e9bef5ba2ff687848524376eab00ed98b36504adfff1a0af31",
     );
     assert_eq!(
         schema_digest(&assets.mode(Mode::Agent).tools),
-        "b97e1418401bb1550f01f365326d98f818fb0e73fe9d0532d1534d3a5bf691df"
+        "39d364578280f1069f0725f807ea58636c4fa8ed4a42da93d6377e4160c4c89c"
     );
     let task = assets
         .mode(Mode::Agent)
@@ -327,7 +327,6 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
         Mode::Debug,
         Mode::Multitask,
         Mode::Subagent,
-        Mode::Compaction,
     ] {
         assert!(!assets
             .mode(mode)
@@ -525,6 +524,7 @@ fn subagent_uses_the_agent_prompt_and_only_the_captured_tool_delta() {
             .collect::<Vec<_>>(),
         vec![
             "Shell",
+            "SemanticSearch",
             "Grep",
             "Delete",
             "WebSearch",

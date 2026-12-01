@@ -1,5 +1,5 @@
 //! Tool-style dense call inspector list: clear columns at desktop window width, expandable in place.
-import { useState, type KeyboardEvent } from "react";
+import { useMemo, useState, type KeyboardEvent } from "react";
 import type { LlmCall } from "../../shared/api";
 import { Card } from "../../shared/ui/Card";
 import { Icon } from "../../shared/ui/Icon";
@@ -28,8 +28,11 @@ export function CallList({ calls, dark, onOpenExternal }: {
 }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const [shown, setShown] = useState(PAGE_SIZE);
-  const visible = calls.slice(0, shown);
-  const scale = Math.max(1, ...calls.map(tokenTotal));
+  const visible = useMemo(() => calls.slice(0, shown), [calls, shown]);
+  const scale = useMemo(
+    () => calls.reduce((max, call) => Math.max(max, tokenTotal(call)), 1),
+    [calls],
+  );
 
   if (calls.length === 0) {
     return <Card className={styles.card}><div className={styles.empty}>{t("暂无调用记录")}</div></Card>;

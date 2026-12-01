@@ -171,7 +171,7 @@ fn decode_assistant(value: &Value, internal_id: &str) -> Result<MessageContent> 
     let mut text = String::new();
     let mut thinking = String::new();
     let mut calls = Vec::new();
-    let mut replay_state = None;
+    let mut replay_state: Option<crate::model::ProviderReplayState> = None;
     for part in value
         .get("content")
         .and_then(Value::as_array)
@@ -185,12 +185,15 @@ fn decode_assistant(value: &Value, internal_id: &str) -> Result<MessageContent> 
             Some("reasoning") => {
                 thinking.push_str(part.get("text").and_then(Value::as_str).unwrap_or_default());
                 if let Some(signature) = part.get("signature").and_then(Value::as_str) {
-                    if replay_state.is_some() {
-                        return Err(Error::Protocol(
-                            "Cursor assistant has multiple reasoning signatures".into(),
-                        ));
-                    }
-                    replay_state = Some(decode_replay_state(signature)?);
+                    // A thinking model emits one signature per reasoning
+                    // segment, so one assistant turn can carry several. They
+                    // are consecutive segments of the same turn: merge them in
+                    // order instead of rejecting the message.
+                    let next = decode_replay_state(signature)?;
+                    replay_state = Some(match replay_state {
+                        None => next,
+                        Some(current) => current.merged_with(next),
+                    });
                 }
             }
             Some("tool-call") => calls.push(ToolCallContent {

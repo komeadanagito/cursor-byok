@@ -1,0 +1,66 @@
+@use "../../styles/typography" as type;
+
+.content {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.details {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+
+  small {
+    color: var(--vscode-descriptionForeground);
+    font-size: type.$font-size-xs;
+  }
+}
+
+.notice {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: type.$font-size-xs;
+}
+
+.control {
+  width: min(240px, 45%);
+  flex-shrink: 0;
+}
+
+.relay {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  align-items: end;
+  gap: 12px;
+}
+
+.pairing {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+
+  img {
+    width: 200px;
+    height: 200px;
+    flex-shrink: 0;
+    // Scanners need the quiet zone to stay light in either theme.
+    background: white;
+    border-radius: 8px;
+  }
+
+  small {
+    color: var(--vscode-descriptionForeground);
+    font-size: type.$font-size-xs;
+  }
+}

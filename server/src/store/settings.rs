@@ -12,6 +12,11 @@ const DESKTOP_SETTINGS_KEY: &str = "desktop_lifecycle";
 const COMMIT_SETTINGS_KEY: &str = "commit_settings";
 const CURSOR_TAKEOVER_ENABLED_KEY: &str = "cursor_takeover_enabled";
 const EXTERNAL_API_SETTINGS_KEY: &str = "external_api";
+const RELAY_SETTINGS_KEY: &str = "remote_relay";
+const REMOTE_ENABLED_KEY: &str = "remote_enabled";
+const REMOTE_IDENTITY_KEY: &str = "remote_identity";
+const REMOTE_DEVICES_KEY: &str = "remote_devices";
+const SEMANTIC_SEARCH_ENABLED_KEY: &str = "semantic_search_enabled";
 
 /// Embedded default system prompts for commit message generation.
 pub const DEFAULT_COMMIT_PROMPT_ZH_CN: &str = include_str!("../../prompt/cursor/commit/zh-CN.md");
@@ -31,6 +36,56 @@ pub struct PortSettings {
 pub struct ExternalApiSettings {
     pub enabled: bool,
     pub api_key: String,
+}
+
+/// An open iroh relay anyone may use; it forwards encrypted traffic it cannot read.
+pub const PUBLIC_RELAY_URL: &str = "https://relay-hk1.baocode.dev";
+
+/// The server that connects phones which cannot reach this computer; none when empty.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+pub struct RelaySettings {
+    pub address: String,
+    pub token: String,
+}
+
+/// A phone on mobile data reaches a computer that never set a relay up.
+impl Default for RelaySettings {
+    fn default() -> Self {
+        Self {
+            address: PUBLIC_RELAY_URL.into(),
+            token: String::new(),
+        }
+    }
+}
+
+/// What makes this computer the one its phones paired with.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+pub(crate) struct RemoteIdentity {
+    pub key: [u8; 32],
+    pub port: u16,
+}
+
+/// A phone that paired; its token itself is kept only there.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+pub(crate) struct RemoteDevice {
+    pub id: String,
+    pub name: String,
+    pub paired_at_ms: i64,
+    pub token_hash: [u8; 32],
+    /// The install id the phone reports at pairing, by which a re-pairing
+    /// finds this entry instead of adding the same phone again; absent in
+    /// what was kept before there was one.
+    #[serde(default)]
+    pub device_id: Option<String>,
+}
+
+impl RelaySettings {
+    pub fn trimmed(self) -> Self {
+        Self {
+            address: self.address.trim().to_owned(),
+            token: self.token.trim().to_owned(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
@@ -62,12 +117,16 @@ pub struct TabSettings {
     pub address: String,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub struct DesktopSettings {
     #[serde(default)]
     pub silent_start: bool,
     #[serde(default = "default_true")]
     pub show_dock_icon: bool,
+    /// The interface language the desktop app last reported, e.g. zh-CN;
+    /// empty until the app reports one.
+    #[serde(default)]
+    pub language: String,
 }
 
 impl Default for DesktopSettings {
@@ -75,6 +134,7 @@ impl Default for DesktopSettings {
         Self {
             silent_start: false,
             show_dock_icon: true,
+            language: String::new(),
         }
     }
 }
@@ -231,6 +291,81 @@ impl Store {
             .execute(&self.pool)
             .await?;
         Ok(settings)
+    }
+
+    pub async fn relay_settings(&self) -> Result<RelaySettings> {
+        Ok(self.setting(RELAY_SETTINGS_KEY).await?.unwrap_or_default())
+    }
+
+    pub async fn set_relay_settings(&self, settings: &RelaySettings) -> Result<()> {
+        self.set_setting(RELAY_SETTINGS_KEY, settings).await
+    }
+
+    /// Whether phones were let in when the app last ran.
+    pub(crate) async fn remote_enabled(&self) -> Result<bool> {
+        Ok(self.setting(REMOTE_ENABLED_KEY).await?.unwrap_or(false))
+    }
+
+    pub(crate) async fn set_remote_enabled(&self, enabled: bool) -> Result<()> {
+        self.set_setting(REMOTE_ENABLED_KEY, &enabled).await
+    }
+
+    pub(crate) async fn remote_identity(&self) -> Result<Option<RemoteIdentity>> {
+        self.setting(REMOTE_IDENTITY_KEY).await
+    }
+
+    pub(crate) async fn set_remote_identity(&self, identity: &RemoteIdentity) -> Result<()> {
+        self.set_setting(REMOTE_IDENTITY_KEY, identity).await
+    }
+
+    pub(crate) async fn remote_devices(&self) -> Result<Vec<RemoteDevice>> {
+        Ok(self.setting(REMOTE_DEVICES_KEY).await?.unwrap_or_default())
+    }
+
+    pub(crate) async fn set_remote_devices(&self, devices: &[RemoteDevice]) -> Result<()> {
+        self.set_setting(REMOTE_DEVICES_KEY, devices).await
+    }
+
+    async fn setting<T: serde::de::DeserializeOwned>(&self, key: &str) -> Result<Option<T>> {
+        let value = sqlx::query_scalar::<_, String>(
+            "SELECT value_json FROM service_settings WHERE setting_key = ?",
+        )
+        .bind(key)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(value
+            .map(|value| serde_json::from_str(&value))
+            .transpose()?)
+    }
+
+    async fn set_setting<T: Serialize + ?Sized>(&self, key: &str, value: &T) -> Result<()> {
+        let value_json = serde_json::to_string(value)?;
+        let _write = self.writes.lock().await;
+        sqlx::query("INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, ?, ?) ON CONFLICT(setting_key) DO UPDATE SET value_json = excluded.value_json, updated_at_ms = excluded.updated_at_ms")
+            .bind(key)
+            .bind(value_json)
+            .bind(now_ms())
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// SemanticSearch is on unless the user turned it off; a missing row is the default.
+    pub async fn semantic_search_enabled(&self) -> Result<bool> {
+        let value = sqlx::query_scalar::<_, String>(
+            "SELECT value_json FROM service_settings WHERE setting_key = ?",
+        )
+        .bind(SEMANTIC_SEARCH_ENABLED_KEY)
+        .fetch_optional(&self.pool)
+        .await?;
+        value
+            .map(|value| serde_json::from_str(&value).map_err(Into::into))
+            .unwrap_or(Ok(true))
+    }
+
+    pub async fn set_semantic_search_enabled(&self, enabled: bool) -> Result<()> {
+        self.set_setting(SEMANTIC_SEARCH_ENABLED_KEY, &enabled)
+            .await
     }
 
     pub(crate) async fn cursor_takeover_enabled(&self) -> Result<bool> {
@@ -420,6 +555,15 @@ impl Store {
         .execute(&self.pool)
         .await?;
         Ok(())
+    }
+
+    /// Records the language the desktop interface is in, merging it into the
+    /// saved desktop settings so a partial write cannot drop the others.
+    pub async fn set_desktop_language(&self, language: &str) -> Result<DesktopSettings> {
+        let mut settings = self.desktop_settings().await?;
+        settings.language = language.into();
+        self.set_desktop_settings(settings.clone()).await?;
+        Ok(settings)
     }
 
     pub async fn commit_settings(&self) -> Result<CommitSettings> {

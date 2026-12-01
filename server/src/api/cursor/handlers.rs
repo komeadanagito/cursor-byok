@@ -25,16 +25,18 @@ use crate::{
         },
         transport::{TransportParent, TransportRegistry},
     },
+    remote::RemoteControl,
     Result,
 };
 
 pub fn router(
     registry: TransportRegistry,
     clients: crate::network::NetworkClients,
+    remote: &RemoteControl,
 ) -> Result<Router> {
     let proxy = CursorProxy::cursor(clients);
     let knowledge = knowledge::KnowledgeService::managed()?;
-    Ok(router_with_proxy(registry, proxy, knowledge))
+    Ok(router_with_proxy(registry, proxy, knowledge).merge(remote.presence_router()))
 }
 
 fn router_with_proxy(
@@ -243,7 +245,8 @@ async fn bidi_handler(
 ) -> Result<Response<Body>> {
     let (parts, body) = buffered(request).await?;
     let request: ai::BidiAppendRequest = connect::decode_unary(&body)?;
-    let decoded = bidi::decode(&request)?;
+    let mut decoded = bidi::decode(&request)?;
+    registry.message_modes().fill(&mut decoded.message);
     let first_model = decoded.model_id().map(str::to_owned);
     let conversation_id = decoded.conversation_id().map(str::to_owned);
     let trace_metadata = decoded.trace_metadata();

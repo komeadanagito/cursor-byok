@@ -108,6 +108,29 @@ pub async fn update_tab(
     Ok(Json(service.set_tab_settings(settings).await?))
 }
 
+#[derive(Clone, Copy, Deserialize, Serialize)]
+pub struct SemanticSearchSettings {
+    pub enabled: bool,
+}
+
+pub async fn get_semantic_search(
+    State(service): State<ControlService>,
+) -> Result<Json<SemanticSearchSettings>> {
+    Ok(Json(SemanticSearchSettings {
+        enabled: service.semantic_search_enabled().await?,
+    }))
+}
+
+pub async fn update_semantic_search(
+    State(service): State<ControlService>,
+    Json(settings): Json<SemanticSearchSettings>,
+) -> Result<Json<SemanticSearchSettings>> {
+    service
+        .set_semantic_search_enabled(settings.enabled)
+        .await?;
+    Ok(Json(settings))
+}
+
 pub async fn get_vision(
     State(service): State<ControlService>,
 ) -> Result<Json<crate::store::VisionSettings>> {
@@ -131,6 +154,20 @@ pub async fn update_desktop(
 ) -> Result<Json<DesktopSettings>> {
     service.set_desktop_settings(settings).await?;
     get_desktop(State(service)).await
+}
+
+#[derive(Deserialize)]
+pub struct DesktopLanguage {
+    pub language: String,
+}
+
+/// The desktop app reports its interface language here, so prompts the server
+/// writes into Cursor (the local_run approval) follow it.
+pub async fn update_desktop_language(
+    State(service): State<ControlService>,
+    Json(body): Json<DesktopLanguage>,
+) -> Result<Json<DesktopSettings>> {
+    Ok(Json(service.set_desktop_language(&body.language).await?))
 }
 
 /// Settings view for commit message generation. Empty `model_id` means 直连

@@ -22,8 +22,12 @@ export type AppSnapshot = {
 };
 
 const savedTheme = (): ThemeId => {
-  const saved = localStorage.getItem("cursor-byok.theme");
-  return isThemeId(saved) ? saved : "default-dark";
+  try {
+    const saved = localStorage.getItem("cursor-byok.theme");
+    return isThemeId(saved) ? saved : "default-dark";
+  } catch {
+    return "default-dark";
+  }
 };
 
 let snapshot: AppSnapshot = {
@@ -64,6 +68,7 @@ let snapshot: AppSnapshot = {
 };
 
 const listeners = new Set<() => void>();
+let refreshSequence = 0;
 
 function update(patch: Partial<AppSnapshot>) {
   snapshot = { ...snapshot, ...patch };
@@ -87,6 +92,7 @@ export const appStore = {
   getSnapshot: () => snapshot,
 
   async refresh() {
+    const generation = ++refreshSequence;
     update({ busy: true, error: null });
     try {
       const [models, calls, overview, settings, ports, modelPrices, cursorHarness, workspaceExtension, pluginRuntime, plugins] = await Promise.all([
@@ -101,11 +107,18 @@ export const appStore = {
         api.pluginRuntime(),
         api.plugins(),
       ]);
-      update({ models, calls, overview, detailed: settings.detailed, ports, modelPrices, cursorHarness, workspaceExtension, pluginRuntime, plugins });
+      // Ignore superseded refreshes so an earlier slow response never overwrites newer state.
+      if (generation === refreshSequence) {
+        update({ models, calls, overview, detailed: settings.detailed, ports, modelPrices, cursorHarness, workspaceExtension, pluginRuntime, plugins });
+      }
     } catch (cause) {
-      update({ error: cause instanceof Error ? cause.message : String(cause) });
+      if (generation === refreshSequence) {
+        update({ error: cause instanceof Error ? cause.message : String(cause) });
+      }
     } finally {
-      update({ busy: false });
+      if (generation === refreshSequence) {
+        update({ busy: false });
+      }
     }
   },
 
@@ -304,7 +317,11 @@ export const appStore = {
     }
   },
   selectTheme(theme: ThemeId) {
-    localStorage.setItem("cursor-byok.theme", theme);
+    try {
+      localStorage.setItem("cursor-byok.theme", theme);
+    } catch {
+      // Theme still switches for the active session if storage is unavailable.
+    }
     applyTheme(theme);
     update({ theme });
   },

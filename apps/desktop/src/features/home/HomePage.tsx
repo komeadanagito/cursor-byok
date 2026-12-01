@@ -13,6 +13,7 @@ import { modelProviderName } from "../../shared/utils/modelProvider";
 import { claudeIcon, flatColorOrganizationIcon, openAiIcon } from "../../shared/ui/icons";
 import magpieLogoUrl from "../../shared/assets/provider-icons/magpie.png";
 import { useI18n } from "../../i18n/store";
+import { useMessage } from "../../shared/ui/message";
 
 type TimeRange = { startMs: number; endMs: number };
 
@@ -56,6 +57,7 @@ function presetRange(preset: Exclude<OverviewRangePreset, "custom">, now = new D
 export function HomePage() {
   const { overview, busy, models, plugins } = useAppStore();
   const { locale } = useI18n();
+  const message = useMessage();
   const [preset, setPreset] = useState<OverviewRangePreset>("month");
   const [quick, setQuick] = useState<QuickPreset | null>(null);
   const [customRange, setCustomRange] = useState<TimeRange | null>(null);
@@ -78,11 +80,13 @@ export function HomePage() {
       modelHashes: appliedModels,
     }).then((next) => {
       if (active) setRangeOverview(next);
+    }, (cause) => {
+      if (active) message(cause instanceof Error ? cause.message : String(cause));
     }).finally(() => {
       if (active) setRangeBusy(false);
     });
     return () => { active = false; };
-  }, [preset, customRange, overview, refreshVersion, appliedModels]);
+  }, [preset, customRange, overview, refreshVersion, appliedModels, message]);
 
   const filteredOverview = rangeOverview ?? overview;
   const dailyTokenUsage = filteredOverview.series.map((bucket) => ({
