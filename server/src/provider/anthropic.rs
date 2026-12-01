@@ -4,6 +4,10 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use eventsource_stream::Eventsource;
 use futures_util::StreamExt;
 use serde_json::{json, Value};
+use std::{
+    collections::HashSet,
+    sync::{LazyLock, Mutex},
+};
 
 use crate::{
     config::ProviderConfig,
@@ -57,11 +61,7 @@ impl Provider for AnthropicProvider {
             let system = if request.prompt.instructions.is_empty() {
                 Value::String(String::new())
             } else {
-                json!([{
-                    "type": "text",
-                    "text": request.prompt.instructions,
-                    "cache_control": {"type": "ephemeral"}
-                }])
+                json!([{"type": "text", "text": request.prompt.instructions, "cache_control": cache_control()}])
             };
             let max_tokens = request.model.max_output_tokens.or(config.max_output_tokens)
                 .unwrap_or(DEFAULT_MAX_OUTPUT_TOKENS);
@@ -76,7 +76,7 @@ impl Provider for AnthropicProvider {
                         "name": tool.name, "description": tool.description, "input_schema": tool.parameters
                     });
                     if index + 1 == tool_count {
-                        value["cache_control"] = json!({"type": "ephemeral"});
+                        value["cache_control"] = cache_control();
                     }
                     value
                 }).collect::<Vec<_>>());
@@ -87,6 +87,12 @@ impl Provider for AnthropicProvider {
                 &config,
                 &[("content-type", "application/json"), ("anthropic-version", "2023-06-01")],
             );
+            // A gateway that rejected the ttl once keeps rejecting it; skip the
+            // field for every later call on this endpoint.
+            let ttl_accepted = !ttl_unsupported(&config.request_url);
+            if !ttl_accepted {
+                strip_cache_ttl(&mut body);
+            }
             if let Some(recorder) = &recorder {
                 recorder.request(request_headers.clone(), &body).await?;
             }
@@ -98,7 +104,26 @@ impl Provider for AnthropicProvider {
                     .json(&body),
                 &cancellation,
                 recorder.as_ref(),
-            ).await?;
+            ).await;
+            let attempt = match attempt {
+                Err(error) if ttl_accepted && ttl_rejected(&error) => {
+                    ttl_mark_unsupported(&config.request_url);
+                    strip_cache_ttl(&mut body);
+                    if let Some(recorder) = &recorder {
+                        recorder.request(request_headers.clone(), &body).await?;
+                    }
+                    send_once(
+                        "Anthropic",
+                        || client.post(&config.request_url)
+                            .header("x-api-key", &config.api_key).header("anthropic-version", "2023-06-01")
+                            .headers(config.custom_headers.clone())
+                            .json(&body),
+                        &cancellation,
+                        recorder.as_ref(),
+                    ).await?
+                }
+                attempt => attempt?,
+            };
             let Attempt::Response(response) = attempt else { return };
             yield ModelEvent::Start { model_call_id: call_id };
             let chunk_recorder = recorder.clone();
@@ -121,6 +146,7 @@ impl Provider for AnthropicProvider {
             let mut finish = None;
             let mut saw_tool = false;
             let mut refused = false;
+            let mut wrote = false;
             let mut terminal = false;
             let mut final_usage = None::<Usage>;
             while let Some(event) = tokio::select! {
@@ -142,6 +168,7 @@ impl Provider for AnthropicProvider {
                         merge_usage(final_usage.get_or_insert_default(), anthropic_usage(usage));
                     },
                     "content_block_start" => {
+                        wrote = true;
                         let index = required_u64(&value, "index")? as usize;
                         let block = value.get("content_block").unwrap_or(&Value::Null);
                         let kind = required_string(block, "type")?;
@@ -166,6 +193,7 @@ impl Provider for AnthropicProvider {
                         }
                     }
                     "content_block_delta" => {
+                        wrote = true;
                         let index = required_u64(&value, "index")? as usize;
                         let delta = value.get("delta").unwrap_or(&Value::Null);
                         let delta_kind = required_string(delta, "type")?;
@@ -210,6 +238,13 @@ impl Provider for AnthropicProvider {
                             merge_usage(final_usage.get_or_insert_default(), anthropic_usage(usage));
                         }
                         let reason = value.pointer("/delta/stop_reason").and_then(Value::as_str);
+                        // With nothing written the prompt itself did not fit: a
+                        // failure the engine compacts for, not an empty answer.
+                        if reason == Some("model_context_window_exceeded") && !wrote {
+                            Err(Error::Provider(
+                                "Anthropic stopped with model_context_window_exceeded before writing anything: the prompt does not fit the model's context window".into(),
+                            ))?;
+                        }
                         refused |= reason == Some("refusal");
                         finish = match reason {
                             Some("tool_use") => Some(FinishReason::ToolUse),
@@ -427,11 +462,85 @@ fn mark_cache_breakpoint(messages: &mut [Value]) {
             continue;
         }
         if let Some(block) = block.as_object_mut() {
-            block.insert("cache_control".into(), json!({"type": "ephemeral"}));
+            block.insert("cache_control".into(), cache_control());
             return;
         }
     }
 }
+
+/// Agent runs pause for builds and tests far longer than the default five
+/// minute ephemeral lifetime, and every expiry rewrote the whole context at
+/// 1.25x input price (real logs show 400-780k token rewrites after each
+/// pause). The one hour lifetime turns those rewrites into reads; writes cost
+/// 2x but only happen when the history actually grows.
+fn cache_control() -> Value {
+    json!({"type": "ephemeral", "ttl": "1h"})
+}
+
+/// Removes the ttl from every breakpoint, for gateways that reject the field.
+fn strip_cache_ttl(body: &mut Value) {
+    if let Some(control) = body
+        .pointer_mut("/system/0/cache_control")
+        .and_then(Value::as_object_mut)
+    {
+        control.remove("ttl");
+    }
+    if let Some(tools) = body.get_mut("tools").and_then(Value::as_array_mut) {
+        if let Some(tool) = tools.last_mut() {
+            if let Some(control) = tool.get_mut("cache_control").and_then(Value::as_object_mut) {
+                control.remove("ttl");
+            }
+        }
+    }
+    for message in body
+        .get_mut("messages")
+        .and_then(Value::as_array_mut)
+        .into_iter()
+        .flatten()
+    {
+        for block in message
+            .get_mut("content")
+            .and_then(Value::as_array_mut)
+            .into_iter()
+            .flatten()
+        {
+            if let Some(control) = block
+                .get_mut("cache_control")
+                .and_then(Value::as_object_mut)
+            {
+                control.remove("ttl");
+            }
+        }
+    }
+}
+
+/// Endpoints that rejected the one hour ttl, so later calls skip the field
+/// instead of paying a rejected request every call.
+fn ttl_unsupported(request_url: &str) -> bool {
+    TTL_UNSUPPORTED_ENDPOINTS
+        .lock()
+        .expect("ttl endpoints mutex")
+        .contains(request_url)
+}
+
+fn ttl_mark_unsupported(request_url: &str) {
+    TTL_UNSUPPORTED_ENDPOINTS
+        .lock()
+        .expect("ttl endpoints mutex")
+        .insert(request_url.to_owned());
+}
+
+/// A 400 whose body names the ttl field: the upstream understood the request
+/// shape but not the one hour lifetime.
+fn ttl_rejected(error: &Error) -> bool {
+    let Error::Provider(message) = error else {
+        return false;
+    };
+    message.contains("400") && message.to_ascii_lowercase().contains("ttl")
+}
+
+static TTL_UNSUPPORTED_ENDPOINTS: LazyLock<Mutex<HashSet<String>>> =
+    LazyLock::new(|| Mutex::new(HashSet::new()));
 
 fn anthropic_parts(role: &Role, parts: &[ContentPart]) -> Result<Vec<Value>> {
     parts
@@ -519,14 +628,266 @@ fn context_input_tokens(usage: &Usage) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::{
+        project_messages, MessageContent, ModelRequest, ModelSpec, PromptSpec, ToolCallContent,
+        ToolResultContent,
+    };
+    use axum::{http::StatusCode, response::IntoResponse, routing::post, Json, Router};
+    use tokio_util::sync::CancellationToken;
+
+    fn fixture_provider(request_url: String) -> AnthropicProvider {
+        AnthropicProvider::new(
+            reqwest::Client::builder().no_proxy().build().unwrap(),
+            ProviderConfig {
+                kind: crate::config::ProviderKind::Anthropic,
+                request_url,
+                api_key: "test".into(),
+                custom_headers: Default::default(),
+                max_output_tokens: Some(512),
+                request_timeout: std::time::Duration::from_secs(2),
+                allowed_body_fields: None,
+            },
+        )
+    }
+
+    fn fixture_invocation() -> ModelInvocation {
+        ModelInvocation {
+            call_id: "call".into(),
+            run_id: "run".into(),
+            conversation_id: "thread".into(),
+            provider_call_index: 0,
+            request: ModelRequest {
+                model: ModelSpec::new("fixture"),
+                prompt: PromptSpec {
+                    instructions: "system".into(),
+                    tools: vec![crate::model::ToolDefinition {
+                        name: "Read".into(),
+                        description: "Read test fixtures".into(),
+                        parameters: json!({"type":"object"}),
+                    }],
+                },
+                history: vec![ProjectedMessage {
+                    message_id: "u".into(),
+                    role: Role::User,
+                    content: ProjectedContent::Parts(vec![ContentPart::Text {
+                        text: "read two fixtures".into(),
+                    }]),
+                }],
+            },
+        }
+    }
+
+    fn sse(events: &[Value]) -> String {
+        events
+            .iter()
+            .map(|event| format!("data: {event}\n\n"))
+            .collect()
+    }
+
+    /// Agent runs pause for builds and tests far longer than the default five
+    /// minute cache lifetime, and every expiry rewrote the whole context at
+    /// 1.25x price (logs show 400-780k token rewrites). The one hour lifetime
+    /// turns those rewrites into reads.
+    #[tokio::test]
+    async fn cache_breakpoints_carry_the_one_hour_ttl() {
+        let (tx, mut rx) = tokio::sync::mpsc::channel(2);
+        let app = Router::new().route(
+            "/v1/messages",
+            post(move |Json(body): Json<Value>| {
+                let tx = tx.clone();
+                async move {
+                    tx.send(body).await.unwrap();
+                    let events = [
+                        json!({"type":"message_start","message":{"usage":{"input_tokens":3}}}),
+                        json!({"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}),
+                        json!({"type":"content_block_stop","index":0}),
+                        json!({"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":2}}),
+                        json!({"type":"message_stop"}),
+                    ];
+                    ([("content-type","text/event-stream")], sse(&events))
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/v1/messages", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let provider = fixture_provider(url);
+        let body = {
+            let mut stream = provider.stream(fixture_invocation(), CancellationToken::new());
+            let _ = stream.next().await;
+            rx.recv().await.unwrap()
+        };
+        server.abort();
+
+        assert_eq!(
+            body["system"][0]["cache_control"],
+            json!({"type":"ephemeral","ttl":"1h"}),
+            "the system prefix is the most valuable cache entry and must survive build pauses"
+        );
+        let tools = body["tools"].as_array().unwrap();
+        assert_eq!(
+            tools.last().unwrap()["cache_control"],
+            json!({"type":"ephemeral","ttl":"1h"})
+        );
+        let last_user = body["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .rev()
+            .find(|message| message["role"] == "user")
+            .unwrap();
+        assert!(last_user["content"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|block| {
+                block.get("cache_control") == Some(&json!({"type":"ephemeral","ttl":"1h"}))
+            }));
+    }
+
+    async fn stream_reply(events: Vec<Value>) -> Vec<Result<ModelEvent>> {
+        let app = Router::new().route(
+            "/v1/messages",
+            post(move || {
+                let events = events.clone();
+                async move { ([("content-type", "text/event-stream")], sse(&events)) }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/v1/messages", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let replies = fixture_provider(url)
+            .stream(fixture_invocation(), CancellationToken::new())
+            .collect::<Vec<_>>()
+            .await;
+        server.abort();
+        replies
+    }
+
+    /// A gateway that cannot fit the prompt answers 200 with no content and
+    /// this stop reason (GLM through Magpie does). Read as a truncated answer,
+    /// the run failed with nothing to show, Cursor resumed it with the same
+    /// prompt, and the conversation was wedged; read as an overflow, the engine
+    /// compacts and tries again.
+    #[tokio::test]
+    async fn a_prompt_the_window_cannot_hold_is_reported_as_an_overflow() {
+        let replies = stream_reply(vec![
+            json!({"type":"message_start","message":{"usage":{"input_tokens":0}}}),
+            json!({"type":"message_delta","delta":{"stop_reason":"model_context_window_exceeded"},"usage":{"output_tokens":0}}),
+            json!({"type":"message_stop"}),
+        ])
+        .await;
+        let error = replies
+            .into_iter()
+            .find_map(Result::err)
+            .expect("an empty overflow stop must fail the call");
+        // The run engine compacts on a provider failure naming this reason.
+        let Error::Provider(message) = &error else {
+            panic!("overflow must be a provider failure, got {error:?}");
+        };
+        assert!(
+            message.contains("model_context_window_exceeded"),
+            "the reason must reach the engine: {message}"
+        );
+    }
+
+    /// Hitting the window after some output is a truncated answer: the text
+    /// already shown stays, as with `max_tokens`.
+    #[tokio::test]
+    async fn an_answer_cut_off_by_the_window_keeps_what_was_written() {
+        let replies = stream_reply(vec![
+            json!({"type":"message_start","message":{"usage":{"input_tokens":5}}}),
+            json!({"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}),
+            json!({"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"partial"}}),
+            json!({"type":"content_block_stop","index":0}),
+            json!({"type":"message_delta","delta":{"stop_reason":"model_context_window_exceeded"},"usage":{"output_tokens":1}}),
+            json!({"type":"message_stop"}),
+        ])
+        .await;
+        let done = replies
+            .into_iter()
+            .map(|reply| reply.expect("a truncated answer is not an error"))
+            .find_map(|event| match event {
+                ModelEvent::Done(reason) => Some(reason),
+                _ => None,
+            });
+        assert_eq!(done, Some(FinishReason::Length));
+    }
+
+    /// Gateways that do not understand `ttl` must degrade to the five minute
+    /// default instead of failing the call, and the fallback is remembered so
+    /// later calls skip the rejected request entirely.
+    #[tokio::test]
+    async fn a_gateway_rejecting_the_ttl_falls_back_and_is_remembered() {
+        let bodies = std::sync::Arc::new(parking_lot::Mutex::new(Vec::<Value>::new()));
+        let first = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let handler_bodies = bodies.clone();
+        let handler_first = first.clone();
+        let app = Router::new().route(
+            "/v1/messages",
+            post(move |Json(body): Json<Value>| {
+                let bodies = handler_bodies.clone();
+                let first = handler_first.clone();
+                async move {
+                    if first.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                        return (
+                            StatusCode::BAD_REQUEST,
+                            axum::Json(json!({
+                                "type":"error",
+                                "error":{"type":"invalid_request_error",
+                                         "message":"cache_control.ttl is not supported"}
+                            })),
+                        )
+                            .into_response();
+                    }
+                    bodies.lock().push(body);
+                    let events = [
+                        json!({"type":"message_start","message":{"usage":{"input_tokens":3}}}),
+                        json!({"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":2}}),
+                        json!({"type":"message_stop"}),
+                    ];
+                    (
+                        [("content-type", "text/event-stream")],
+                        sse(&events),
+                    )
+                        .into_response()
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/v1/messages", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let _ = fixture_provider(url.clone())
+            .stream(fixture_invocation(), CancellationToken::new())
+            .collect::<Vec<_>>()
+            .await;
+        // A later call on the same endpoint must not pay the rejected request
+        // again.
+        let _ = fixture_provider(url)
+            .stream(fixture_invocation(), CancellationToken::new())
+            .collect::<Vec<_>>()
+            .await;
+        server.abort();
+
+        let received = bodies.lock().clone();
+        assert_eq!(
+            received.len(),
+            2,
+            "the ttl attempt must be retried once, then skipped entirely"
+        );
+        assert!(
+            received[0]["system"][0]["cache_control"]
+                .get("ttl")
+                .is_none(),
+            "the retry must carry no ttl"
+        );
+        assert!(received[1]["system"][0]["cache_control"]
+            .get("ttl")
+            .is_none());
+    }
 
     #[tokio::test]
     async fn wire_prefix_survives_a_tool_round_and_refused_tools_are_never_authorized() {
-        use crate::model::{
-            ModelRequest, ModelSpec, PromptSpec, ToolCallContent, ToolResultContent,
-        };
-        use axum::{routing::post, Json, Router};
-        use tokio_util::sync::CancellationToken;
         let (tx, mut rx) = tokio::sync::mpsc::channel(2);
         let app = Router::new().route("/v1/messages", post(move |Json(body): Json<Value>| {
             let tx = tx.clone();
@@ -645,6 +1006,163 @@ mod tests {
         assert!(!failure.retryable);
         assert_eq!(failure.usage.unwrap().output_tokens, Some(4));
         server.abort();
+    }
+
+    /// An assistant turn with several thinking segments carries one signature
+    /// per segment, and Anthropic requires every signed block back in its
+    /// original order. When Cursor hands the checkpoint back with one signed
+    /// reasoning part per segment, hydration must keep all of them instead of
+    /// failing with "multiple reasoning signatures", and the next request must
+    /// replay both blocks before the tool use.
+    #[tokio::test]
+    async fn multiple_reasoning_signatures_round_trip_through_the_checkpoint_in_order() {
+        use crate::model::ProviderReplayState;
+        use base64::{engine::general_purpose::STANDARD, Engine};
+
+        let envelope = |signature: &str| {
+            format!(
+                "cursor-byok:v1:{}",
+                STANDARD.encode(
+                    serde_json::to_vec(&ProviderReplayState {
+                        provider_kind: "anthropic".into(),
+                        value: json!({"blocks":[{
+                            "type":"thinking",
+                            "thinking":format!("thinking-{signature}"),
+                            "signature":signature,
+                        }]}),
+                    })
+                    .unwrap()
+                )
+            )
+        };
+        let checkpoint = json!({
+            "role": "assistant",
+            "id": "1",
+            "content": [
+                {"type":"reasoning", "text":"first ", "signature":envelope("sig-one")},
+                {"type":"reasoning", "text":"second", "signature":envelope("sig-two")},
+                {"type":"tool-call", "toolCallId":"call-1", "toolName":"Read", "args":{"path":"/a"}},
+            ],
+        });
+        let assistant = crate::cursor::checkpoint::messages::decode(
+            serde_json::to_vec(&checkpoint).unwrap().as_slice(),
+            "cursor-root:assistant".into(),
+        )
+        .expect("several signed reasoning parts in one assistant message must decode");
+        let MessageContent::Assistant {
+            replay_state: Some(merged),
+            ..
+        } = &assistant.content
+        else {
+            panic!(
+                "expected an assistant replay state, got {:?}",
+                assistant.content
+            );
+        };
+        let signatures = merged.value["blocks"]
+            .as_array()
+            .expect("the merged replay state must keep the ordered blocks")
+            .iter()
+            .map(|block| block["signature"].as_str().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(signatures, ["sig-one", "sig-two"]);
+
+        let result = crate::model::CanonicalMessage {
+            message_id: "cursor-root:result".into(),
+            role: Role::Tool,
+            origin: crate::model::Origin::Tool,
+            content: crate::model::MessageContent::ToolResult(ToolResultContent {
+                call_id: "call-1".into(),
+                name: "Read".into(),
+                content: "ok".into(),
+                is_error: false,
+                image: None,
+                provider_parts: Vec::new(),
+            }),
+            runtime_event_id: None,
+        };
+
+        // Hydrated checkpoints are committed again on the next turn, so the
+        // round must re-encode and decode without losing either signature.
+        let wires = crate::cursor::checkpoint::messages::stable_messages(
+            "",
+            &[assistant, result.clone()],
+            "claude",
+        )
+        .unwrap();
+        let assistant =
+            crate::cursor::checkpoint::messages::decode(&wires[0], "cursor-root:assistant".into())
+                .unwrap();
+        let MessageContent::Assistant {
+            replay_state: Some(roundtripped),
+            ..
+        } = &assistant.content
+        else {
+            panic!("expected an assistant replay state");
+        };
+        assert_eq!(
+            roundtripped.value["blocks"].as_array().unwrap().len(),
+            2,
+            "the re-encoded checkpoint must keep both signatures"
+        );
+
+        let (tx, mut rx) = tokio::sync::mpsc::channel(1);
+        let app = Router::new().route(
+            "/v1/messages",
+            post(move |Json(body): Json<Value>| {
+                let tx = tx.clone();
+                async move {
+                    tx.send(body).await.unwrap();
+                    let events = [
+                        json!({"type":"message_start","message":{"usage":{"input_tokens":3}}}),
+                        json!({"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}),
+                        json!({"type":"content_block_stop","index":0}),
+                        json!({"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":2}}),
+                        json!({"type":"message_stop"}),
+                    ];
+                    ([("content-type", "text/event-stream")], sse(&events))
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/v1/messages", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        let mut invocation = fixture_invocation();
+        invocation
+            .request
+            .history
+            .extend(project_messages(&[assistant, result]).unwrap());
+        let mut stream = fixture_provider(url).stream(invocation, CancellationToken::new());
+        let _ = stream.next().await;
+        let body = rx.recv().await.unwrap();
+        server.abort();
+
+        let assistant_message = body["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|message| message["role"] == "assistant")
+            .expect("the assistant turn must reach the upstream request");
+        let blocks = assistant_message["content"].as_array().unwrap();
+        let kinds = blocks
+            .iter()
+            .map(|block| {
+                format!(
+                    "{}:{}",
+                    block["type"].as_str().unwrap_or_default(),
+                    block
+                        .get("signature")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                )
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            kinds,
+            ["thinking:sig-one", "thinking:sig-two", "tool_use:"],
+            "every signed thinking block must replay in its original order"
+        );
     }
 
     #[test]

@@ -11,7 +11,7 @@ use crate::{
         protocol::proto::agent::v1 as pb,
         services::blob_sync::BlobSynchronizer,
         services::context_sync::RequestContextSynchronizer,
-        tools::runtime::{ExecContext, SubagentModel},
+        tools::runtime::{ExecContext, SubagentChoice, SubagentModel},
     },
     model::{
         CanonicalMessage, ContentPart, ConversationId, MessageContent, Origin, PreparedRun,
@@ -54,6 +54,7 @@ pub(crate) struct PrepareDependencies<'a> {
     pub blob_sync: &'a BlobSynchronizer,
     pub context_sync: &'a RequestContextSynchronizer,
     pub local_rules_dir: Option<&'a std::path::Path>,
+    pub plugins: Option<&'a crate::plugin::PluginRegistry>,
 }
 
 pub(crate) fn is_local_config_model_id(id: &str) -> bool {
@@ -72,6 +73,7 @@ pub(crate) async fn prepare(
         blob_sync,
         context_sync,
         local_rules_dir,
+        plugins,
     } = dependencies;
     let mut model = model::requested_model(request)?;
     if let Some(configured_model) = store.configured_model(&model.model_id).await? {
@@ -82,6 +84,12 @@ pub(crate) async fn prepare(
             model.model_id
         )));
     }
+    // The tool only shows where it can run: with the channel's image model configured.
+    model.supports_image_generation = store
+        .magpie_catalog()
+        .await?
+        .and_then(|catalog| catalog.image_model)
+        .is_some();
     checkpoint
         .import_prefetched(&request.pre_fetched_blobs)
         .await?;
@@ -134,7 +142,7 @@ pub(crate) async fn prepare(
         let encoded = serde_json::to_vec(&summary)?;
         trace.artifact("history_projection", "byok_server", &encoded, summary);
     }
-    let mut request_context = context::hydrate(request, context_sync).await?;
+    let mut request_context = context::hydrate(request, blob_sync, context_sync).await?;
     crate::cursor::tools::devtools::inject(&mut request_context);
     if let Some(rules_dir) = local_rules_dir {
         context::merge_local_rules(&mut request_context, rules_dir);
@@ -175,11 +183,15 @@ pub(crate) async fn prepare(
     if subagents_disabled {
         checkpoint_prompt.tools.retain(|tool| tool.name != "Task");
     }
-    let prompt = if compacting {
-        compiler.prompt_spec(Mode::Compaction, &model, &[], false)?
-    } else {
-        checkpoint_prompt.clone()
-    };
+    let semantic_search_enabled = store.semantic_search_enabled().await?;
+    if !semantic_search_enabled {
+        checkpoint_prompt
+            .tools
+            .retain(|tool| tool.name != "SemanticSearch");
+    }
+    // Compaction repeats the conversation's own prompt so its cached prefix is
+    // read back instead of written again.
+    let prompt = checkpoint_prompt.clone();
     let proposed_base_checkpoint_id = match base_messages.as_mut() {
         Some(messages) if !messages.is_empty() => {
             validate_prompt_root(messages)?;
@@ -198,13 +210,23 @@ pub(crate) async fn prepare(
         }
         None => proposed_base_checkpoint_id,
     };
+    // A Run without a wire checkpoint (a subagent) still has a stored history;
+    // the context must be diffed against it, or every turn re-appends what the
+    // model has already seen.
+    let stored_context_history;
+    let context_history = if base_messages.is_none()
+        && !compacting
+        && !background_completion
+        && (input_id.is_some() || event_id.is_some())
+    {
+        stored_context_history = store.load_checkpoint_messages(base_checkpoint_id).await?;
+        stored_context_history.as_slice()
+    } else {
+        base_messages.as_deref().unwrap_or_default()
+    };
     let mut projected_user_context = if input_id.is_some() && !compacting && !background_completion
     {
-        break_messages::compile_request_context(
-            "identity",
-            &request_context,
-            base_messages.as_deref().unwrap_or_default(),
-        )?
+        break_messages::compile_request_context("identity", &request_context, context_history)?
     } else {
         None
     };
@@ -247,7 +269,7 @@ pub(crate) async fn prepare(
                 None => break_messages::compile_request_context(
                     event_id,
                     &request_context,
-                    base_messages.as_deref().unwrap_or_default(),
+                    context_history,
                 )?,
             }
         }
@@ -339,7 +361,9 @@ pub(crate) async fn prepare(
         &conversation_id,
         &model.model_id,
         subagents_disabled,
+        !semantic_search_enabled,
         &subagent_model_overrides,
+        &subagent_choices(store, plugins).await?,
     );
     Ok((
         PreparedRun {
@@ -596,16 +620,53 @@ pub(super) fn mode_from_proto(mode: i32) -> Result<Mode> {
     }
 }
 
+/// Every configured model a Task `model` argument can resolve to: manual and
+/// magpie models from the store plus plugin models. The upstream model never
+/// sees the BYOK ids the subagent Run needs, so it names these by display name
+/// or model id and `prepare_call` resolves back to `id`.
+async fn subagent_choices(
+    store: &Store,
+    plugins: Option<&crate::plugin::PluginRegistry>,
+) -> Result<Vec<SubagentChoice>> {
+    let mut choices = store
+        .configured_models()
+        .await?
+        .into_iter()
+        .map(|model| SubagentChoice {
+            id: model.model_hash,
+            model_id: model.model_id,
+            display_name: model.display_name,
+        })
+        .collect::<Vec<_>>();
+    if let Some(plugins) = plugins {
+        choices.extend(
+            plugins
+                .configured_models()
+                .await
+                .into_iter()
+                .map(|model| SubagentChoice {
+                    id: model.id,
+                    model_id: model.model_id,
+                    display_name: model.display_name,
+                }),
+        );
+    }
+    Ok(choices)
+}
+
+#[allow(clippy::too_many_arguments)]
 fn exec_context(
     request: &pb::AgentRunRequest,
     request_context: &pb::RequestContext,
     conversation_id: &ConversationId,
     model_id: &str,
     subagents_disabled: bool,
+    semantic_search_disabled: bool,
     overrides: &[(
         crate::model::SubagentKind,
         crate::model::SubagentModelOverride,
     )],
+    subagent_choices: &[SubagentChoice],
 ) -> ExecContext {
     let subagent_model = overrides.first().map(|(_, value)| match value {
         crate::model::SubagentModelOverride::Explicit(model) => {
@@ -614,6 +675,7 @@ fn exec_context(
         crate::model::SubagentModelOverride::Inherit => SubagentModel::Model(model_id.into()),
         crate::model::SubagentModelOverride::Disabled => SubagentModel::Disabled,
     });
+    let env = request_context.env.clone().unwrap_or_default();
     ExecContext {
         conversation_id: conversation_id.to_string(),
         root_conversation_id: request
@@ -624,11 +686,12 @@ fn exec_context(
         subagent_model,
         allow_subagents: request.subagent_type_name.is_none() && !subagents_disabled,
         subagents_disabled,
-        terminals_folder: request_context
-            .env
-            .as_ref()
-            .map(|env| env.terminals_folder.clone())
-            .unwrap_or_default(),
+        subagent_choices: subagent_choices.to_vec(),
+        semantic_search_disabled,
+        terminals_folder: env.terminals_folder,
+        os_version: env.os_version,
+        project_folder: env.project_folder,
+        workspace_paths: env.workspace_paths,
         admin_command_denylist: request_context.admin_command_denylist.clone(),
         mcp_routes: context::meta_mcp_routes(request_context),
     }

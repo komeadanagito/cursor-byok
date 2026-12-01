@@ -10,6 +10,7 @@ import { ConfirmDialog } from "../shared/ui/ConfirmDialog";
 import controls from "../shared/ui/Controls.module.scss";
 import { Icon } from "../shared/ui/Icon";
 import { TooltipTrigger } from "../shared/ui/TooltipTrigger";
+import { ErrorBoundary } from "../shared/ui/ErrorBoundary";
 import { flatColorAboutIcon, flatColorAreaChartIcon, flatColorCrystalOscillatorIcon, flatColorSalesPerformanceIcon, flatColorSettingsIcon, refreshIcon } from "../shared/ui/icons";
 import { useMessage } from "../shared/ui/message";
 import { VirtualList } from "../shared/virtual/VirtualList";
@@ -136,14 +137,16 @@ export function AppLayout() {
         </Card>
       </div>
       <PageActionsTarget.Provider value={{ left: leftActionTarget, right: rightActionTarget }}>
-        <KeepAliveRouteOutlet
-          activeCacheKey={location.pathname}
-          include={keptAlivePages}
-          max={keptAlivePages.length}
-          enableActivity
-          containerClassName={styles.keepAliveContainer}
-          cacheNodeClassName={styles.keepAlivePage}
-        />
+        <ErrorBoundary resetKey={location.pathname}>
+          <KeepAliveRouteOutlet
+            activeCacheKey={location.pathname}
+            include={keptAlivePages}
+            max={keptAlivePages.length}
+            enableActivity
+            containerClassName={styles.keepAliveContainer}
+            cacheNodeClassName={styles.keepAlivePage}
+          />
+        </ErrorBoundary>
       </PageActionsTarget.Provider>
     </main>
   </PageLayout>;

@@ -269,3 +269,63 @@ fn opaque_cursor_reasoning_signature_round_trips_without_decoding() {
     let encoded = wire_message(&projected[0], "model", None).unwrap();
     assert_eq!(encoded["content"][0]["signature"], signature);
 }
+
+/// A checkpoint Cursor merged or rewrote can carry several opaque reasoning
+/// parts in one assistant message. None of them is ours to interpret, but all
+/// of them must survive hydration and re-encoding in order, or the committed
+/// checkpoint loses what the client wrote.
+#[test]
+fn multiple_opaque_reasoning_signatures_round_trip_in_order() {
+    let wire = json!({
+        "role": "assistant",
+        "id": "1",
+        "content": [
+            {"type":"reasoning", "text":"first ", "signature":"foreign-sig-one"},
+            {"type":"reasoning", "text":"second", "signature":"foreign-sig-two"},
+            {"type":"text", "text":"answer"},
+        ],
+    });
+    let message = decode(
+        serde_json::to_vec(&wire).unwrap().as_slice(),
+        "cursor-root:opaque-multi".into(),
+    )
+    .expect("several opaque signatures in one message must decode");
+    let MessageContent::Assistant {
+        thinking,
+        replay_state,
+        ..
+    } = &message.content
+    else {
+        panic!("expected assistant");
+    };
+    assert_eq!(thinking, "first second");
+    assert_eq!(
+        replay_state.as_ref().unwrap().provider_kind,
+        "cursor_opaque"
+    );
+
+    let projected = project_messages(std::slice::from_ref(&message)).unwrap();
+    let encoded = wire_message(&projected[0], "model", None).unwrap();
+    let signatures = encoded["content"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|part| part.get("signature").and_then(Value::as_str))
+        .collect::<Vec<_>>();
+    assert_eq!(signatures, ["foreign-sig-one", "foreign-sig-two"]);
+
+    // The re-encoded checkpoint must hydrate back into the same two segments.
+    let hydrated = decode(
+        serde_json::to_vec(&encoded).unwrap().as_slice(),
+        "cursor-root:opaque-multi".into(),
+    )
+    .unwrap();
+    let MessageContent::Assistant {
+        replay_state: second,
+        ..
+    } = &hydrated.content
+    else {
+        panic!("expected assistant");
+    };
+    assert_eq!(replay_state, second);
+}

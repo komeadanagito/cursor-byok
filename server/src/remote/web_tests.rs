@@ -1,0 +1,1166 @@
+use std::collections::HashMap;
+
+use futures_util::SinkExt;
+use prost::Message as _;
+use tokio::{net::TcpListener, net::TcpStream, sync::mpsc};
+use tokio_tungstenite::{
+    tungstenite::{client::IntoClientRequest, Message as Frame},
+    MaybeTlsStream, WebSocketStream,
+};
+
+use super::super::{
+    app,
+    relay::{testing::FakeCursor, Relay},
+    ssh::{testing::cursor_state, SshChats},
+};
+use super::*;
+use crate::{
+    cursor::{conversation::UpstreamRetries, transport::MessageModes},
+    model::{
+        CanonicalMessage, ConversationId, ModelSpec, Origin, PreparedRun, PromptSpec, Role,
+        RunAction, RunId, RunKind,
+    },
+    run::RunEvent,
+    store::Store,
+};
+
+/// A real directory, so the file preview tests can write into it. The string
+/// is leaked once; the directory itself lives as long as the test binary.
+fn workspace_path() -> &'static str {
+    use std::sync::OnceLock;
+    static PATH: OnceLock<&'static str> = OnceLock::new();
+    PATH.get_or_init(|| {
+        let directory = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(directory.path().join("shop")).unwrap();
+        let path = directory.path().join("shop").to_string_lossy().into_owned();
+        std::mem::forget(directory);
+        Box::leak(path.into_boxed_str())
+    })
+}
+
+struct Computer {
+    relay: Relay,
+    modes: MessageModes,
+    store: Store,
+    retries: UpstreamRetries,
+    access: Arc<Access>,
+    phones: Phones,
+    address: String,
+    stop: CancellationToken,
+}
+
+impl Computer {
+    async fn start() -> Self {
+        let directory = tempfile::tempdir().unwrap().keep();
+        let url = format!("sqlite://{}", directory.join("state.db").display());
+        let store = Store::connect(&url).await.unwrap();
+        let cursor = cursor_state(&[(
+            "far",
+            "deploy",
+            "vscode-remote",
+            "ssh-remote+box",
+            "/srv/app",
+        )])
+        .await;
+        let (relay, modes) = (Relay::default(), MessageModes::default());
+        let retries = UpstreamRetries::default();
+        let sessions = Sessions::new(
+            relay.clone(),
+            modes.clone(),
+            SshChats::new(store.clone(), Some(cursor)),
+            retries.clone(),
+        );
+        let stop = CancellationToken::new();
+        let access = Arc::new(Access::open(store.clone(), stop.clone()).await.unwrap());
+        let phones = Phones::new(access.clone(), sessions, Models::new(store.clone(), None));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap().to_string();
+        tokio::spawn({
+            let phones = phones.clone();
+            async move { phones.follow().await }
+        });
+        let served = router(phones.clone());
+        tokio::spawn(async move { axum::serve(listener, served).await.unwrap() });
+        Self {
+            relay,
+            modes,
+            store,
+            retries,
+            access,
+            phones,
+            address,
+            stop,
+        }
+    }
+
+    /// A run of the SSH conversation as this server kept it.
+    async fn runs_over_ssh(&self, run: &str, messages: &[CanonicalMessage]) {
+        let conversation_id = ConversationId::new("far");
+        let base_checkpoint_id = self
+            .store
+            .import_checkpoint(&conversation_id, messages)
+            .await
+            .unwrap();
+        self.store
+            .claim_run(&PreparedRun {
+                run_id: RunId::new(run),
+                cursor_request_id: None,
+                conversation_id,
+                kind: RunKind::Root,
+                model: ModelSpec::new("model"),
+                prompt: PromptSpec {
+                    instructions: String::new(),
+                    tools: Vec::new(),
+                },
+                initial_messages: Vec::new(),
+                action: RunAction::Start,
+                base_checkpoint_id,
+            })
+            .await
+            .unwrap();
+    }
+
+    async fn token(&self) -> String {
+        let code = self.access.new_pairing_code();
+        let paired = self.access.pair(&code, "phone", None).await;
+        paired.unwrap().unwrap()
+    }
+
+    async fn phone(&self) -> Phone {
+        let mut phone = Phone::connect(&self.address, &self.address).await.unwrap();
+        phone.say(json!({"token": self.token().await})).await;
+        phone
+    }
+}
+
+struct Phone(WebSocketStream<MaybeTlsStream<TcpStream>>);
+
+impl Phone {
+    async fn connect(
+        address: &str,
+        origin: &str,
+    ) -> std::result::Result<Self, tokio_tungstenite::tungstenite::Error> {
+        let mut request = format!("ws://{address}/ws").into_client_request().unwrap();
+        let origin = format!("http://{origin}").parse().unwrap();
+        request.headers_mut().insert("origin", origin);
+        Ok(Self(tokio_tungstenite::connect_async(request).await?.0))
+    }
+
+    async fn say(&mut self, message: Value) {
+        self.0.send(Frame::text(message.to_string())).await.unwrap();
+    }
+
+    /// The next message that satisfies `wanted`.
+    async fn hear(&mut self, wanted: impl Fn(&Value) -> bool) -> Value {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let frame = self.0.next().await.expect("the server hung up").unwrap();
+                if let Frame::Text(text) = frame {
+                    let message: Value = serde_json::from_str(&text).unwrap();
+                    if wanted(&message) {
+                        return message;
+                    }
+                }
+            }
+        })
+        .await
+        .expect("the message did not come")
+    }
+
+    async fn hear_type(&mut self, kind: &str) -> Value {
+        self.hear(|message| message["type"] == kind).await
+    }
+
+    async fn command(&mut self, command: Value) -> Value {
+        self.say(json!({"command": command})).await;
+        self.hear(|message| {
+            ["done", "refused", "menu"].contains(&message["type"].as_str().unwrap_or_default())
+        })
+        .await
+    }
+}
+
+type Action = Box<dyn FnOnce(&FakeCursor) + Send>;
+
+/// Answers the overview as Cursor does, and hands every other call to the test.
+struct Agents {
+    calls: mpsc::UnboundedReceiver<(String, String, Vec<u8>)>,
+    send: mpsc::UnboundedSender<Action>,
+    streams: HashMap<String, String>,
+}
+
+impl Agents {
+    fn open(relay: &Relay, sessions: Vec<pb::AgentHostSession>) -> Self {
+        let mut cursor = FakeCursor::connect(relay);
+        let (call, calls) = mpsc::unbounded_channel();
+        let (send, mut actions) = mpsc::unbounded_channel::<Action>();
+        tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    action = actions.recv() => match action {
+                        Some(action) => action(&cursor),
+                        None => return,
+                    },
+                    request = cursor.next() => {
+                        let Some((id, method, data)) = request else { return };
+                        let method = method.rsplit('/').next().unwrap().to_owned();
+                        match method.as_str() {
+                            "WatchSessions" => cursor.answer(&id, &pb::WatchAgentHostSessionsEvent {
+                                event: Some(pb::watch_agent_host_sessions_event::Event::Snapshot(
+                                    pb::AgentHostSessionsSnapshot { sessions: sessions.clone() },
+                                )),
+                            }),
+                            "ListWorkspaces" => cursor.answer(&id, &pb::ListAgentHostWorkspacesResponse {
+                                workspaces: vec![workspace()],
+                            }),
+                            "CancelRequest" => {}
+                            _ => { let _ = call.send((id, method, data)); }
+                        }
+                    }
+                }
+            }
+        });
+        Self {
+            calls,
+            send,
+            streams: HashMap::new(),
+        }
+    }
+
+    async fn called<Request: prost::Message + Default>(
+        &mut self,
+        method: &str,
+    ) -> (String, Request) {
+        let call = tokio::time::timeout(Duration::from_secs(10), self.calls.recv());
+        let (id, found, data) = call.await.expect("Cursor was not called").unwrap();
+        assert_eq!(found, method);
+        (id, Request::decode(data.as_slice()).unwrap())
+    }
+
+    /// Takes the phone's attach, so that `event` reaches it.
+    async fn attached(&mut self, session: &str) {
+        let (id, request) = self
+            .called::<pb::AttachAgentHostSessionRequest>("AttachSession")
+            .await;
+        assert_eq!(request.session_id, session);
+        self.streams.insert(session.into(), id);
+    }
+
+    fn answer(&self, id: &str, message: impl prost::Message + 'static) {
+        let id = id.to_owned();
+        let _ = self
+            .send
+            .send(Box::new(move |cursor| cursor.answer(&id, &message)));
+    }
+
+    fn event(&self, session: &str, event: Event) {
+        self.answer(
+            &self.streams[session],
+            pb::AgentHostSessionEvent {
+                event_id: 1,
+                event: Some(event),
+            },
+        );
+    }
+}
+
+fn workspace() -> pb::AgentHostWorkspace {
+    pb::AgentHostWorkspace {
+        workspace_paths: vec![workspace_path().into()],
+        ..Default::default()
+    }
+}
+
+fn session(id: &str) -> pb::AgentHostSession {
+    pb::AgentHostSession {
+        session_id: id.into(),
+        title: Some(format!("about {id}")),
+        status: pb::AgentHostSessionStatus::AwaitingInput as i32,
+        model_id: Some("model-a".into()),
+        workspace: Some(workspace()),
+        ..Default::default()
+    }
+}
+
+fn says(text: &str) -> Event {
+    Event::InteractionUpdate(pb::InteractionUpdate {
+        message: Some(pb::interaction_update::Message::TextDelta(
+            pb::TextDeltaUpdate {
+                text: text.into(),
+                ..Default::default()
+            },
+        )),
+    })
+}
+
+fn started() -> Event {
+    Event::TurnStarted(pb::AgentHostTurnStarted {
+        turn_id: "turn".into(),
+    })
+}
+
+fn asks() -> Event {
+    Event::TurnAwaitingInput(pb::AgentHostTurnAwaitingInput {
+        turn_id: "turn".into(),
+        interaction_id: "ask".into(),
+        question: Some(pb::agent_host_turn_awaiting_input::Question::ExecApproval(
+            pb::AgentHostApprovalRequest::default(),
+        )),
+        ..Default::default()
+    })
+}
+
+#[tokio::test]
+async fn only_the_page_itself_may_connect() {
+    let computer = Computer::start().await;
+    assert!(Phone::connect(&computer.address, "elsewhere.example")
+        .await
+        .is_err());
+    assert!(Phone::connect(&computer.address, &computer.address)
+        .await
+        .is_ok());
+}
+
+#[tokio::test]
+async fn a_device_that_is_not_paired_is_turned_away() {
+    let computer = Computer::start().await;
+    let mut phone = Phone::connect(&computer.address, &computer.address)
+        .await
+        .unwrap();
+    phone.say(json!({"token": "guess"})).await;
+    phone.hear_type("unpaired").await;
+}
+
+#[tokio::test]
+async fn turning_remote_control_off_ends_the_session_but_not_the_pairing() {
+    let computer = Computer::start().await;
+    let mut phone = computer.phone().await;
+    phone.hear_type("overview").await;
+    computer.stop.cancel();
+    let rest = async {
+        let mut heard = Vec::new();
+        while let Some(Ok(Frame::Text(text))) = phone.0.next().await {
+            heard.push(text);
+        }
+        heard
+    };
+    let rest = tokio::time::timeout(Duration::from_secs(10), rest).await;
+    let rest = rest.expect("the session went on");
+    assert!(!rest.iter().any(|text| text.contains("unpaired")));
+}
+
+#[tokio::test]
+async fn the_overview_follows_cursor_as_it_comes_and_goes() {
+    let computer = Computer::start().await;
+    let mut phone = computer.phone().await;
+    phone.hear(|it| it["reachable"] == false).await;
+    let agents = Agents::open(&computer.relay, vec![session("one")]);
+    let overview = phone
+        .hear(|it| it["workspaces"][0]["chats"][0]["id"] == "one")
+        .await;
+    let shop = &overview["workspaces"][0];
+    assert_eq!(
+        (&shop["id"], &shop["title"]),
+        (&json!(workspace_path()), &json!("shop"))
+    );
+    assert_eq!(shop["chats"][0]["label"], "about one");
+    assert_eq!(shop["chats"][0]["state"], "waiting");
+    drop(agents);
+    computer.relay.close();
+    phone.hear(|it| it["reachable"] == false).await;
+}
+
+#[tokio::test]
+async fn an_attached_conversation_starts_with_its_history_and_then_sends_only_what_changes() {
+    let computer = Computer::start().await;
+    let mut agents = Agents::open(&computer.relay, vec![session("one")]);
+    let mut phone = computer.phone().await;
+    phone.say(json!({"attach": "one"})).await;
+    agents.attached("one").await;
+    agents.event(
+        "one",
+        Event::ConversationState(pb::ConversationStateStructure {
+            turns: vec![b"turn".to_vec()],
+            mode: Some(pb::AgentMode::Plan as i32),
+            ..Default::default()
+        }),
+    );
+    let blob = |id: &[u8], data: Vec<u8>| pb::AgentHostSessionBlob {
+        blob_id: id.to_vec(),
+        data,
+    };
+    let (id, asked) = agents
+        .called::<pb::GetAgentHostSessionBlobsRequest>("GetSessionBlobs")
+        .await;
+    assert_eq!(asked.blob_ids, vec![b"turn".to_vec()]);
+    let turn = pb::ConversationTurnStructure {
+        turn: Some(
+            pb::conversation_turn_structure::Turn::AgentConversationTurn(
+                pb::AgentConversationTurnStructure {
+                    user_message: b"user".to_vec(),
+                    ..Default::default()
+                },
+            ),
+        ),
+    };
+    agents.answer(
+        &id,
+        pb::GetAgentHostSessionBlobsResponse {
+            blobs: vec![blob(b"turn", turn.encode_to_vec())],
+            ..Default::default()
+        },
+    );
+    let (id, _) = agents
+        .called::<pb::GetAgentHostSessionBlobsRequest>("GetSessionBlobs")
+        .await;
+    let user = pb::UserMessage {
+        text: "earlier".into(),
+        ..Default::default()
+    };
+    agents.answer(
+        &id,
+        pb::GetAgentHostSessionBlobsResponse {
+            blobs: vec![blob(b"user", user.encode_to_vec())],
+            ..Default::default()
+        },
+    );
+    let chat = phone.hear(|it| it["rows"][0]["text"] == "earlier").await;
+    assert_eq!((&chat["from"], &chat["mode"]), (&json!(0), &json!("plan")));
+    agents.event("one", says("now"));
+    let chat = phone
+        .hear(|it| it["type"] == "chat" && it["from"] == 1)
+        .await;
+    assert_eq!(chat["rows"].as_array().unwrap().len(), 1);
+    assert_eq!(chat["rows"][0]["blocks"][0]["runs"][0]["text"], "now");
+}
+
+#[tokio::test]
+async fn a_new_conversation_begins_with_its_first_message_in_the_chosen_mode_and_model() {
+    let computer = Computer::start().await;
+    let mut agents = Agents::open(&computer.relay, Vec::new());
+    let mut phone = computer.phone().await;
+    phone
+        .hear(|it| it["workspaces"][0]["id"] == workspace_path())
+        .await;
+    phone.say(json!({"draft": workspace_path()})).await;
+    for pick in [
+        json!({"type": "pick", "kind": "mode", "id": "plan"}),
+        json!({"type": "pick", "kind": "model", "id": "model-b"}),
+    ] {
+        assert_eq!(phone.command(pick).await["type"], "done");
+    }
+    phone
+        .say(json!({"command": {"type": "send", "text": "hello"}}))
+        .await;
+    let (id, create) = agents
+        .called::<pb::CreateAgentHostSessionRequest>("CreateSession")
+        .await;
+    assert_eq!(
+        create.session_options.unwrap().workspace_paths,
+        vec![workspace_path().to_owned()]
+    );
+    agents.answer(&id, pb::CreateAgentHostSessionResponse {});
+    agents.attached(&create.session_id).await;
+    let (id, message) = agents
+        .called::<pb::SendAgentHostMessageRequest>("SendMessage")
+        .await;
+    assert_eq!(message.text, "hello");
+    assert_eq!(message.requested_model.unwrap().model_id, "model-b");
+    agents.answer(&id, pb::SendAgentHostMessageResponse::default());
+    let done = phone.hear_type("done").await;
+    assert_eq!(done["session"], json!(create.session_id));
+    let chat = phone
+        .hear(|it| it["type"] == "chat" && it["session"] == json!(create.session_id))
+        .await;
+    assert_eq!(chat["draft"], Value::Null);
+
+    // What Cursor later asks this server to run carries no mode of its own.
+    let mut run = pb::AgentClientMessage {
+        message: Some(pb::agent_client_message::Message::RunRequest(
+            pb::AgentRunRequest {
+                action: Some(pb::ConversationAction {
+                    action: Some(pb::conversation_action::Action::UserMessageAction(
+                        pb::UserMessageAction {
+                            user_message: Some(pb::UserMessage {
+                                message_id: message.message_id.unwrap(),
+                                ..Default::default()
+                            }),
+                            ..Default::default()
+                        },
+                    )),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+        )),
+    };
+    computer.modes.fill(&mut run);
+    let text = format!("{run:?}");
+    assert!(text.contains("mode: Plan"), "{text}");
+}
+
+#[tokio::test]
+async fn a_conversation_keeps_its_model_until_another_is_picked() {
+    let computer = Computer::start().await;
+    let mut agents = Agents::open(&computer.relay, vec![session("one")]);
+    let mut phone = computer.phone().await;
+    phone.hear(|it| it["reachable"] == true).await;
+    phone.say(json!({"attach": "one"})).await;
+    agents.attached("one").await;
+    for (pick, expected) in [(None, "model-a"), (Some("model-b"), "model-b")] {
+        if let Some(id) = pick {
+            phone
+                .command(json!({"type": "pick", "kind": "model", "id": id}))
+                .await;
+        }
+        phone
+            .say(json!({"command": {"type": "send", "text": "go on"}}))
+            .await;
+        let (id, message) = agents
+            .called::<pb::SendAgentHostMessageRequest>("SendMessage")
+            .await;
+        assert_eq!(message.requested_model.unwrap().model_id, expected);
+        agents.answer(&id, pb::SendAgentHostMessageResponse::default());
+        phone.hear_type("done").await;
+    }
+}
+
+#[tokio::test]
+async fn a_conversation_cannot_begin_where_cursor_has_no_workspace() {
+    let computer = Computer::start().await;
+    let _agents = Agents::open(&computer.relay, Vec::new());
+    let mut phone = computer.phone().await;
+    phone.hear(|it| it["reachable"] == true).await;
+    phone.say(json!({"draft": "/etc"})).await;
+    phone
+        .command(json!({"type": "pick", "kind": "model", "id": "model-b"}))
+        .await;
+    let reply = phone
+        .command(json!({"type": "send", "text": "hello"}))
+        .await;
+    assert_eq!(reply["code"], "gone");
+}
+
+#[tokio::test]
+async fn an_approval_reaches_cursor_once_and_a_late_one_is_refused() {
+    let computer = Computer::start().await;
+    let mut agents = Agents::open(&computer.relay, vec![session("one")]);
+    let mut phone = computer.phone().await;
+    phone.say(json!({"attach": "one"})).await;
+    agents.attached("one").await;
+    agents.event("one", started());
+    agents.event("one", asks());
+    phone.hear(|it| it["asked"][0]["id"] == "ask").await;
+    for (verdict, approved, status, reply) in [
+        (
+            "reject",
+            false,
+            pb::AgentHostInteractionResponseStatus::Accepted,
+            "done",
+        ),
+        (
+            "approve",
+            true,
+            pb::AgentHostInteractionResponseStatus::AlreadyResolved,
+            "refused",
+        ),
+    ] {
+        phone
+            .say(json!({"command": {"type": "answer", "id": "ask", "verdict": verdict}}))
+            .await;
+        let (id, request) = agents
+            .called::<pb::RespondToAgentHostInteractionRequest>("RespondToInteraction")
+            .await;
+        use pb::respond_to_agent_host_interaction_request::Answer;
+        let Some(Answer::ExecApproval(result)) = request.answer else {
+            panic!("not an approval");
+        };
+        assert_eq!(result.approved, approved);
+        agents.answer(
+            &id,
+            pb::RespondToAgentHostInteractionResponse {
+                status: status as i32,
+            },
+        );
+        phone.hear_type(reply).await;
+    }
+}
+
+#[tokio::test]
+async fn stop_interrupts_the_running_turn_and_only_that() {
+    let computer = Computer::start().await;
+    let mut agents = Agents::open(&computer.relay, vec![session("one")]);
+    let mut phone = computer.phone().await;
+    phone.say(json!({"attach": "one"})).await;
+    agents.attached("one").await;
+    assert_eq!(phone.command(json!({"type": "stop"})).await["code"], "gone");
+    agents.event("one", started());
+    phone.hear(|it| it["running"] == true).await;
+    phone.say(json!({"command": {"type": "stop"}})).await;
+    let (id, request) = agents
+        .called::<pb::InterruptAgentHostTurnRequest>("InterruptTurn")
+        .await;
+    assert_eq!(request.turn_id, "turn");
+    agents.answer(
+        &id,
+        pb::InterruptAgentHostTurnResponse { interrupted: true },
+    );
+    phone.hear_type("done").await;
+}
+
+#[tokio::test]
+async fn a_conversation_is_taken_up_again_after_cursor_reconnects() {
+    let computer = Computer::start().await;
+    let mut agents = Agents::open(&computer.relay, vec![session("one")]);
+    let mut phone = computer.phone().await;
+    phone.say(json!({"attach": "one"})).await;
+    agents.attached("one").await;
+    agents.event("one", says("before"));
+    phone.hear(|it| it["rows"][0]["key"] == "1").await;
+    drop(agents);
+    computer.relay.close();
+    let mut agents = Agents::open(&computer.relay, vec![session("one")]);
+    agents.attached("one").await;
+    agents.event("one", says("after"));
+    phone
+        .hear(|it| it["rows"][0]["blocks"][0]["runs"][0]["text"] == "after")
+        .await;
+}
+
+async fn heard_by_app(link: &mut remote_link::Link, kind: &str) -> Value {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let text = link.receive().await.expect("the computer hung up");
+            let message: Value = serde_json::from_str(&text).unwrap();
+            if message["type"] == kind {
+                return message;
+            }
+        }
+    })
+    .await
+    .expect("the message did not come")
+}
+
+async fn app(computer: &Computer, hello: Value) -> (remote_link::Phone, remote_link::Link) {
+    let host = remote_link::Host::bind(None, &remote_link::Identity::generate())
+        .await
+        .unwrap();
+    let ticket = host.ticket(String::new());
+    let phones = computer.phones.clone();
+    tokio::spawn(async move { app::listen(&host, &phones).await });
+    let phone = remote_link::Phone::bind(None).await.unwrap();
+    let mut link = phone.dial(&ticket).await.unwrap();
+    link.send(&hello.to_string()).await.unwrap();
+    (phone, link)
+}
+
+#[tokio::test]
+async fn an_app_pairs_once_and_then_follows_like_a_browser() {
+    let computer = Computer::start().await;
+    let _agents = Agents::open(&computer.relay, vec![session("one")]);
+    let code = computer.access.new_pairing_code();
+    let hello = json!({"code": code, "name": "Pixel"});
+    let (_phone, mut link) = app(&computer, hello.clone()).await;
+    let paired = heard_by_app(&mut link, "paired").await;
+    heard_by_app(&mut link, "overview").await;
+    let devices = || async { computer.store.remote_devices().await.unwrap() };
+    assert_eq!(devices().await[0].name, "Pixel");
+    let (_phone, mut again) = app(&computer, json!({"token": paired["token"]})).await;
+    heard_by_app(&mut again, "overview").await;
+    let (_phone, mut second) = app(&computer, hello).await;
+    heard_by_app(&mut second, "unpaired").await;
+    assert_eq!(devices().await.len(), 1);
+}
+
+#[tokio::test]
+async fn an_app_that_is_not_paired_hears_nothing_of_the_computer() {
+    let computer = Computer::start().await;
+    for hello in [
+        json!({"token": "guess"}),
+        json!({"code": "", "name": "x"}),
+        json!({}),
+    ] {
+        let (_phone, mut link) = app(&computer, hello).await;
+        let first: Value = serde_json::from_str(&link.receive().await.unwrap()).unwrap();
+        assert_eq!(first, json!({"type": "unpaired"}));
+        assert!(link.receive().await.is_none());
+    }
+}
+
+#[tokio::test]
+async fn removing_a_device_ends_its_app_session() {
+    let computer = Computer::start().await;
+    let (_phone, mut link) = app(&computer, json!({"token": computer.token().await})).await;
+    heard_by_app(&mut link, "overview").await;
+    let devices = computer.store.remote_devices().await.unwrap();
+    assert!(computer.access.remove(&devices[0].id).await.unwrap());
+    heard_by_app(&mut link, "unpaired").await;
+}
+
+#[tokio::test]
+async fn a_history_of_more_parts_than_cursor_gives_at_once_is_read_whole() {
+    const STEPS: usize = 150;
+    const CURSOR_LIMIT: usize = 64;
+    let computer = Computer::start().await;
+    let mut agents = Agents::open(&computer.relay, vec![session("one")]);
+    let mut phone = computer.phone().await;
+    phone.say(json!({"attach": "one"})).await;
+    agents.attached("one").await;
+    agents.event(
+        "one",
+        Event::ConversationState(pb::ConversationStateStructure {
+            turns: vec![b"turn".to_vec()],
+            ..Default::default()
+        }),
+    );
+    let turn = pb::ConversationTurnStructure {
+        turn: Some(
+            pb::conversation_turn_structure::Turn::AgentConversationTurn(
+                pb::AgentConversationTurnStructure {
+                    steps: (0..STEPS).map(|step| vec![step as u8]).collect(),
+                    ..Default::default()
+                },
+            ),
+        ),
+    };
+    let blob_of = |id: &Vec<u8>| {
+        if id == b"turn" {
+            return turn.encode_to_vec();
+        }
+        pb::ConversationStep {
+            message: Some(pb::conversation_step::Message::AssistantMessage(
+                pb::AssistantMessage {
+                    text: format!("step {}", id[0]),
+                },
+            )),
+        }
+        .encode_to_vec()
+    };
+    let calls = 1 + STEPS.div_ceil(CURSOR_LIMIT);
+    for _ in 0..calls {
+        let (id, asked) = agents
+            .called::<pb::GetAgentHostSessionBlobsRequest>("GetSessionBlobs")
+            .await;
+        assert!(asked.blob_ids.len() <= CURSOR_LIMIT);
+        let blobs = asked.blob_ids.iter().map(|id| pb::AgentHostSessionBlob {
+            blob_id: id.clone(),
+            data: blob_of(id),
+        });
+        agents.answer(
+            &id,
+            pb::GetAgentHostSessionBlobsResponse {
+                blobs: blobs.collect(),
+                ..Default::default()
+            },
+        );
+    }
+    let chat = phone
+        .hear(|it| it["rows"].as_array().is_some_and(|rows| !rows.is_empty()))
+        .await;
+    let rows = chat["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), STEPS);
+    let last = &rows[STEPS - 1]["blocks"][0]["runs"][0]["text"];
+    assert_eq!(*last, format!("step {}", STEPS - 1));
+}
+
+#[tokio::test]
+async fn the_phone_is_told_while_the_model_is_tried_again_and_when_it_answers() {
+    let computer = Computer::start().await;
+    let mut agents = Agents::open(&computer.relay, vec![session("one")]);
+    let mut phone = computer.phone().await;
+    phone.say(json!({"attach": "one"})).await;
+    agents.attached("one").await;
+    agents.event("one", started());
+    let chat = phone.hear(|it| it["running"] == true).await;
+    assert_eq!(chat["retry"], Value::Null);
+    let run = computer.retries.of("one");
+    run.hear(&RunEvent::ModelAttemptFailed {
+        attempt: 2,
+        message: "busy".into(),
+    });
+    phone.hear(|it| it["retry"] == 2).await;
+    run.hear(&RunEvent::TextStart);
+    phone
+        .hear(|it| it["type"] == "chat" && it["retry"].is_null())
+        .await;
+}
+
+#[tokio::test]
+async fn an_ssh_conversation_is_followed_but_cannot_be_steered() {
+    let asked = |id: &str, text: &str| {
+        let text = format!("<user_query>{text}</user_query>");
+        CanonicalMessage::text(id, Role::User, Origin::User, text)
+    };
+    let computer = Computer::start().await;
+    let first = asked("a", "deploy it");
+    computer
+        .runs_over_ssh("first", std::slice::from_ref(&first))
+        .await;
+    let _agents = Agents::open(&computer.relay, Vec::new());
+    let mut phone = computer.phone().await;
+    let overview = phone
+        .hear(|it| {
+            let workspaces = it["workspaces"].as_array();
+            workspaces.is_some_and(|all| all.iter().any(|one| one["host"] == "box"))
+        })
+        .await;
+    let workspaces = overview["workspaces"].as_array().unwrap();
+    let far = workspaces.iter().find(|it| it["host"] == "box").unwrap();
+    assert_eq!(far["title"], "app");
+    assert_eq!(far["chats"][0]["id"], "far");
+    assert_eq!(far["chats"][0]["readOnly"], true);
+
+    phone.say(json!({"attach": "far"})).await;
+    let chat = phone.hear(|it| it["rows"][0]["text"] == "deploy it").await;
+    assert_eq!(chat["readOnly"], true);
+    assert_eq!(chat["running"], true);
+    for command in [
+        json!({"type": "send", "text": "and now"}),
+        json!({"type": "stop"}),
+        json!({"type": "pick", "kind": "mode", "id": "plan"}),
+    ] {
+        assert_eq!(phone.command(command).await["code"], "read_only");
+    }
+    computer
+        .runs_over_ssh("second", &[first, asked("b", "once more")])
+        .await;
+    phone
+        .hear(|it| it["from"] == 1 && it["rows"][0]["text"] == "once more")
+        .await;
+
+    // A workspace of another computer is no place to begin a conversation.
+    phone.say(json!({"draft": "ssh://box/srv/app"})).await;
+    phone
+        .command(json!({"type": "pick", "kind": "model", "id": "model-b"}))
+        .await;
+    let reply = phone
+        .command(json!({"type": "send", "text": "hello"}))
+        .await;
+    assert_eq!(reply["code"], "gone");
+}
+
+#[tokio::test]
+async fn an_app_is_told_where_to_find_the_computer_next_time() {
+    let computer = Computer::start().await;
+    let (_phone, mut link) = app(&computer, json!({"token": computer.token().await})).await;
+    let told = heard_by_app(&mut link, "computer").await;
+    let place = remote_link::Ticket::parse(told["link"].as_str().unwrap()).unwrap();
+    assert!(place.code.is_empty());
+    assert!(!told["name"].as_str().unwrap().is_empty());
+    // A browser is there already.
+    let mut browser = computer.phone().await;
+    assert_eq!(browser.hear_type("computer").await["link"], Value::Null);
+}
+
+#[tokio::test]
+async fn context_and_effort_are_shown_and_go_with_the_next_message() {
+    let computer = Computer::start().await;
+    let model = computer
+        .store
+        .create_model(
+            &serde_json::from_value(json!({
+                "display_name": "Mine",
+                "type": "openai",
+                "base_url": "https://example.com/v1",
+                "api_key": "key",
+                "openai_endpoint": crate::model::OPENAI_CHAT_ENDPOINT,
+                "tooltip_data": "Mine",
+                "model_id": "maker-1",
+                "context_window_tokens": 500_000,
+            }))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    let mut one = session("one");
+    one.model_id = Some(model.model_hash);
+    let mut agents = Agents::open(&computer.relay, vec![one]);
+    let mut phone = computer.phone().await;
+    phone.hear(|it| it["reachable"] == true).await;
+    phone.say(json!({"attach": "one"})).await;
+    agents.attached("one").await;
+    let chat = phone
+        .hear(|it| it["tuning"]["context"]["label"] == "500K")
+        .await;
+    assert_eq!(chat["tuning"]["context"]["now"], "500k");
+    let efforts = chat["tuning"]["effort"]["items"].as_array().unwrap();
+    assert!(efforts.iter().any(|it| it["id"] == "xhigh"));
+    for (kind, id, reply) in [
+        ("context", "1m", "done"),
+        ("effort", "xhigh", "done"),
+        ("effort", "endless", "refused"),
+    ] {
+        let pick = json!({"type": "pick", "kind": kind, "id": id});
+        assert_eq!(phone.command(pick).await["type"], reply);
+    }
+    phone
+        .say(json!({"command": {"type": "send", "text": "go on"}}))
+        .await;
+    let (id, message) = agents
+        .called::<pb::SendAgentHostMessageRequest>("SendMessage")
+        .await;
+    let sent = message.requested_model.unwrap().parameters;
+    let sent = sent
+        .iter()
+        .map(|it| (it.id.as_str(), it.value.as_str()))
+        .collect::<Vec<_>>();
+    assert_eq!(sent, [("context", "1m"), ("reasoning", "xhigh")]);
+    agents.answer(&id, pb::SendAgentHostMessageResponse::default());
+    phone.hear_type("done").await;
+
+    // Another model may not have what was set for this one.
+    phone
+        .command(json!({"type": "pick", "kind": "model", "id": "model-b"}))
+        .await;
+    phone
+        .hear(|it| it["type"] == "chat" && it["tuning"]["context"].is_null())
+        .await;
+}
+
+fn asks_shell(id: &str, command: &str) -> Event {
+    Event::TurnAwaitingInput(pb::AgentHostTurnAwaitingInput {
+        turn_id: "turn".into(),
+        interaction_id: id.into(),
+        question: Some(pb::agent_host_turn_awaiting_input::Question::ExecApproval(
+            pb::AgentHostApprovalRequest {
+                operation: Some(pb::AgentHostApprovalOperation {
+                    details: Some(pb::agent_host_approval_operation::Details::Shell(
+                        pb::AgentHostApprovalShellDetails {
+                            command: command.into(),
+                            ..Default::default()
+                        },
+                    )),
+                }),
+                ..Default::default()
+            },
+        )),
+        ..Default::default()
+    })
+}
+
+fn asks_read(id: &str) -> Event {
+    Event::TurnAwaitingInput(pb::AgentHostTurnAwaitingInput {
+        turn_id: "turn".into(),
+        interaction_id: id.into(),
+        question: Some(pb::agent_host_turn_awaiting_input::Question::ExecApproval(
+            pb::AgentHostApprovalRequest {
+                operation: Some(pb::AgentHostApprovalOperation {
+                    details: Some(pb::agent_host_approval_operation::Details::Read(
+                        pb::AgentHostApprovalReadDetails {
+                            path: "/etc/passwd".into(),
+                            ..Default::default()
+                        },
+                    )),
+                }),
+                ..Default::default()
+            },
+        )),
+        ..Default::default()
+    })
+}
+
+#[tokio::test]
+async fn an_always_verdict_answers_later_approvals_of_the_same_kind_itself() {
+    let computer = Computer::start().await;
+    let mut agents = Agents::open(&computer.relay, vec![session("one")]);
+    let mut phone = computer.phone().await;
+    phone.say(json!({"attach": "one"})).await;
+    agents.attached("one").await;
+    agents.event("one", started());
+    agents.event("one", asks_shell("ask-1", "ls"));
+    phone.hear(|it| it["asked"][0]["id"] == "ask-1").await;
+    phone
+        .say(json!({"command": {"type": "answer", "id": "ask-1", "verdict": "always"}}))
+        .await;
+    let (id, request) = agents
+        .called::<pb::RespondToAgentHostInteractionRequest>("RespondToInteraction")
+        .await;
+    use pb::respond_to_agent_host_interaction_request::Answer;
+    let Some(Answer::ExecApproval(result)) = request.answer else {
+        panic!("not an approval");
+    };
+    assert!(result.approved, "always answers this approval too");
+    agents.answer(
+        &id,
+        pb::RespondToAgentHostInteractionResponse {
+            status: pb::AgentHostInteractionResponseStatus::Accepted as i32,
+        },
+    );
+    agents.event(
+        "one",
+        Event::InteractionResolved(pb::AgentHostInteractionResolved {
+            interaction_id: "ask-1".into(),
+            ..Default::default()
+        }),
+    );
+    phone.hear_type("done").await;
+
+    // The next command approval is answered without the phone doing anything.
+    agents.event("one", asks_shell("ask-2", "make test"));
+    let (id, request) = agents
+        .called::<pb::RespondToAgentHostInteractionRequest>("RespondToInteraction")
+        .await;
+    let Some(Answer::ExecApproval(result)) = request.answer else {
+        panic!("not an approval");
+    };
+    assert!(result.approved);
+    assert_eq!(request.interaction_id, "ask-2");
+    agents.answer(
+        &id,
+        pb::RespondToAgentHostInteractionResponse {
+            status: pb::AgentHostInteractionResponseStatus::Accepted as i32,
+        },
+    );
+    // Cursor settles an accepted interaction and the phone stops asking it.
+    agents.event(
+        "one",
+        Event::InteractionResolved(pb::AgentHostInteractionResolved {
+            interaction_id: "ask-2".into(),
+            ..Default::default()
+        }),
+    );
+    // Another kind is still asked rather than answered.
+    agents.event("one", asks_read("ask-3"));
+    phone.hear(|it| it["asked"][0]["id"] == "ask-3").await;
+}
+
+async fn get_file(computer: &Computer, query: &str, origin: &str) -> reqwest::Response {
+    reqwest::Client::new()
+        .get(format!("http://{}/api/file?{query}", computer.address))
+        .header("origin", format!("http://{origin}"))
+        .send()
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_paired_device_reads_files_of_the_open_workspace() {
+    let computer = Computer::start().await;
+    let _agents = Agents::open(&computer.relay, vec![session("one")]);
+    std::fs::write(format!("{}/main.rs", workspace_path()), "fn main() {}").unwrap();
+    let token = computer.token().await;
+    let inside = get_file(
+        &computer,
+        &format!("token={token}&path={}/main.rs", workspace_path()),
+        &computer.address,
+    )
+    .await;
+    assert_eq!(inside.status(), 200);
+    assert_eq!(inside.text().await.unwrap(), "fn main() {}");
+    std::fs::remove_file(format!("{}/main.rs", workspace_path())).unwrap();
+}
+
+#[tokio::test]
+async fn files_outside_the_workspace_and_without_a_token_are_refused() {
+    let computer = Computer::start().await;
+    let _agents = Agents::open(&computer.relay, vec![session("one")]);
+    let token = computer.token().await;
+    let secret = tempfile::tempdir().unwrap();
+    std::fs::write(secret.path().join("secret.txt"), "hidden").unwrap();
+    let outside = get_file(
+        &computer,
+        &format!(
+            "token={token}&path={}",
+            secret.path().join("secret.txt").display()
+        ),
+        &computer.address,
+    )
+    .await;
+    assert_eq!(outside.status(), 404);
+    // A path inside the workspace by its words alone — a symlink or .. — is out too.
+    let sneaky = get_file(
+        &computer,
+        &format!("token={token}&path={}/../secret.txt", workspace_path()),
+        &computer.address,
+    )
+    .await;
+    assert_eq!(sneaky.status(), 404);
+    let anonymous = get_file(
+        &computer,
+        &format!("path={}/main.rs", workspace_path()),
+        &computer.address,
+    )
+    .await;
+    assert_eq!(anonymous.status(), 401);
+    let foreign = get_file(
+        &computer,
+        &format!("token={token}&path={}/main.rs", workspace_path()),
+        "evil.example",
+    )
+    .await;
+    assert_eq!(foreign.status(), 403);
+}
+
+// Browsers send no Origin on a same-origin GET (the preview's fetch and the
+// image load both), so the guard cannot require one; Sec-Fetch-Site is what
+// marks another site's page instead.
+#[tokio::test]
+async fn a_same_origin_get_without_an_origin_header_reads_the_file() {
+    let computer = Computer::start().await;
+    let _agents = Agents::open(&computer.relay, vec![session("one")]);
+    std::fs::write(format!("{}/page.rs", workspace_path()), "fn page() {}").unwrap();
+    let token = computer.token().await;
+    let url = format!(
+        "http://{}/api/file?token={token}&path={}/page.rs",
+        computer.address,
+        workspace_path()
+    );
+    let bare = reqwest::get(&url).await.unwrap();
+    assert_eq!(bare.status(), 200);
+    let same_site = reqwest::Client::new()
+        .get(&url)
+        .header("sec-fetch-site", "same-origin")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(same_site.status(), 200);
+    for foreign in ["cross-site", "same-site"] {
+        let rejected = reqwest::Client::new()
+            .get(&url)
+            .header("sec-fetch-site", foreign)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(rejected.status(), 403, "{foreign}");
+    }
+    std::fs::remove_file(format!("{}/page.rs", workspace_path())).unwrap();
+}
+
+#[tokio::test]
+async fn binary_files_come_back_as_bytes_and_big_ones_are_cut() {
+    let computer = Computer::start().await;
+    let _agents = Agents::open(&computer.relay, vec![session("one")]);
+    let token = computer.token().await;
+    std::fs::write(
+        format!("{}/pic.png", workspace_path()),
+        [0x89, 0x50, 0x4e, 0x47, 1, 2, 3],
+    )
+    .unwrap();
+    let reply = get_file(
+        &computer,
+        &format!("token={token}&path={}/pic.png", workspace_path()),
+        &computer.address,
+    )
+    .await;
+    assert_eq!(reply.status(), 200);
+    assert_eq!(
+        reply.headers()["content-type"].to_str().unwrap(),
+        "image/png"
+    );
+    std::fs::write(
+        format!("{}/big.txt", workspace_path()),
+        "x".repeat(300 * 1024),
+    )
+    .unwrap();
+    let big = get_file(
+        &computer,
+        &format!("token={token}&path={}/big.txt", workspace_path()),
+        &computer.address,
+    )
+    .await;
+    assert_eq!(big.status(), 200);
+    assert_eq!(big.text().await.unwrap().len(), 256 * 1024);
+    for file in ["pic.png", "big.txt"] {
+        let _ = std::fs::remove_file(format!("{}/{file}", workspace_path()));
+    }
+}

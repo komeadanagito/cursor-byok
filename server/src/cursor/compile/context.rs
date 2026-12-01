@@ -9,7 +9,8 @@ use serde_json::Value;
 
 use crate::{
     cursor::{
-        protocol::proto::agent::v1 as pb, services::context_sync::RequestContextSynchronizer,
+        protocol::proto::agent::v1 as pb,
+        services::{blob_sync::BlobSynchronizer, context_sync::RequestContextSynchronizer},
         tools::runtime::McpRoute,
     },
     model::{normalize_tool_name, ToolDefinition},
@@ -17,8 +18,17 @@ use crate::{
     Error, Result,
 };
 
+/// Reads the Run's request context the way Cursor sent it.
+///
+/// With only references, Cursor stages the rules, skills, subagents and MCP
+/// parts in its client Blob store under the digest of its own encoding, and
+/// the parts are read there by Blob ID (once: the store keeps them under that
+/// ID). Asking Cursor to rebuild the whole context instead is a second round
+/// trip that Cursor sometimes leaves unanswered, so a turn waited with no
+/// reply. Only a background completion carries no context and is rebuilt.
 pub async fn hydrate(
     request: &pb::AgentRunRequest,
+    blobs: &BlobSynchronizer,
     context_sync: &RequestContextSynchronizer,
 ) -> Result<pb::RequestContext> {
     let mut context = request_context(request).cloned().unwrap_or_default();
@@ -34,24 +44,9 @@ pub async fn hydrate(
         }
         return Ok(context);
     };
-
-    if let Some(current) = context_sync
-        .refresh_if_missing(
-            parts,
-            request.conversation_id.as_deref().unwrap_or_default(),
-        )
-        .await?
-    {
-        context.rules = current.rules;
-        context.non_file_rules = current.non_file_rules;
-        context.cloud_rule = current.cloud_rule;
-        context.agent_skills = current.agent_skills;
-        context.skill_options = current.skill_options;
-        context.custom_subagents = current.custom_subagents;
-        context.tools = current.tools;
-        context.mcp_instructions = current.mcp_instructions;
-        context.mcp_file_system_options = current.mcp_file_system_options;
-        context.mcp_meta_tool_options = current.mcp_meta_tool_options;
+    // Dual mode sends the whole context inline beside the references and
+    // stages nothing; reference-only mode inlines just the dynamic context.
+    if parts.dynamic_context.is_none() && request_context(request).is_some() {
         return Ok(context);
     }
 
@@ -59,7 +54,7 @@ pub async fn hydrate(
         "rules",
         &parts.rules_blob_id,
         parts.rules_byte_length,
-        context_sync,
+        blobs,
     )
     .await?
     {
@@ -71,7 +66,7 @@ pub async fn hydrate(
         "skills",
         &parts.skills_blob_id,
         parts.skills_byte_length,
-        context_sync,
+        blobs,
     )
     .await?
     {
@@ -82,7 +77,7 @@ pub async fn hydrate(
         "subagents",
         &parts.subagents_blob_id,
         parts.subagents_byte_length,
-        context_sync,
+        blobs,
     )
     .await?
     {
@@ -92,7 +87,7 @@ pub async fn hydrate(
         "MCP",
         &parts.mcps_blob_id,
         parts.mcps_byte_length,
-        context_sync,
+        blobs,
     )
     .await?
     {
@@ -118,7 +113,7 @@ async fn decode_part<T: Message + Default>(
     name: &str,
     raw_id: &[u8],
     expected_length: u32,
-    context_sync: &RequestContextSynchronizer,
+    blobs: &BlobSynchronizer,
 ) -> Result<Option<T>> {
     if raw_id.is_empty() {
         if expected_length != 0 {
@@ -129,7 +124,7 @@ async fn decode_part<T: Message + Default>(
         return Ok(None);
     }
     let id = BlobId::from_bytes(raw_id)?;
-    let data = context_sync.get(&id).await?.ok_or_else(|| {
+    let data = blobs.get(&id).await?.ok_or_else(|| {
         Error::Protocol(format!(
             "{name} context Blob is missing: {}",
             id.to_base64()
@@ -376,20 +371,21 @@ fn compile_mcp_descriptor(server: &pb::McpDescriptor) -> Option<String> {
 }
 
 fn mcp_input_schema(tool: &pb::McpToolDescriptor) -> Option<String> {
-    tool.input_schema_json
+    let mut schema = match tool
+        .input_schema_json
         .as_deref()
         .filter(|value| !value.trim().is_empty())
-        .map(|value| {
-            serde_json::from_str::<Value>(value)
-                .map(|value| value.to_string())
-                .unwrap_or_else(|_| value.to_string())
-        })
-        .or_else(|| {
-            tool.input_schema
-                .as_ref()
-                .map(prost_value)
-                .map(|value| value.to_string())
-        })
+    {
+        Some(raw) => match serde_json::from_str::<Value>(raw) {
+            Ok(schema) => schema,
+            Err(_) => return Some(raw.to_owned()),
+        },
+        None => prost_value(tool.input_schema.as_ref()?),
+    };
+    // Protobuf Values carry every number as a float; normalizing makes both
+    // encodings render the same directory text.
+    normalize_schema_integer_constraints(&mut schema);
+    Some(schema.to_string())
 }
 
 pub fn meta_mcp_routes(context: &pb::RequestContext) -> HashMap<(String, String), McpRoute> {
@@ -692,6 +688,25 @@ mod schema_tests {
     use super::*;
     use prost_types::value::Kind;
     use serde_json::json;
+
+    /// Cursor sends an MCP tool's schema either as JSON text or as a protobuf
+    /// Value, whose numbers are all floats. The directory must read the same
+    /// either way, or a switch of encoding re-appends an unchanged directory.
+    #[test]
+    fn mcp_directory_keeps_the_same_schema_when_the_wire_encoding_changes() {
+        let schema = json!({"anyOf": [{"type": "object", "properties": {
+            "rootPath": {"type": "string", "minLength": 1}
+        }}]});
+        let descriptor = |input_schema, input_schema_json| pb::McpToolDescriptor {
+            input_schema,
+            input_schema_json,
+            ..Default::default()
+        };
+        let json = mcp_input_schema(&descriptor(None, Some(schema.to_string())));
+        let proto = mcp_input_schema(&descriptor(Some(protobuf_value(&schema)), None));
+        assert_eq!(json.as_deref(), Some(schema.to_string().as_str()));
+        assert_eq!(proto, json);
+    }
 
     fn protobuf_value(value: &Value) -> prost_types::Value {
         let kind = match value {

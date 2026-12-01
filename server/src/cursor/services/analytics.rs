@@ -4,7 +4,10 @@ use axum::{
     extract::Extension,
     http::{header, HeaderValue, Request, Response, StatusCode},
 };
-use base64::{engine::general_purpose::STANDARD, Engine};
+use base64::{
+    engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
+    Engine,
+};
 use bytes::{BufMut, BytesMut};
 use prost::Message;
 use serde_json::{json, Map, Value};
@@ -22,6 +25,17 @@ const LOCAL_LOOP_GATE: &str = "agent_host_local_loop";
 // Cursor discards background subagent completions while this gate is off, which
 // leaves the parent conversation waiting on a subagent that already finished.
 const LONG_RUNNING_JOBS_GATE: &str = "long_running_jobs";
+// Cursor serves remote control from its Agents Window only with both on.
+const REMOTE_GATES: [&str; 2] = ["cursor_agent_host", "remote_agent_host_glass"];
+// On, it holds Cursor's self-hosted worker switch on whatever the user sets, so a
+// cloud worker that skips BYOK runs for every workspace. Remote control itself
+// does not read it.
+const SELF_HOSTED_WORKERS_GATE: &str = "internal_cloud_project_remote_control";
+// Cursor filters indexed Grep matches through every `.gitignore` up to the
+// filesystem root. Its own `~/.cursor/.gitignore` ignores everything but a few
+// subfolders, not `worktrees/`, so every match in a Cursor worktree is dropped
+// and the empty answer is final. Off, Grep and Glob always run ripgrep.
+const INDEXED_GREP_GATE: &str = "instant_grep_indexing";
 
 #[derive(Clone, PartialEq, Message)]
 struct BootstrapStatsigResponse {
@@ -35,21 +49,22 @@ pub async fn bootstrap_statsig(
     Extension(upstream): Extension<proxy::CursorProxy>,
     request: Request<Body>,
 ) -> Result<Response<Body>> {
+    let user = account_id(request.headers());
     match proxy::forward_buffered(&upstream, request).await {
         Ok(response) if response.status.is_success() => match patch_upstream(response) {
             Ok(response) => Ok(response),
             Err(error) => {
                 tracing::warn!(%error, "Cursor Statsig bootstrap was invalid; using local bootstrap");
-                local_response()
+                local_response(&user)
             }
         },
         Ok(response) => {
             tracing::warn!(status = %response.status, "Cursor Statsig bootstrap was rejected; using local bootstrap");
-            local_response()
+            local_response(&user)
         }
         Err(error) => {
             tracing::warn!(%error, "Cursor Statsig bootstrap was unavailable; using local bootstrap");
-            local_response()
+            local_response(&user)
         }
     }
 }
@@ -64,8 +79,13 @@ fn patch_upstream(response: proxy::BufferedResponse) -> Result<Response<Body>> {
 }
 
 fn patch_gates(config: &mut Value) -> Result<()> {
+    for name in REMOTE_GATES {
+        force_gate(config, name, true)?;
+    }
     force_gate(config, AGENT_RETRIES_GATE, true)?;
     force_gate(config, LONG_RUNNING_JOBS_GATE, true)?;
+    force_gate(config, SELF_HOSTED_WORKERS_GATE, false)?;
+    force_gate(config, INDEXED_GREP_GATE, false)?;
     force_gate(config, LOCAL_LOOP_GATE, false)
 }
 
@@ -83,14 +103,26 @@ fn force_gate(config: &mut Value, name: &str, value: bool) -> Result<()> {
     Ok(())
 }
 
-fn local_response() -> Result<Response<Body>> {
+/// Cursor looks gates up under the account it is signed in to, and finds none
+/// in a bootstrap made out to anyone else.
+fn account_id(headers: &header::HeaderMap) -> String {
+    let subject = || {
+        let token = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
+        let payload = token.strip_prefix("Bearer ")?.split('.').nth(1)?;
+        let claims: Value = serde_json::from_slice(&URL_SAFE_NO_PAD.decode(payload).ok()?).ok()?;
+        Some(claims.get("sub")?.as_str()?.to_owned())
+    };
+    subject().unwrap_or_else(|| "local_ultra".into())
+}
+
+fn local_response(user: &str) -> Result<Response<Body>> {
     let generated_at_ms = chrono::Utc::now().timestamp_millis() as u64;
     let mut config = json!({
         "feature_gates": {},
         "dynamic_configs": {},
         "layer_configs": {},
         "user": {
-            "userID": "local_ultra",
+            "userID": user,
             "customIDs": { "localUserID": "local_ultra" }
         },
         "has_updates": true,
@@ -246,6 +278,23 @@ mod tests {
         }
     }
 
+    /// Cursor's indexed Grep drops every match under `~/.cursor/worktrees`, so an
+    /// agent working in a Cursor worktree finds nothing; ripgrep finds them.
+    #[test]
+    fn statsig_bootstrap_keeps_grep_on_ripgrep() {
+        for hash_used in ["djb2", "sha256", "none"] {
+            let mut config = json!({ "hash_used": hash_used, "feature_gates": {} });
+            let key = statsig_key(&config, INDEXED_GREP_GATE);
+            config["feature_gates"][&key] = gate(&key, true);
+            patch_gates(&mut config).expect("patch config");
+            assert_eq!(
+                config["feature_gates"][&key]["value"],
+                json!(false),
+                "{hash_used}"
+            );
+        }
+    }
+
     #[test]
     fn statsig_bootstrap_still_enables_agent_retries() {
         let mut config = json!({
@@ -255,5 +304,59 @@ mod tests {
         patch_gates(&mut config).expect("patch config");
         let key = statsig_key(&config, AGENT_RETRIES_GATE);
         assert_eq!(config["feature_gates"][&key]["value"], json!(true));
+    }
+
+    #[tokio::test]
+    async fn local_bootstrap_belongs_to_the_account_cursor_is_signed_in_to() {
+        let mut headers = header::HeaderMap::new();
+        let token = crate::local_app::local_cursor_authorization();
+        headers.insert(header::AUTHORIZATION, token.parse().unwrap());
+        let response = local_response(&account_id(&headers)).unwrap();
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let message = BootstrapStatsigResponse::decode(body).unwrap();
+        let config: Value = serde_json::from_str(&message.config).unwrap();
+        assert_eq!(config["user"]["userID"], "cursor-local-user");
+    }
+
+    #[test]
+    /// Cursor reads these as its window opens; turning remote control on later
+    /// must not wait for the next window.
+    fn statsig_bootstrap_always_opens_remote_control() {
+        let mut config = json!({ "hash_used": "none", "feature_gates": {} });
+        patch_gates(&mut config).expect("patch config");
+        for name in REMOTE_GATES {
+            assert_eq!(
+                config["feature_gates"][name]["value"],
+                json!(true),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    /// Cursor ramps this gate on for some accounts, which pins the self-hosted
+    /// worker switch on and respawns a worker per workspace that bypasses BYOK.
+    fn statsig_bootstrap_lets_self_hosted_workers_be_turned_off() {
+        for hash_used in ["djb2", "sha256", "none"] {
+            let mut config = json!({ "hash_used": hash_used, "feature_gates": {} });
+            let key = statsig_key(&config, SELF_HOSTED_WORKERS_GATE);
+            config["feature_gates"][&key] = gate(&key, true);
+            patch_gates(&mut config).expect("patch config");
+            assert_eq!(
+                config["feature_gates"][&key]["value"],
+                json!(false),
+                "{hash_used}"
+            );
+            for name in REMOTE_GATES {
+                let key = statsig_key(&config, name);
+                assert_eq!(
+                    config["feature_gates"][&key]["value"],
+                    json!(true),
+                    "{name}"
+                );
+            }
+        }
     }
 }

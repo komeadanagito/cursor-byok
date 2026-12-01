@@ -44,6 +44,7 @@ impl StartupDiagnostics {
                     .with_writer(file_writer),
             )
             .try_init()?;
+        install_panic_hook();
 
         Ok(Self {
             log_directory,
@@ -70,6 +71,26 @@ pub(crate) fn report_logging_failure(error: &(dyn Error + 'static)) {
     let details = error_chain(error);
     eprintln!("Cursor BYOK failed to initialize logging: {details}");
     show_fatal_dialog(&details, None);
+}
+
+/// A panic inside a tokio task otherwise only reaches stderr, which a GUI app
+/// drops, so panics go through tracing before the default hook prints them.
+fn install_panic_hook() {
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let message = info
+            .payload()
+            .downcast_ref::<&str>()
+            .copied()
+            .or_else(|| info.payload().downcast_ref::<String>().map(String::as_str))
+            .unwrap_or("non-string panic payload");
+        let location = info
+            .location()
+            .map(|location| location.to_string())
+            .unwrap_or_else(|| "unknown location".into());
+        tracing::error!(%location, panic = %message, "thread panicked");
+        default_hook(info);
+    }));
 }
 
 fn show_fatal_dialog(details: &str, log_directory: Option<&std::path::Path>) {

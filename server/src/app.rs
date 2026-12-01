@@ -27,6 +27,7 @@ pub struct App {
     registry: TransportRegistry,
     harness: CursorHarness,
     magpie: crate::provider::magpie::Magpie,
+    remote: crate::remote::RemoteControl,
     store: Store,
 }
 
@@ -88,6 +89,13 @@ impl App {
             WebCache::managed()?,
             plugins.clone(),
             crate::config::managed_data_dir()?.join("rules"),
+            config.app_version.clone(),
+        );
+        let remote = crate::remote::RemoteControl::new(
+            store.clone(),
+            plugins.clone(),
+            registry.message_modes().clone(),
+            registry.conversations().upstream_retries().clone(),
         );
         let control = control::ControlService::new(
             store.clone(),
@@ -95,10 +103,11 @@ impl App {
             plugin_runtime,
             plugins,
             clients.clone(),
+            remote.clone(),
             config.app_version.clone(),
         )?;
         let harness = control.cursor_harness().clone();
-        let mut router = api::router(registry.clone(), clients)?.nest(
+        let mut router = api::router(registry.clone(), clients, &remote)?.nest(
             "/byok",
             axum::Router::new().fallback(|| async { axum::http::StatusCode::NOT_FOUND }),
         );
@@ -117,6 +126,7 @@ impl App {
             registry,
             harness,
             magpie: control.magpie().clone(),
+            remote,
             store,
             config,
         })
@@ -176,6 +186,14 @@ impl App {
         self.registry.web_cache().set_service_addr(address);
         self.harness.set_backend_addr(address);
         tracing::info!(%address, %inference_address, "management and inference listeners ready");
+        tokio::spawn({
+            let remote = self.remote.clone();
+            async move {
+                if let Err(error) = remote.restore().await {
+                    tracing::warn!(%error, "cannot let phones in again");
+                }
+            }
+        });
         let maintenance_store = self.store.clone();
         let maintenance_shutdown = shutdown.clone();
         tokio::spawn(async move {
@@ -186,6 +204,7 @@ impl App {
             if let Err(error) = maintenance_store.prune_dead_lineages().await {
                 tracing::warn!(%error, "background lineage prune skipped");
             }
+            maintenance_store.spawn_periodic_prune();
         });
         let registry = self.registry;
         let harness = self.harness;
@@ -203,12 +222,14 @@ impl App {
         tokio::select! {
             () = self.magpie.follow() => unreachable!("catalog follower runs until shutdown"),
             result = &mut server => {
+                self.remote.close().await;
                 if let Err(error) = harness.disable().await {
                     tracing::warn!(%error, "failed to disable Cursor harness after server stop");
                 }
                 result?;
             },
             () = shutdown.cancelled() => {
+                self.remote.close().await;
                 if let Err(error) = harness.disable().await {
                     tracing::warn!(%error, "failed to disable Cursor harness during shutdown");
                 }

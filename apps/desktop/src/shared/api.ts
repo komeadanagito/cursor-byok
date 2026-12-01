@@ -2,6 +2,8 @@ import type { CommitPromptLocale, Locale } from "../i18n/runtime";
 
 export type ModelType = "openai" | "anthropic";
 
+export type MagpieProtocol = "anthropic" | "openai_chat" | "openai_responses";
+
 export interface MagpieCatalog {
   port: number;
   models: {
@@ -11,11 +13,32 @@ export interface MagpieCatalog {
     context_window?: number | null;
     reasoning?: boolean;
     modalities?: { input: string[] } | null;
+    native_endpoints?: string[];
   }[];
   disabled: string[];
+  /** Display overrides by gateway model id. */
+  aliases: Record<string, string>;
+  /** Wire protocol overrides by gateway model id; absent ids follow the gateway's native serving. */
+  protocols: Record<string, MagpieProtocol>;
+  group_name?: string | null;
+  /** The channel's default image model for GenerateImage; none until one is chosen. */
+  image_model?: string | null;
+}
+
+/** One customize call carries only what changed; an empty alias clears it, a null protocol clears it. */
+export interface MagpieCustomize {
+  group_name?: string | null;
+  aliases?: Record<string, string>;
+  protocols?: Record<string, MagpieProtocol | null>;
+  /** The default image model; an empty string clears it. */
+  image_model?: string;
 }
 
 export type VisionSettings = { mode: "cursor" } | { mode: "model"; model_id: string } | { mode: "mcp"; url: string; tool: string };
+
+export interface SemanticSearchSettings {
+  enabled: boolean;
+}
 
 export interface Model {
   supports_images: boolean;
@@ -198,6 +221,8 @@ export interface TabSettings {
 export interface DesktopSettings {
   silent_start: boolean;
   show_dock_icon: boolean;
+  /** The interface language the app reports; prompts the server writes into Cursor follow it. */
+  language?: string;
 }
 
 export interface CommitSettings {
@@ -208,6 +233,31 @@ export interface CommitSettings {
 
 export interface CommitSettingsView extends CommitSettings {
   default_prompt: string;
+}
+
+export interface RemoteStatus {
+  enabled: boolean;
+  cloudflared: boolean;
+  cursor: boolean;
+  devices: { id: string; name: string; paired_at_ms: number }[];
+  relay: RelaySettings;
+  public_relay: string;
+  error: string | null;
+}
+
+export interface RelaySettings {
+  address: string;
+  token: string;
+}
+
+export interface PairingLink {
+  app: PairingQr;
+  web: PairingQr | null;
+}
+
+export interface PairingQr {
+  link: string;
+  svg: string;
 }
 
 export interface ModelPrice {
@@ -563,6 +613,7 @@ export const api = {
   connectMagpie: () => request<void>("/providers/magpie", {method: "POST"}),
   disconnectMagpie: () => request<void>("/providers/magpie", {method: "DELETE"}),
   selectMagpieModels: (ids: string[]) => request<void>("/providers/magpie/selection", {method: "PUT", body: JSON.stringify(ids)}),
+  customizeMagpie: (input: MagpieCustomize) => request<MagpieCatalog | null>("/providers/magpie/customize", {method: "PUT", body: JSON.stringify(input)}),
   models: () => request<Model[]>("/models"),
   createModels: (models: ModelInput[]) => request<Model[]>("/models", { method: "POST", body: JSON.stringify({ models }) }),
   reorderModels: (modelHashes: string[]) => request<Model[]>("/models/order", { method: "PUT", body: JSON.stringify({ model_hashes: modelHashes }) }),
@@ -617,7 +668,12 @@ export const api = {
   installWorkspaceExtension: () => request<WorkspaceExtensionStatus>("/harness/cursor/workspace-extension/install", { method: "POST" }),
   saveWorkspaceExtensionVsix: () => request<{ saved_to: string }>("/harness/cursor/workspace-extension/vsix", { method: "POST" }),
   calls: () => request<LlmCall[]>("/llm-calls?limit=500"),
-  pairBrowserDevTools: () => request<{ token: string }>("/browser-devtools/pair", { method: "POST" }),
+  remote: () => request<RemoteStatus>("/remote"),
+  setRemote: (enabled: boolean) => request<RemoteStatus>("/remote", { method: "PUT", body: JSON.stringify({ enabled }) }),
+  setRemoteRelay: (relay: RelaySettings) => request<RemoteStatus>("/remote/relay", { method: "PUT", body: JSON.stringify(relay) }),
+  pairRemote: () => request<PairingLink>("/remote/pairing", { method: "POST" }),
+  removeRemoteDevice: (id: string) => request<void>(`/remote/devices/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  browserDevTools: () => request<{ connected: boolean }>("/browser-devtools"),
   call: (id: string) => request<CallDetail>(`/llm-calls/${encodeURIComponent(id)}`),
   openCallDetails: async (id: string) => {
     const url = new URL(window.location.href);
@@ -639,8 +695,11 @@ export const api = {
   setTabSettings: (settings: TabSettings) => request<TabSettings>("/settings/tab", { method: "PUT", body: JSON.stringify(settings) }),
   desktopSettings: () => request<DesktopSettings>("/settings/desktop"),
   setDesktopSettings: (settings: DesktopSettings) => request<DesktopSettings>("/settings/desktop", { method: "PUT", body: JSON.stringify(settings) }),
+  setDesktopLanguage: (language: string) => request<DesktopSettings>("/settings/desktop/language", { method: "PUT", body: JSON.stringify({ language }) }),
   visionSettings: () => request<VisionSettings>("/settings/vision"),
   setVisionSettings: (settings: VisionSettings) => request<VisionSettings>("/settings/vision", { method: "PUT", body: JSON.stringify(settings) }),
+  semanticSearchSettings: () => request<SemanticSearchSettings>("/settings/semantic-search"),
+  setSemanticSearchSettings: (settings: SemanticSearchSettings) => request<SemanticSearchSettings>("/settings/semantic-search", { method: "PUT", body: JSON.stringify(settings) }),
   commitSettings: (locale: Locale) => request<CommitSettingsView>("/settings/commit", { headers: { "accept-language": locale } }),
   setCommitSettings: (settings: CommitSettings) => request<CommitSettingsView>("/settings/commit", { method: "PUT", body: JSON.stringify(settings) }),
   modelPrices: () => request<ModelPriceEntry[]>("/model-prices"),

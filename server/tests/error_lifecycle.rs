@@ -663,6 +663,84 @@ async fn subagent_run_without_message_id_starts_and_completes() {
     assert_eq!(row, ("root".into(), None, None));
 }
 
+/// A subagent Run carries no wire checkpoint, so the history to compare its
+/// request context against is the stored checkpoint. Comparing against an
+/// empty history re-appended an unchanged MCP directory on every turn, which
+/// grew the prompt and broke the provider's prefix cache.
+#[tokio::test]
+async fn subagent_without_wire_checkpoint_only_appends_changed_mcp_directories() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let assets = PromptAssets::load(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("prompt/cursor")
+            .as_path(),
+    )
+    .unwrap();
+    let registry = TransportRegistry::new(
+        store,
+        Arc::new(provider.clone()),
+        PromptCompiler::new(assets),
+    );
+    for (index, description) in [
+        "directory-v1",
+        "directory-v1",
+        "directory-v2",
+        "directory-v1",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        provider.push(vec![
+            ModelEvent::Start {
+                model_call_id: format!("model-{index}"),
+            },
+            ModelEvent::TextStart,
+            ModelEvent::TextDelta("done".into()),
+            ModelEvent::TextEnd,
+            ModelEvent::Done(FinishReason::Stop),
+        ]);
+        let mut message = subagent_run(&format!("turn {index}"), "mcp-subagent");
+        let Some(pb::agent_client_message::Message::RunRequest(run)) = message.message.as_mut()
+        else {
+            unreachable!()
+        };
+        let Some(pb::conversation_action::Action::UserMessageAction(action)) =
+            run.action.as_mut().unwrap().action.as_mut()
+        else {
+            unreachable!()
+        };
+        action.request_context = Some(pb::RequestContext {
+            mcp_meta_tool_options: Some(pb::McpMetaToolOptions {
+                mcp_descriptors: vec![pb::McpDescriptor {
+                    server_identifier: "mcp-cache-fixture".into(),
+                    tools: vec![pb::McpToolDescriptor {
+                        tool_name: "find".into(),
+                        description: Some(description.into()),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        let terminal =
+            run_to_terminal(&registry, &format!("mcp-turn-{index}"), None, message).await;
+        assert!(terminal.get("error").is_none(), "{terminal}");
+        let history = serde_json::to_string(&provider.requests()[index].history).unwrap();
+        let expected = [(1, 0), (1, 0), (1, 1), (2, 1)][index];
+        assert_eq!(
+            (
+                history.matches("directory-v1").count(),
+                history.matches("directory-v2").count()
+            ),
+            expected,
+            "turn {index}: an unchanged directory is not repeated, a changed one is appended once"
+        );
+    }
+}
+
 async fn run_to_terminal(
     registry: &TransportRegistry,
     request_id: &str,

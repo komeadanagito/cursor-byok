@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
 import { TooltipProvider } from "./shared/ui/Tooltip";
+import { ErrorBoundary } from "./shared/ui/ErrorBoundary";
 import { MessageProvider } from "./shared/ui/MessageProvider";
 import { useMessage } from "./shared/ui/message";
 import { AppFrame } from "./shell/AppFrame";
@@ -21,7 +22,7 @@ export function App() {
     <TooltipProvider>
       <HashRouter>
         <Routes>
-          <Route path="calls/:callId" element={<CallDetailsPage />} />
+          <Route path="calls/:callId" element={<ErrorBoundary><CallDetailsPage /></ErrorBoundary>} />
           <Route element={<AppFrame />}>
             <Route element={<AppLayout />}>
               <Route index element={<HomePage />} />
