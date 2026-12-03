@@ -24,9 +24,9 @@ export type AppSnapshot = {
 const savedTheme = (): ThemeId => {
   try {
     const saved = localStorage.getItem("cursor-byok.theme");
-    return isThemeId(saved) ? saved : "default-dark";
+    return isThemeId(saved) ? saved : "default-light";
   } catch {
-    return "default-dark";
+    return "default-light";
   }
 };
 
@@ -316,13 +316,13 @@ export const appStore = {
       return false;
     }
   },
-  selectTheme(theme: ThemeId) {
+  selectTheme(theme: ThemeId, origin?: { x: number; y: number }) {
     try {
       localStorage.setItem("cursor-byok.theme", theme);
     } catch {
       // Theme still switches for the active session if storage is unavailable.
     }
-    applyTheme(theme);
+    applyTheme(theme, origin);
     update({ theme });
   },
 };

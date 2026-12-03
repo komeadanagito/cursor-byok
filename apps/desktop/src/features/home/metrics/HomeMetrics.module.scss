@@ -11,8 +11,10 @@
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   overflow: hidden;
+  background: var(--vscode-editorWidget-background);
   border: 1px solid var(--vscode-sideBar-border);
-  border-radius: var(--oa-overlay-radius);
+  border-radius: var(--oa-card-radius);
+  box-shadow: var(--q-card-shadow);
   font-family: var(--oa-metrics-font);
 }
 
@@ -65,6 +67,7 @@
   color: var(--vscode-foreground);
   font-family: var(--oa-number-font);
   font-size: type.$font-size-xxl;
+  font-variant-numeric: tabular-nums;
   line-height: 1;
   text-overflow: ellipsis;
   white-space: nowrap;

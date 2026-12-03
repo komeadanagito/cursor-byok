@@ -5,7 +5,6 @@ import { LegacyModelImport } from "../models/LegacyModelImport";
 import { MigrationSettingsCard } from "./MigrationSettingsCard";
 import { AppLifecycleSettingsCard } from "./AppLifecycleSettingsCard";
 import { BrowserDevToolsCard } from "./BrowserDevToolsCard";
-import { RemoteControlCard } from "./RemoteControlCard";
 import { VisionSettingsCard } from "./VisionSettingsCard";
 import { CommitSettingsCard } from "./CommitSettingsCard";
 import { ExternalApiSettingsCard } from "./ExternalApiSettingsCard";
@@ -191,7 +190,7 @@ export function SettingsPage() {
           <div className={styles.portFields}>
             {editingPorts ? <><FormField
               label={t("代理端口")}
-              hint={t("Cursor 使用的本地代理端口；填写 0 时启动时随机选择。")}
+              hint={t("Grok Build 使用的本地代理端口；填写 0 时启动时随机选择。")}
             >
               <TextInput
                 type="number"
@@ -235,7 +234,6 @@ export function SettingsPage() {
       <TabSettingsCard settings={tabSettings} draft={tabDraft} editing={editingTab} saving={savingTab} onDraftChange={setTabDraft} onEdit={editTab} onCancel={cancelTabEdit} onSave={() => void saveTab()} />
       <VisionSettingsCard />
       <BrowserDevToolsCard />
-      <RemoteControlCard />
       <CommitSettingsCard />
       <AppLifecycleSettingsCard />
       <MigrationSettingsCard />
@@ -277,7 +275,7 @@ export function SettingsPage() {
             <button
               className={theme === id ? styles.selected : ""}
               key={id}
-              onClick={() => appStore.selectTheme(id)}
+              onClick={(event) => appStore.selectTheme(id, { x: event.clientX, y: event.clientY })}
             >
               {id === "default-dark" ? t("默认暗色") : t("默认亮色")}
             </button>

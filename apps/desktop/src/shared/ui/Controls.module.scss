@@ -3,11 +3,22 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 0 11px;
+  padding: 0 14px;
   color: var(--vscode-button-foreground);
   background: var(--vscode-button-background);
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--q-radius-pill);
+  font-weight: 600;
+  transition: transform 120ms var(--q-ease-spring), background-color 160ms ease, opacity 160ms ease;
+
+  &:hover:not(:disabled) {
+    background: var(--q-button-hover);
+  }
+
+  &:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+
   &:disabled { opacity: .5; cursor: not-allowed; }
 }
 
@@ -17,26 +28,29 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 0 9px;
+  padding: 0 12px;
   color: var(--vscode-input-foreground);
-  background: var(--vscode-input-background);
+  background: var(--q-secondary-bg);
   border: 1px solid var(--vscode-input-border, var(--vscode-sideBar-border));
-  border-radius: 6px;
+  border-radius: var(--q-radius-pill);
   white-space: nowrap;
-  &:hover { background: var(--vscode-list-hoverBackground); }
+  transition: transform 120ms var(--q-ease-spring), background-color 160ms ease, border-color 160ms ease, opacity 160ms ease;
+
+  &:hover:not(:disabled) { background: var(--q-secondary-hover); }
+  &:active:not(:disabled) { transform: scale(0.97); }
   &:disabled { opacity: .5; cursor: not-allowed; }
 }
 
 .small {
   min-height: 24px;
   height: 24px;
-  padding-inline: 7px;
-  border-radius: 4px;
+  padding-inline: 10px;
+  border-radius: var(--q-radius-pill);
 }
 
 .iconButton {
-  width: 25px;
-  height: 25px;
+  width: 26px;
+  height: 26px;
   display: grid;
   place-items: center;
   padding: 0;
@@ -44,10 +58,15 @@
   text-decoration: none;
   background: transparent;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--q-radius-item);
+  transition: transform 120ms var(--q-ease-spring), background-color 140ms ease;
 
-  &:hover {
+  &:hover:not(:disabled) {
     background: var(--vscode-list-hoverBackground);
+  }
+
+  &:active:not(:disabled) {
+    transform: scale(0.94);
   }
 
   &:disabled {

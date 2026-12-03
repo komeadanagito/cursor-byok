@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { IconifyIcon } from "@iconify/react/offline";
 import KeepAliveRouteOutlet from "keepalive-for-react-router";
 import { NavLink, useLocation } from "react-router-dom";
@@ -11,7 +11,7 @@ import controls from "../shared/ui/Controls.module.scss";
 import { Icon } from "../shared/ui/Icon";
 import { TooltipTrigger } from "../shared/ui/TooltipTrigger";
 import { ErrorBoundary } from "../shared/ui/ErrorBoundary";
-import { flatColorAboutIcon, flatColorAreaChartIcon, flatColorCrystalOscillatorIcon, flatColorSalesPerformanceIcon, flatColorSettingsIcon, refreshIcon } from "../shared/ui/icons";
+import { flatColorAboutIcon, flatColorAreaChartIcon, flatColorCrystalOscillatorIcon, flatColorSalesPerformanceIcon, flatColorSettingsIcon, flatColorSmartphoneIcon, refreshIcon } from "../shared/ui/icons";
 import { useMessage } from "../shared/ui/message";
 import { VirtualList } from "../shared/virtual/VirtualList";
 import { appStore, useAppStore } from "../shared/store/appStore";
@@ -25,7 +25,7 @@ type MenuItem =
   | { kind: "external"; id: string; label: string; icon: IconifyIcon | string }
   | { kind: "group"; label: string };
 
-const keptAlivePages = ["/", "/calls", "/settings", "/harness/cursor", "/plugins"];
+const keptAlivePages = ["/", "/calls", "/remote", "/settings", "/harness/cursor", "/plugins"];
 const tutorialReadStorageKey = "cursor-byok:tutorial-read";
 const tutorialUrl = "https://wcnyg8nymgmy.feishu.cn/docx/LSDydURQroJhpFxpgLcczfaNnBb?from=from_copylink";
 
@@ -38,6 +38,43 @@ export function AppLayout() {
   const [leftActionTarget, setLeftActionTarget] = useState<HTMLDivElement | null>(null);
   const [rightActionTarget, setRightActionTarget] = useState<HTMLDivElement | null>(null);
   const [confirmTutorial, setConfirmTutorial] = useState(false);
+  const navRef = useRef<HTMLElement>(null);
+  const [navIndicator, setNavIndicator] = useState({ x: 0, y: 0, width: 0, height: 0, ready: false });
+
+  useLayoutEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+    const measure = () => {
+      const active = nav.querySelector<HTMLElement>('a[aria-current="page"]');
+      if (!active) {
+        setNavIndicator((current) => (current.ready ? { ...current, ready: false } : current));
+        return;
+      }
+      const navRect = nav.getBoundingClientRect();
+      const activeRect = active.getBoundingClientRect();
+      const x = activeRect.left - navRect.left;
+      const y = activeRect.top - navRect.top;
+      const width = activeRect.width;
+      const height = activeRect.height;
+      setNavIndicator((current) =>
+        current.ready &&
+        current.x === x &&
+        current.y === y &&
+        current.width === width &&
+        current.height === height
+          ? current
+          : { x, y, width, height, ready: true },
+      );
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(nav);
+    nav.addEventListener("scroll", measure, { capture: true, passive: true });
+    return () => {
+      observer.disconnect();
+      nav.removeEventListener("scroll", measure, { capture: true });
+    };
+  }, [location.pathname, cursorHarness?.settings_applied, availableVersion, pluginsNeedAttention]);
   const [tutorialRead, setTutorialRead] = useState(() => {
     try {
       return localStorage.getItem(tutorialReadStorageKey) === "true";
@@ -49,8 +86,9 @@ export function AppLayout() {
     { kind: "page", path: "/", label: t("数据概览"), icon: flatColorAreaChartIcon },
     { kind: "page", path: "/calls", label: t("调用详细"), icon: flatColorSalesPerformanceIcon },
     { kind: "group", label: t("模型配置") },
-    { kind: "page", path: "/harness/cursor", label: "Cursor", icon: cursorIconUrl },
+    { kind: "page", path: "/harness/cursor", label: "Grok Build", icon: cursorIconUrl },
     { kind: "group", label: t("设置") },
+    { kind: "page", path: "/remote", label: t("手机遥控"), icon: flatColorSmartphoneIcon },
     { kind: "page", path: "/plugins", label: t("插件配置"), icon: flatColorCrystalOscillatorIcon },
     { kind: "page", path: "/settings", label: t("系统设置"), icon: flatColorSettingsIcon },
     { kind: "external", id: "tutorial", label: t("使用教程"), icon: flatColorAboutIcon },
@@ -72,7 +110,17 @@ export function AppLayout() {
 
   return <PageLayout className={styles.root}>
     <Card as="aside" className={styles.menuCard}>
-      <nav className={styles.navigation} aria-label={t("主菜单")}>
+      <nav ref={navRef} className={styles.navigation} aria-label={t("主菜单")}>
+        <span
+          className={styles.navIndicator}
+          aria-hidden="true"
+          style={{
+            opacity: navIndicator.ready ? 1 : 0,
+            width: `${navIndicator.width}px`,
+            height: `${navIndicator.height}px`,
+            transform: `translate3d(${navIndicator.x}px, ${navIndicator.y}px, 0)`,
+          }}
+        />
         <VirtualList
           items={menuItems}
           itemKey={(item) => item.kind === "group" ? `group-${item.label}` : item.kind === "external" ? `external-${item.id}` : item.path}

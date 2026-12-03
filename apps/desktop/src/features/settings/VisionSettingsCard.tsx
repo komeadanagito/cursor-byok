@@ -27,7 +27,7 @@ export function VisionSettingsCard() {
   }, [message]);
 
   const readers = [
-    { value: "cursor", label: t("Cursor 原生识图") },
+    { value: "cursor", label: t("Grok Build 原生识图") },
     { value: "model", label: t("指定视觉模型") },
     { value: "mcp", label: t("识图 MCP") },
   ];
@@ -61,7 +61,7 @@ export function VisionSettingsCard() {
       <div className={styles.row}>
         <div className={styles.details}>
           <strong>{t("识图方式")}</strong>
-          <small>{t("主模型能识图时直接使用原图。纯文本模型默认由 Cursor 识图，也可指定视觉模型或 MCP。")}</small>
+          <small>{t("主模型能识图时直接使用原图。纯文本模型默认由 Grok Build 识图，也可指定视觉模型或 MCP。")}</small>
         </div>
         {!draft && <span className={styles.value}>{saved ? label : t("加载中…")}</span>}
       </div>

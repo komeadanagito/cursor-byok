@@ -94,3 +94,54 @@ button {
     transparent 100%
   );
 }
+
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+  transition: none !important;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 9999;
+  animation: q-theme-ripple 0.54s var(--q-ease-spring) forwards;
+}
+
+@keyframes q-theme-ripple {
+  from {
+    clip-path: circle(0px at var(--theme-x, 50%) var(--theme-y, 50%));
+  }
+
+  to {
+    clip-path: circle(var(--theme-r, 150vmax) at var(--theme-x, 50%) var(--theme-y, 50%));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-new(root) {
+    animation: none;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-theme="default-dark"] {
+    --q-glass-bg: #161618;
+    --q-glass-bg-strong: #161618;
+    --q-glass-blur: none;
+  }
+
+  :root[data-theme="default-light"] {
+    --q-glass-bg: #ffffff;
+    --q-glass-bg-strong: #ffffff;
+    --q-glass-blur: none;
+  }
+}

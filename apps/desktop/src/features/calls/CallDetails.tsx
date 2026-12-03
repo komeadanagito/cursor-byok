@@ -38,7 +38,7 @@ export function CallDetails({ call, dark }: { call: LlmCall; dark: boolean }) {
     [t("思考强度"), joined(call.reasoning_effort, call.fast && "fast")],
     [t("上游"), joined(call.provider_type, call.provider_url)],
     [t("最终请求"), joined(call.request_type, call.request_url)],
-    [t("路由"), call.route === "cursor_official" ? t("Cursor 官方") : "BYOK"],
+    [t("路由"), call.route === "cursor_official" ? t("Grok Build 官方") : "BYOK"],
     [t("代理"), agentLabel(call)],
     [t("会话"), call.conversation_id],
     [t("运行"), joined(call.run_id, `#${call.provider_call_index}`)],
@@ -96,7 +96,7 @@ function TracePreview({ detail }: { detail: CallDetail }) {
   const tabs: Array<{ value: Preview; label: string }> = [
     ...(request ? [{ value: "headers" as const, label: t("请求头 {count}", { count: headers.length }) }, { value: "body" as const, label: t("请求体") }] : []),
     { value: "response", label: t("响应流") },
-    ...(trace ? [{ value: "trace" as const, label: t("Cursor 追踪") }] : []),
+    ...(trace ? [{ value: "trace" as const, label: t("Grok Build 追踪") }] : []),
   ];
   const [tab, setTab] = useState<Preview>(tabs.find(item => item.value === "body") ? "body" : "response");
   const [raw, setRaw] = useState(false);

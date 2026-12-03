@@ -124,7 +124,7 @@ fn create_main_window(
         .parse()
         .expect("local frontend URL");
     let builder = WebviewWindowBuilder::new(app, MAIN_WINDOW_LABEL, WebviewUrl::External(url))
-        .title("Cursor BYOK")
+        .title("QueryOne-Byok")
         .inner_size(820.0, 558.0)
         .min_inner_size(820.0, 558.0)
         .center()
@@ -193,7 +193,7 @@ fn install_quit_menu(app: &AppHandle) -> tauri::Result<()> {
     let quit = MenuItem::with_id(
         app,
         QUIT_MENU_ID,
-        "Quit Cursor BYOK",
+        "Quit QueryOne-Byok",
         true,
         Some("CmdOrCtrl+Q"),
     )?;

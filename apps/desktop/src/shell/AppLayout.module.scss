@@ -21,6 +21,7 @@
 }
 
 .navigation {
+  position: relative;
   width: 100%;
   height: 100%;
   min-height: 0;
@@ -31,8 +32,33 @@
   user-select: none;
 }
 
+.navIndicator {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: var(--q-radius-item);
+  background: var(--vscode-list-activeSelectionBackground);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 12%), 0 1px 3px rgb(0 0 0 / 6%);
+  will-change: transform, width, height;
+  transition:
+    transform 440ms cubic-bezier(0.22, 1.32, 0.36, 1),
+    width 340ms cubic-bezier(0.22, 1.18, 0.36, 1),
+    height 340ms cubic-bezier(0.22, 1.18, 0.36, 1),
+    opacity 160ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .navIndicator {
+    transition: none;
+  }
+}
+
 .navigationList {
   --scroll-shadow-bottom-size: 28px;
+  position: relative;
+  z-index: 1;
   flex: 1 1 auto;
   width: 100%;
   min-height: 0;
@@ -63,15 +89,21 @@
     padding: 0 11px;
     color: inherit;
     text-decoration: none;
-    border-radius: 6px;
+    border-radius: var(--q-radius-item);
+    transition: background-color 140ms ease, color 140ms ease, transform 120ms var(--q-ease-spring);
 
     &:hover {
       background: var(--vscode-list-hoverBackground);
     }
 
+    &:active {
+      transform: scale(0.985);
+    }
+
     &[aria-current="page"] {
       color: var(--vscode-list-activeSelectionForeground);
-      background: var(--vscode-list-activeSelectionBackground);
+      background: transparent;
+      font-weight: 500;
     }
   }
 
@@ -155,9 +187,14 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 6px 6px;
-  gap: 3px;
-  box-shadow: 0 0px 6px 4px var(--vscode-editor-background);
+  padding: 3px 6px;
+  gap: 4px;
+  background: var(--q-glass-bg);
+  border-color: var(--q-glass-border);
+  border-radius: var(--q-radius-pill);
+  box-shadow: var(--q-glass-shadow), var(--q-glass-rim);
+  backdrop-filter: var(--q-glass-blur);
+  -webkit-backdrop-filter: var(--q-glass-blur);
   transform: translateX(6px);
 }
 

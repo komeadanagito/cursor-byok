@@ -5,112 +5,138 @@
 }
 
 :root {
-  --oa-card-radius: 9px;
-  --oa-overlay-radius: 8px;
+  --oa-card-radius: 16px;
+  --oa-overlay-radius: 16px;
+  --q-radius-item: 10px;
+  --q-radius-input: 12px;
+  --q-radius-pill: 9999px;
+  --q-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --q-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-:root:not([data-platform="macos"]) {
-  --oa-card-radius: 7px;
-  --oa-overlay-radius: 6px;
-}
-
-:root,
 :root[data-theme="default-dark"] {
-  --oa-tooltip-shadow: 0 12px 32px rgb(0 0 0 / 30%);
-  --oa-dropdown-shadow: 0 12px 28px rgb(0 0 0 / 38%);
+  --oa-tooltip-shadow: 0 18px 44px rgb(0 0 0 / 56%);
+  --oa-dropdown-shadow: 0 18px 44px rgb(0 0 0 / 56%), 0 0 0 1px rgb(255 255 255 / 6%);
+  --q-button-hover: #ffffff;
+  --q-glass-bg: rgb(22 22 24 / 88%);
+  --q-glass-bg-strong: rgb(22 22 24 / 94%);
+  --q-glass-border: rgb(255 255 255 / 11%);
+  --q-glass-rim: inset 0 1px 0 rgb(255 255 255 / 8%);
+  --q-glass-shadow: 0 18px 44px rgb(0 0 0 / 56%);
+  --q-glass-blur: blur(18px) saturate(130%);
+  --q-card-shadow: 0 1px 2px rgb(0 0 0 / 28%), inset 0 1px 0 rgb(255 255 255 / 3.5%);
+  --q-card-hover-border: rgb(255 255 255 / 16%);
+  --q-card-hover-shadow: 0 14px 32px -12px rgb(0 0 0 / 52%);
+  --q-secondary-bg: #18181b;
+  --q-secondary-hover: #222226;
+  --q-table-header-bg: #111113;
 
   @include vscode-theme((
-    foreground: #ffffffe6,
-    errorForeground: #f53b3a,
-    descriptionForeground: #FFFFFFB3,
-    focusBorder: #49b0ff,
-    textLink-foreground: #49b0ff,
-    textCodeBlock-background: #2a2a2a,
-    editor-background: #141414,
-    editor-selectionBackground: #49b0ff33,
+    foreground: #f4f4f5,
+    errorForeground: #f87171,
+    descriptionForeground: #a1a1aa,
+    focusBorder: #ffffff57,
+    textLink-foreground: #6b9bff,
+    textCodeBlock-background: #18181b,
+    editor-background: #0a0a0a,
+    editor-selectionBackground: #ffffff24,
     editor-selectionForeground: #ffffff,
-    editorCursor-foreground: #ffffff,
+    editorCursor-foreground: #f4f4f5,
     editorLineNumber-foreground: #ffffff40,
-    editorLineNumber-activeForeground: #ffffffe6,
-    editorWidget-background: #1f1f1f,
-    editorWidget-border: #ffffff0a,
-    editorHoverWidget-background: #1f1f1f,
-    editorHoverWidget-border: #ffffff0a,
-    editorHoverWidget-foreground: #ffffffe6,
-    sideBar-border: #ffffff0a,
-    list-activeSelectionBackground: #ffffff0d,
-    list-activeSelectionForeground: #ffffffe6,
-    list-hoverBackground: #2a2a2a,
-    input-background: #2a2a2a,
-    input-foreground: #ffffffe6,
-    input-border: #ffffff0a,
-    button-background: #4489ff,
-    button-foreground: #ffffff,
-    dropdown-background: #2a2a2a,
-    dropdown-foreground: #ffffffe6,
-    dropdown-border: #ffffff0a,
-    badge-background: #4489ff,
-    badge-foreground: #fffffff2,
-    scrollbarSlider-background: #ffffff14,
-    scrollbarSlider-hoverBackground: #ffffff1a,
-    scrollbarSlider-activeBackground: #ffffff26,
-    gitDecoration-addedResourceForeground: #00ec7e,
-    notifications-background: #1f1f1f,
-    notifications-foreground: #ffffffe6,
-    notifications-border: #ffffff14,
-    checkbox-background: #ffffff0d,
-    checkbox-foreground: #ffffff,
-    checkbox-border: #ffffff0a,
+    editorLineNumber-activeForeground: #f4f4f5,
+    editorWidget-background: #141414,
+    editorWidget-border: #ffffff14,
+    editorHoverWidget-background: #161618eb,
+    editorHoverWidget-border: #ffffff1c,
+    editorHoverWidget-foreground: #f4f4f5,
+    sideBar-border: #ffffff14,
+    list-activeSelectionBackground: #ffffff14,
+    list-activeSelectionForeground: #f4f4f5,
+    list-hoverBackground: #1f1f23,
+    input-background: #18181b,
+    input-foreground: #f4f4f5,
+    input-border: #ffffff14,
+    button-background: #f4f4f5,
+    button-foreground: #0a0a0a,
+    dropdown-background: #161618e0,
+    dropdown-foreground: #f4f4f5,
+    dropdown-border: #ffffff1c,
+    badge-background: #f4f4f5,
+    badge-foreground: #0a0a0a,
+    scrollbarSlider-background: #ffffff16,
+    scrollbarSlider-hoverBackground: #ffffff24,
+    scrollbarSlider-activeBackground: #ffffff33,
+    gitDecoration-addedResourceForeground: #34d399,
+    notifications-background: #161618eb,
+    notifications-foreground: #f4f4f5,
+    notifications-border: #ffffff1c,
+    checkbox-background: #18181b,
+    checkbox-foreground: #0a0a0a,
+    checkbox-border: #ffffff1f,
   ));
   color-scheme: dark;
 }
 
+:root,
 :root[data-theme="default-light"] {
-  --oa-tooltip-shadow: 0 8px 22px rgb(0 0 0 / 12%);
-  --oa-dropdown-shadow: 0 8px 20px rgb(0 0 0 / 14%);
+  --oa-tooltip-shadow: 0 12px 32px rgb(30 41 59 / 12%), 0 0 0 1px rgb(148 163 184 / 18%);
+  --oa-dropdown-shadow: 0 12px 32px rgb(30 41 59 / 12%), 0 0 0 1px rgb(148 163 184 / 18%);
+  --q-button-hover: #384354;
+  --q-glass-bg: rgb(255 255 255 / 80%);
+  --q-glass-bg-strong: rgb(255 255 255 / 92%);
+  --q-glass-border: rgb(255 255 255 / 86%);
+  --q-glass-rim: inset 0 1px 0 #ffffff;
+  --q-glass-shadow: 0 12px 32px rgb(30 41 59 / 12%), 0 0 0 1px rgb(148 163 184 / 18%);
+  --q-glass-blur: blur(18px) saturate(130%);
+  --q-card-shadow: none;
+  --q-card-hover-border: #d5dce6;
+  --q-card-hover-shadow: 0 12px 28px -14px rgb(20 30 48 / 14%);
+  --q-secondary-bg: #ffffff;
+  --q-secondary-hover: #f4f6f9;
+  --q-table-header-bg: #f8f9fb;
 
   @include vscode-theme((
-    foreground: #191919,
-    errorForeground: #f53b3a,
-    descriptionForeground: #888888,
-    focusBorder: #317cff,
-    textLink-foreground: #317cff,
-    textCodeBlock-background: #f0f0f0,
-    editor-background: #f5f5f5,
-    editor-selectionBackground: #317cff40,
-    editor-selectionForeground: #191919,
-    editorCursor-foreground: #000000,
-    editorLineNumber-foreground: #1919194d,
-    editorLineNumber-activeForeground: #191919,
+    foreground: #1b2028,
+    errorForeground: #ef4444,
+    descriptionForeground: #525d6c,
+    focusBorder: #75849b,
+    textLink-foreground: #2f5bea,
+    textCodeBlock-background: #f4f5f7,
+    editor-background: #f7f8fa,
+    editor-selectionBackground: #52678430,
+    editor-selectionForeground: #1b2028,
+    editorCursor-foreground: #1b2028,
+    editorLineNumber-foreground: #1b20284d,
+    editorLineNumber-activeForeground: #1b2028,
     editorWidget-background: #ffffff,
-    editorWidget-border: #00000024,
-    editorHoverWidget-background: #ffffff,
-    editorHoverWidget-border: #00000024,
-    editorHoverWidget-foreground: #191919,
-    sideBar-border: #00000024,
-    list-activeSelectionBackground: #0000000f,
-    list-activeSelectionForeground: #191919,
-    list-hoverBackground: #f3f3f3,
-    input-background: #ffffff,
-    input-foreground: #191919,
-    input-border: #00000024,
-    button-background: #317cff,
+    editorWidget-border: #e9ecf1,
+    editorHoverWidget-background: #ffffffeb,
+    editorHoverWidget-border: #d8dde5b8,
+    editorHoverWidget-foreground: #1b2028,
+    sideBar-border: #e9ecf1,
+    list-activeSelectionBackground: #e9ecf1,
+    list-activeSelectionForeground: #1b2028,
+    list-hoverBackground: #eef0f3,
+    input-background: #f5f6f8,
+    input-foreground: #1b2028,
+    input-border: #e3e6eb,
+    button-background: #252d39,
     button-foreground: #ffffff,
-    dropdown-background: #ffffff,
-    dropdown-foreground: #191919,
-    dropdown-border: #00000024,
-    badge-background: #317cff,
-    badge-foreground: #fffffff2,
-    scrollbarSlider-background: #00000014,
-    scrollbarSlider-hoverBackground: #1919191a,
-    scrollbarSlider-activeBackground: #19191926,
-    gitDecoration-addedResourceForeground: #00a558,
-    notifications-background: #ffffff,
-    notifications-foreground: #191919,
-    notifications-border: #00000024,
-    checkbox-background: #0000000f,
+    dropdown-background: #ffffffd6,
+    dropdown-foreground: #1b2028,
+    dropdown-border: #ffffffdb,
+    badge-background: #252d39,
+    badge-foreground: #ffffff,
+    scrollbarSlider-background: #59688040,
+    scrollbarSlider-hoverBackground: #59688066,
+    scrollbarSlider-activeBackground: #59688088,
+    gitDecoration-addedResourceForeground: #10b981,
+    notifications-background: #ffffffeb,
+    notifications-foreground: #1b2028,
+    notifications-border: #d8dde5b8,
+    checkbox-background: #f5f6f8,
     checkbox-foreground: #ffffff,
-    checkbox-border: #00000024,
+    checkbox-border: #d5dce6,
   ));
   color-scheme: light;
 }

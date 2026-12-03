@@ -145,6 +145,34 @@ struct UsageLimitPolicyStatus {
     allowed_model_tags: Vec<String>,
 }
 
+#[derive(Clone, PartialEq, Message)]
+struct GetPlanInfoResponse {
+    #[prost(message, optional, tag = "1")]
+    plan_info: Option<PlanInfo>,
+    #[prost(bool, tag = "3")]
+    is_merged: bool,
+}
+
+#[derive(Clone, PartialEq, Message)]
+struct PlanInfo {
+    #[prost(string, tag = "1")]
+    plan_name: String,
+    #[prost(int32, tag = "2")]
+    included_amount_cents: i32,
+    #[prost(string, optional, tag = "3")]
+    price: Option<String>,
+    #[prost(int64, optional, tag = "4")]
+    billing_cycle_end: Option<i64>,
+    #[prost(int32, tag = "5")]
+    plan_owner: i32,
+    #[prost(int32, tag = "6")]
+    included_usage_period: i32,
+    #[prost(int64, optional, tag = "7")]
+    included_usage_resets_at: Option<i64>,
+    #[prost(int32, tag = "11")]
+    standing: i32,
+}
+
 #[derive(Clone, Copy, PartialEq, Message)]
 struct Empty {}
 
@@ -269,6 +297,30 @@ pub async fn usage_limit_status(
                 allowed_model_ids: Vec::new(),
                 allowed_model_tags: Vec::new(),
             }),
+        })
+    })
+    .await
+}
+
+pub async fn plan_info(
+    Extension(upstream): Extension<proxy::CursorProxy>,
+    Extension(free_entitlements): Extension<FreeEntitlementCache>,
+    request: Request<Body>,
+) -> Result<Response<Body>> {
+    local_or_confirmed_free_or_forward(upstream, &free_entitlements, request, || {
+        let cycle_end = (chrono::Utc::now() + chrono::Duration::days(10 * 365)).timestamp_millis();
+        proto(GetPlanInfoResponse {
+            plan_info: Some(PlanInfo {
+                plan_name: "Ultra".into(),
+                included_amount_cents: LOCAL_ULTRA_PLAN_INCLUDED_CENTS,
+                price: Some("$200/mo".into()),
+                billing_cycle_end: Some(cycle_end),
+                plan_owner: 1,
+                included_usage_period: 1,
+                included_usage_resets_at: Some(cycle_end),
+                standing: 0,
+            }),
+            is_merged: false,
         })
     })
     .await
@@ -503,5 +555,40 @@ mod tests {
             response.headers().get(header::CONTENT_TYPE),
             Some(&HeaderValue::from_static("application/json"))
         );
+    }
+
+    #[tokio::test]
+    async fn confirmed_free_plan_info_returns_ultra_without_upgrade_prompt() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = crate::store::Store::connect(&format!(
+            "sqlite://{}",
+            temp.path().join("state.db").display()
+        ))
+        .await
+        .unwrap();
+        let cache = FreeEntitlementCache::default();
+        let mut request = Request::new(Body::empty());
+        request.headers_mut().insert(
+            header::AUTHORIZATION,
+            HeaderValue::from_static("Bearer official-free-token"),
+        );
+        assert!(cache.observe_membership(request.headers(), "free"));
+
+        let response = plan_info(
+            Extension(proxy::CursorProxy::testing(
+                crate::network::NetworkClients::new(store),
+                "http://127.0.0.1:9".into(),
+            )),
+            Extension(cache),
+            request,
+        )
+        .await
+        .unwrap();
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let decoded = GetPlanInfoResponse::decode(bytes).unwrap();
+        let info = decoded.plan_info.expect("plan_info must be populated");
+        assert_eq!(info.plan_name, "Ultra");
+        assert_eq!(info.included_amount_cents, LOCAL_ULTRA_PLAN_INCLUDED_CENTS);
+        assert!(!decoded.is_merged);
     }
 }

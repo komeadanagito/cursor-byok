@@ -32,11 +32,13 @@
   color: var(--vscode-input-foreground);
   background: var(--vscode-input-background);
   border: 1px solid var(--vscode-input-border, transparent);
-  border-radius: 5px;
+  border-radius: var(--q-radius-input);
   outline: none;
   font: inherit;
+  transition: background-color 160ms ease, border-color 160ms ease;
 
   &:focus {
+    background: var(--vscode-editorWidget-background);
     border-color: var(--vscode-focusBorder);
   }
   &:disabled {

@@ -14,12 +14,14 @@
 
 .message {
   max-width: min(520px, calc(100vw - 32px));
-  padding: 10px 16px;
+  padding: 10px 18px;
   color: var(--vscode-notifications-foreground);
-  background: var(--vscode-notifications-background);
-  border: 1px solid var(--vscode-notifications-border);
-  border-radius: var(--oa-overlay-radius);
-  box-shadow: 0 10px 30px rgb(0 0 0 / 38%);
+  background: var(--q-glass-bg-strong);
+  border: 1px solid var(--q-glass-border);
+  border-radius: var(--q-radius-pill);
+  box-shadow: var(--q-glass-shadow), var(--q-glass-rim);
+  backdrop-filter: var(--q-glass-blur);
+  -webkit-backdrop-filter: var(--q-glass-blur);
   font-size: type.$font-size-base;
   line-height: 20px;
   text-align: center;
@@ -28,8 +30,8 @@
   -webkit-user-select: text;
   user-select: text;
   cursor: text;
-  animation: enter 200ms ease;
-  transition: opacity 200ms ease, transform 200ms ease;
+  animation: enter 240ms var(--q-ease-spring);
+  transition: opacity 200ms ease, transform 200ms var(--q-ease-spring);
 }
 
 .leaving {

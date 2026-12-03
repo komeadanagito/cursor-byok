@@ -13,23 +13,59 @@
 }
 
 .presets {
-  overflow: hidden;
-  // border: 1px solid var(--vscode-sideBar-border);
-  border-radius: 5px;
+  position: relative;
+  padding: 2px;
+  gap: 2px;
+  border-radius: var(--q-radius-pill);
 
   button {
-    height: 25px;
-    padding: 0 8px;
+    position: relative;
+    z-index: 1;
+    height: 26px;
+    padding: 0 11px;
     color: var(--vscode-descriptionForeground);
     background: transparent;
     border: 0;
-    border-right: 1px solid var(--vscode-sideBar-border);
+    border-radius: var(--q-radius-pill);
     font-size: type.$font-size-xs;
+    font-weight: 500;
     white-space: nowrap;
+    transition: color 180ms ease, transform 120ms var(--q-ease-spring);
 
-    &:last-child { border-right: 0; }
-    &:hover { color: var(--vscode-foreground); background: var(--vscode-list-hoverBackground); }
-    &[aria-pressed="true"] { color: var(--vscode-list-activeSelectionForeground); background: var(--vscode-list-activeSelectionBackground); }
+    &:hover { color: var(--vscode-foreground); }
+    &:active { transform: scale(0.95); }
+    &[aria-pressed="true"] {
+      color: var(--vscode-foreground);
+      font-weight: 600;
+    }
+  }
+}
+
+.presetsThumb {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 0;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: var(--q-radius-pill);
+  background: var(--vscode-editorWidget-background);
+  box-shadow: 0 2px 8px rgb(20 30 48 / 10%), 0 0 0 1px rgb(20 30 48 / 5%);
+  will-change: transform, width;
+  transition:
+    transform 440ms cubic-bezier(0.22, 1.32, 0.36, 1),
+    width 340ms cubic-bezier(0.22, 1.18, 0.36, 1),
+    opacity 160ms ease;
+}
+
+:global(:root[data-theme="default-dark"]) .presetsThumb {
+  background: rgb(255 255 255 / 14%);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 32%), inset 0 1px 0 rgb(255 255 255 / 12%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .presetsThumb {
+    transition: none;
   }
 }
 
@@ -41,10 +77,12 @@
   gap: 12px;
   padding: 12px;
   color: var(--vscode-foreground);
-  background: var(--vscode-dropdown-background);
-  border: 1px solid var(--vscode-dropdown-border);
+  background: var(--q-glass-bg-strong);
+  border: 1px solid var(--q-glass-border);
   border-radius: var(--oa-overlay-radius);
-  box-shadow: var(--oa-dropdown-shadow);
+  box-shadow: var(--q-glass-shadow), var(--q-glass-rim);
+  backdrop-filter: var(--q-glass-blur);
+  -webkit-backdrop-filter: var(--q-glass-blur);
   overflow: visible;
 
   label {
@@ -59,15 +97,19 @@
   input {
     min-width: 0;
     height: 32px;
-    padding: 0 8px;
+    padding: 0 10px;
     color: var(--vscode-input-foreground);
     background: var(--vscode-input-background);
     border: 1px solid var(--vscode-input-border);
-    border-radius: 5px;
+    border-radius: var(--q-radius-input);
     outline: none;
     font: inherit;
+    transition: background-color 160ms ease, border-color 160ms ease;
 
-    &:focus { border-color: var(--vscode-focusBorder); }
+    &:focus {
+      background: var(--vscode-editorWidget-background);
+      border-color: var(--vscode-focusBorder);
+    }
   }
 }
 
@@ -83,15 +125,17 @@
 
   button {
     height: 26px;
-    padding: 0 10px;
+    padding: 0 12px;
     color: var(--vscode-descriptionForeground);
-    background: var(--vscode-button-secondaryBackground, var(--vscode-sideBar-background));
+    background: var(--q-secondary-bg);
     border: 1px solid var(--vscode-sideBar-border);
-    border-radius: 4px;
+    border-radius: var(--q-radius-pill);
     font-size: type.$font-size-xs;
     white-space: nowrap;
+    transition: background-color 140ms ease, color 140ms ease, transform 120ms var(--q-ease-spring);
 
-    &:hover { color: var(--vscode-foreground); background: var(--vscode-list-hoverBackground); }
+    &:hover { color: var(--vscode-foreground); background: var(--q-secondary-hover); }
+    &:active { transform: scale(0.96); }
     &[aria-pressed="true"] { color: var(--vscode-list-activeSelectionForeground); background: var(--vscode-list-activeSelectionBackground); border-color: transparent; }
   }
 }
