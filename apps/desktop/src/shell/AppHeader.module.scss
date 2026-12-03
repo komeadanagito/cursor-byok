@@ -48,4 +48,38 @@
     border-radius: 5px;
     box-shadow: inset 0 0 0 1px rgb(255 255 255 / 12%);
   }
+
+  .wordmarkGroup {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 4px;
+    line-height: 1;
+  }
+
+  .wordmark {
+    font-family: Georgia, "Times New Roman", "Noto Serif SC", serif;
+    font-style: italic;
+    font-weight: 700;
+    font-size: 16px;
+    letter-spacing: -0.06em;
+    line-height: 1;
+  }
+
+  .wordmarkSuffix {
+    font-family: Georgia, "Times New Roman", serif;
+    font-style: italic;
+    font-weight: 700;
+    font-size: 11px;
+    letter-spacing: -0.04em;
+    line-height: 1;
+    opacity: 0.86;
+  }
+
+  .version {
+    margin-left: 2px;
+    color: var(--vscode-descriptionForeground);
+    font-size: type.$font-size-xs;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
 }
