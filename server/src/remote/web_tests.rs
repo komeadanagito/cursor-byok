@@ -9,7 +9,6 @@ use tokio_tungstenite::{
 };
 
 use super::super::{
-    app,
     relay::{testing::FakeCursor, Relay},
     ssh::{testing::cursor_state, SshChats},
 };
@@ -44,7 +43,6 @@ struct Computer {
     store: Store,
     retries: UpstreamRetries,
     access: Arc<Access>,
-    phones: Phones,
     address: String,
     stop: CancellationToken,
 }
@@ -72,14 +70,19 @@ impl Computer {
         );
         let stop = CancellationToken::new();
         let access = Arc::new(Access::open(store.clone(), stop.clone()).await.unwrap());
-        let phones = Phones::new(access.clone(), sessions, Models::new(store.clone(), None));
+        let phones = Phones::new(
+            access.clone(),
+            sessions,
+            AgentHub::disabled(),
+            Models::new(store.clone(), None),
+        );
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap().to_string();
         tokio::spawn({
             let phones = phones.clone();
             async move { phones.follow().await }
         });
-        let served = router(phones.clone());
+        let served = router(phones);
         tokio::spawn(async move { axum::serve(listener, served).await.unwrap() });
         Self {
             relay,
@@ -87,7 +90,6 @@ impl Computer {
             store,
             retries,
             access,
-            phones,
             address,
             stop,
         }
@@ -627,76 +629,6 @@ async fn a_conversation_is_taken_up_again_after_cursor_reconnects() {
         .await;
 }
 
-async fn heard_by_app(link: &mut remote_link::Link, kind: &str) -> Value {
-    tokio::time::timeout(Duration::from_secs(10), async {
-        loop {
-            let text = link.receive().await.expect("the computer hung up");
-            let message: Value = serde_json::from_str(&text).unwrap();
-            if message["type"] == kind {
-                return message;
-            }
-        }
-    })
-    .await
-    .expect("the message did not come")
-}
-
-async fn app(computer: &Computer, hello: Value) -> (remote_link::Phone, remote_link::Link) {
-    let host = remote_link::Host::bind(None, &remote_link::Identity::generate())
-        .await
-        .unwrap();
-    let ticket = host.ticket(String::new());
-    let phones = computer.phones.clone();
-    tokio::spawn(async move { app::listen(&host, &phones).await });
-    let phone = remote_link::Phone::bind(None).await.unwrap();
-    let mut link = phone.dial(&ticket).await.unwrap();
-    link.send(&hello.to_string()).await.unwrap();
-    (phone, link)
-}
-
-#[tokio::test]
-async fn an_app_pairs_once_and_then_follows_like_a_browser() {
-    let computer = Computer::start().await;
-    let _agents = Agents::open(&computer.relay, vec![session("one")]);
-    let code = computer.access.new_pairing_code();
-    let hello = json!({"code": code, "name": "Pixel"});
-    let (_phone, mut link) = app(&computer, hello.clone()).await;
-    let paired = heard_by_app(&mut link, "paired").await;
-    heard_by_app(&mut link, "overview").await;
-    let devices = || async { computer.store.remote_devices().await.unwrap() };
-    assert_eq!(devices().await[0].name, "Pixel");
-    let (_phone, mut again) = app(&computer, json!({"token": paired["token"]})).await;
-    heard_by_app(&mut again, "overview").await;
-    let (_phone, mut second) = app(&computer, hello).await;
-    heard_by_app(&mut second, "unpaired").await;
-    assert_eq!(devices().await.len(), 1);
-}
-
-#[tokio::test]
-async fn an_app_that_is_not_paired_hears_nothing_of_the_computer() {
-    let computer = Computer::start().await;
-    for hello in [
-        json!({"token": "guess"}),
-        json!({"code": "", "name": "x"}),
-        json!({}),
-    ] {
-        let (_phone, mut link) = app(&computer, hello).await;
-        let first: Value = serde_json::from_str(&link.receive().await.unwrap()).unwrap();
-        assert_eq!(first, json!({"type": "unpaired"}));
-        assert!(link.receive().await.is_none());
-    }
-}
-
-#[tokio::test]
-async fn removing_a_device_ends_its_app_session() {
-    let computer = Computer::start().await;
-    let (_phone, mut link) = app(&computer, json!({"token": computer.token().await})).await;
-    heard_by_app(&mut link, "overview").await;
-    let devices = computer.store.remote_devices().await.unwrap();
-    assert!(computer.access.remove(&devices[0].id).await.unwrap());
-    heard_by_app(&mut link, "unpaired").await;
-}
-
 #[tokio::test]
 async fn a_history_of_more_parts_than_cursor_gives_at_once_is_read_whole() {
     const STEPS: usize = 150;
@@ -837,19 +769,6 @@ async fn an_ssh_conversation_is_followed_but_cannot_be_steered() {
         .command(json!({"type": "send", "text": "hello"}))
         .await;
     assert_eq!(reply["code"], "gone");
-}
-
-#[tokio::test]
-async fn an_app_is_told_where_to_find_the_computer_next_time() {
-    let computer = Computer::start().await;
-    let (_phone, mut link) = app(&computer, json!({"token": computer.token().await})).await;
-    let told = heard_by_app(&mut link, "computer").await;
-    let place = remote_link::Ticket::parse(told["link"].as_str().unwrap()).unwrap();
-    assert!(place.code.is_empty());
-    assert!(!told["name"].as_str().unwrap().is_empty());
-    // A browser is there already.
-    let mut browser = computer.phone().await;
-    assert_eq!(browser.hear_type("computer").await["link"], Value::Null);
 }
 
 #[tokio::test]

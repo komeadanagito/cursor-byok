@@ -313,15 +313,51 @@ export function installDemoApi() {
         },
         cursor: remoteEnabled,
         devices: [],
-        relay: { address: "", token: "" },
         error: null,
       });
     }
     if (path === "/remote/pairing") {
       const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" fill="#fff"/><rect x="4" y="4" width="6" height="6"/><rect x="14" y="4" width="6" height="6"/><rect x="4" y="14" width="6" height="6"/></svg>`;
-      return json({ app: { link: "cnod://demo-pair", svg }, web: { link: "https://remote.queryone.casa/m/m-demo/#demo-pair", svg } });
+      return json({ web: { link: "https://remote.queryone.casa/m/m-demo/#demo-pair", svg } });
     }
     if (path.startsWith("/remote/devices/")) return empty();
+    if (path === "/agents/antigravity/config") {
+      return json({
+        installed: true,
+        config_path: "~/.gemini/config/config.json",
+        config_json: JSON.stringify({ userSettings: { models: { default: "gemini-3-pro" } } }, null, 2),
+        default_model: "gemini-3-pro",
+      });
+    }
+    if (path.startsWith("/agents/")) {
+      const id = path.split("/")[2] ?? "claude_code";
+      const emptySlot = { display_name: "", model_id: "", support_1m: false };
+      return json({
+        status: { id, installed: true, config_path: "~/.config", live_model: null, live_base_url: null },
+        providers: [
+          {
+            id: "official",
+            name: id === "claude_code" ? "Anthropic Official" : "OpenAI Official",
+            is_official: true,
+            base_url: "",
+            api_key: "",
+            auth_field: "ANTHROPIC_AUTH_TOKEN",
+            model_id: "",
+            claude_slots: { sonnet: emptySlot, opus: emptySlot, fable: emptySlot, haiku: emptySlot, subagent: emptySlot },
+            claude_flags: { hide_attribution: false, enable_tool_search: false, disable_autoupdater: false, disable_artifact: false, disable_auto_mode_server: false },
+            reasoning_effort: "",
+            codex_1m: false,
+            codex_compact_limit: null,
+            wire_protocol: id === "claude_code" ? "anthropic" : "responses",
+            notes: "",
+            raw_config: "",
+          },
+        ],
+        active_id: "official",
+        mode: "direct",
+        gateway_url: "http://127.0.0.1:4312/byok/v1",
+      });
+    }
     if (path === "/desktop/open-external-url") {
       const target = (body as { url?: string } | null)?.url;
       if (target) {

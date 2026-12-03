@@ -257,23 +257,117 @@ export interface RemoteStatus {
   web_tunnel: WebTunnelStatus;
   cursor: boolean;
   devices: { id: string; name: string; paired_at_ms: number }[];
-  relay: RelaySettings;
   error: string | null;
 }
 
-export interface RelaySettings {
-  address: string;
-  token: string;
-}
-
 export interface PairingLink {
-  app: PairingQr;
   web: PairingQr | null;
 }
 
 export interface PairingQr {
   link: string;
   svg: string;
+}
+
+export type AgentId = "claude_code" | "codex";
+export type AgentMode = "direct" | "gateway";
+
+export interface ClaudeModelSlot {
+  display_name: string;
+  model_id: string;
+  support_1m: boolean;
+}
+
+export interface ClaudeSlots {
+  sonnet: ClaudeModelSlot;
+  opus: ClaudeModelSlot;
+  fable: ClaudeModelSlot;
+  haiku: ClaudeModelSlot;
+  subagent: ClaudeModelSlot;
+}
+
+export interface ClaudeFlags {
+  hide_attribution: boolean;
+  enable_tool_search: boolean;
+  disable_autoupdater: boolean;
+  disable_artifact: boolean;
+  disable_auto_mode_server: boolean;
+}
+
+export interface AgentProvider {
+  id: string;
+  name: string;
+  is_official: boolean;
+  base_url: string;
+  api_key: string;
+  auth_field: string;
+  model_id: string;
+  claude_slots: ClaudeSlots;
+  claude_flags: ClaudeFlags;
+  reasoning_effort: string;
+  codex_1m: boolean;
+  codex_compact_limit: number | null;
+  wire_protocol: string;
+  notes: string;
+  raw_config: string;
+}
+
+export interface UpsertAgentProviderInput {
+  id: string;
+  name: string;
+  base_url: string;
+  api_key: string;
+  auth_field: string;
+  model_id: string;
+  claude_slots: ClaudeSlots;
+  claude_flags: ClaudeFlags;
+  reasoning_effort: string;
+  codex_1m: boolean;
+  codex_compact_limit: number | null;
+  wire_protocol: string;
+  notes: string;
+  raw_config: string;
+}
+
+export interface AntigravitySnapshot {
+  installed: boolean;
+  config_path: string;
+  config_json: string;
+  default_model: string;
+}
+
+export interface AgentStatus {
+  id: AgentId;
+  installed: boolean;
+  config_path: string | null;
+  live_model: string | null;
+  live_base_url: string | null;
+}
+
+export interface AgentToolSnapshot {
+  status: AgentStatus;
+  providers: AgentProvider[];
+  active_id: string;
+  mode: AgentMode;
+  gateway_url: string | null;
+}
+
+export interface QuotaWindow {
+  label: string;
+  used_percent: number;
+  remaining_percent: number;
+  reset_at: string | null;
+}
+
+export interface ProviderQuota {
+  provider_id: string;
+  status: "ok" | "not_logged_in" | "unsupported" | "error";
+  plan_label: string | null;
+  balance: number | null;
+  limit: number | null;
+  unit: string | null;
+  windows: QuotaWindow[];
+  message: string | null;
 }
 
 export interface ModelPrice {
@@ -683,10 +777,23 @@ export const api = {
   workspaceExtensionStatus: () => request<WorkspaceExtensionStatus>("/harness/cursor/workspace-extension/status"),
   installWorkspaceExtension: () => request<WorkspaceExtensionStatus>("/harness/cursor/workspace-extension/install", { method: "POST" }),
   saveWorkspaceExtensionVsix: () => request<{ saved_to: string }>("/harness/cursor/workspace-extension/vsix", { method: "POST" }),
+  agentTool: (id: AgentId) => request<AgentToolSnapshot>(`/agents/${encodeURIComponent(id)}`),
+  agentQuotas: (id: AgentId, providerId?: string) =>
+    request<ProviderQuota[]>(
+      `/agents/${encodeURIComponent(id)}/quotas${providerId ? `?provider_id=${encodeURIComponent(providerId)}` : ""}`,
+    ),
+  upsertAgentProvider: (id: AgentId, input: UpsertAgentProviderInput) =>
+    request<AgentToolSnapshot>(`/agents/${encodeURIComponent(id)}/providers`, { method: "POST", body: JSON.stringify(input) }),
+  deleteAgentProvider: (id: AgentId, providerId: string) =>
+    request<AgentToolSnapshot>(`/agents/${encodeURIComponent(id)}/providers/${encodeURIComponent(providerId)}`, { method: "DELETE" }),
+  switchAgentProvider: (id: AgentId, input: { provider_id: string; mode: AgentMode }) =>
+    request<AgentToolSnapshot>(`/agents/${encodeURIComponent(id)}/switch`, { method: "POST", body: JSON.stringify(input) }),
+  antigravityConfig: () => request<AntigravitySnapshot>("/agents/antigravity/config"),
+  saveAntigravityConfig: (input: { config_json: string; default_model: string }) =>
+    request<AntigravitySnapshot>("/agents/antigravity/config", { method: "PUT", body: JSON.stringify(input) }),
   calls: () => request<LlmCall[]>("/llm-calls?limit=500"),
   remote: () => request<RemoteStatus>("/remote"),
   setRemote: (enabled: boolean) => request<RemoteStatus>("/remote", { method: "PUT", body: JSON.stringify({ enabled }) }),
-  setRemoteRelay: (relay: RelaySettings) => request<RemoteStatus>("/remote/relay", { method: "PUT", body: JSON.stringify(relay) }),
   loginRemoteWebTunnel: (input: { server_url: string; email: string; password: string }) =>
     request<WebTunnelLoginResponse>("/remote/web-tunnel/login", { method: "POST", body: JSON.stringify(input) }),
   loginRemoteWebTunnel2fa: (input: { server_url: string; temp_token: string; totp_code: string }) =>

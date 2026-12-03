@@ -35,6 +35,7 @@ export function threadRow(item, { onSelectThread, onTogglePin, onThreadMenu }, p
         { type: "button", class: "thread-main", onclick: () => onSelectThread(item) },
         stateMark(item.state),
         h("span", { class: "thread-title" }, item.label || copy.untitled),
+        item.agent ? h("span", { class: "thread-agent", "data-agent": item.agent }, copy.agentShort?.[item.agent] ?? item.agent) : null,
         project ? h("span", { class: "thread-project" }, project) : null,
         h("span", { class: "thread-time" }, formatAge(item.ageMinutes, chinese)),
       ),

@@ -1,0 +1,454 @@
+@use "../../styles/typography" as type;
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 16px;
+}
+
+.groupActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+
+  button {
+    height: 26px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: var(--q-radius-item);
+    background: transparent;
+    color: var(--vscode-descriptionForeground);
+    font-size: type.$font-size-xs;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 140ms ease, color 140ms ease;
+
+    &:hover:not(:disabled) {
+      background: var(--vscode-list-hoverBackground);
+      color: var(--vscode-foreground);
+    }
+
+    &[aria-pressed="true"] {
+      background: var(--vscode-list-activeSelectionBackground, var(--q-secondary-hover));
+      color: var(--vscode-foreground);
+      font-weight: 600;
+    }
+
+    &:disabled {
+      opacity: 0.55;
+      cursor: default;
+    }
+  }
+}
+
+/* Matches Grok Build CollapsibleGroup card geometry */
+.providerList {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.providerCard {
+  padding: 14px 18px;
+}
+
+.providerRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.providerMain {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+}
+
+.initialDot {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  font-weight: 700;
+  font-size: type.$font-size-2xs;
+  color: var(--vscode-foreground);
+  background: var(--q-secondary-bg);
+  border: 1px solid var(--vscode-sideBar-border);
+}
+
+.providerCopy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+
+  small {
+    color: var(--vscode-descriptionForeground);
+    font-size: type.$font-size-2xs;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.providerTitleRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+
+  strong {
+    font-size: type.$font-size-base;
+    font-weight: 600;
+  }
+}
+
+.officialTag {
+  display: inline-flex;
+  align-items: center;
+  height: 19px;
+  padding: 0 7px;
+  border-radius: var(--q-radius-pill);
+  font-size: type.$font-size-2xs;
+  color: var(--vscode-descriptionForeground);
+  background: var(--q-secondary-bg);
+  border: 1px solid var(--vscode-sideBar-border);
+}
+
+.planTag {
+  display: inline-flex;
+  align-items: center;
+  height: 19px;
+  padding: 0 7px;
+  border-radius: var(--q-radius-pill);
+  font-size: type.$font-size-2xs;
+  font-weight: 500;
+  color: var(--vscode-foreground);
+  background: var(--q-secondary-bg);
+  border: 1px solid var(--vscode-sideBar-border);
+}
+
+.balanceTag {
+  display: inline-flex;
+  align-items: center;
+  height: 19px;
+  padding: 0 8px;
+  border-radius: var(--q-radius-pill);
+  font-size: type.$font-size-2xs;
+  font-weight: 600;
+  color: var(--vscode-charts-green, #2ea043);
+  background: color-mix(in srgb, var(--vscode-charts-green, #2ea043) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--vscode-charts-green, #2ea043) 28%, transparent);
+}
+
+.quotaRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.quotaPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: type.$font-size-2xs;
+  color: var(--vscode-descriptionForeground);
+}
+
+.quotaName {
+  font-weight: 600;
+  color: var(--vscode-foreground);
+}
+
+.quotaBar {
+  width: 56px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--q-secondary-bg);
+  overflow: hidden;
+}
+
+.quotaFill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--vscode-charts-green, #2ea043);
+  transition: width 200ms ease;
+
+  &[data-low="true"] {
+    background: var(--vscode-charts-orange, #d29922);
+  }
+}
+
+.quotaPct {
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  color: var(--vscode-foreground);
+}
+
+.quotaReset {
+  color: var(--vscode-descriptionForeground);
+}
+
+.modelTag {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: type.$font-size-2xs;
+  padding: 1px 7px;
+  border-radius: var(--q-radius-pill);
+  color: var(--vscode-descriptionForeground);
+  background: var(--q-secondary-bg);
+  border: 1px solid var(--vscode-sideBar-border);
+}
+
+.providerActions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.inUseTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: type.$font-size-xs;
+  font-weight: 600;
+  color: var(--vscode-charts-green, #2ea043);
+}
+
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.actionLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--q-radius-item);
+  background: transparent;
+  color: var(--vscode-descriptionForeground);
+  font-size: type.$font-size-xs;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+
+  &:hover:not(:disabled) {
+    background: var(--vscode-list-hoverBackground);
+    color: var(--vscode-foreground);
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+}
+
+.dangerBtn:hover:not(:disabled) {
+  color: var(--vscode-errorForeground, #f48771);
+}
+
+/* Modal Editor & CC Switch Sections */
+.sectionBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--vscode-sideBar-border);
+}
+
+.sectionHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+
+  strong {
+    font-size: type.$font-size-xs;
+    font-weight: 600;
+  }
+}
+
+.sectionActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.modelPicker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  > :first-child {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+.fallbackRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+
+.slotTable {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.slotHead,
+.slotRow {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr) minmax(0, 1.35fr) 56px;
+  align-items: center;
+  gap: 8px;
+}
+
+.slotHead {
+  font-size: type.$font-size-2xs;
+  color: var(--vscode-descriptionForeground);
+  padding: 0 2px;
+}
+
+.slotRoleBox,
+.slotMutedBox {
+  height: 34px;
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  border-radius: var(--q-radius-item);
+  background: var(--q-secondary-bg);
+  border: 1px solid var(--vscode-sideBar-border);
+  font-size: type.$font-size-xs;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.slotRoleBox {
+  font-weight: 600;
+  color: var(--vscode-foreground);
+}
+
+.slotMutedBox {
+  font-size: type.$font-size-2xs;
+  color: var(--vscode-descriptionForeground);
+}
+
+.slotCheck {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+}
+
+.flagsGrid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+}
+
+.inlineContextRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+}
+
+.compactLimitLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: type.$font-size-xs;
+  color: var(--vscode-descriptionForeground);
+}
+
+.compactInput {
+  width: 112px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--q-radius-item);
+  border: 1px solid var(--vscode-sideBar-border);
+  background: var(--vscode-input-background);
+  color: var(--vscode-foreground);
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: type.$font-size-xs;
+  font-variant-numeric: tabular-nums;
+
+  &:focus {
+    outline: none;
+    border-color: var(--vscode-focusBorder);
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+}
+
+.tomlEditor {
+  width: 100%;
+  min-height: 176px;
+  padding: 10px 12px;
+  box-sizing: border-box;
+  border-radius: var(--q-radius-item);
+  background: var(--vscode-input-background);
+  border: 1px solid var(--vscode-sideBar-border);
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: type.$font-size-xs;
+  line-height: 1.5;
+  color: var(--vscode-foreground);
+  resize: vertical;
+
+  &:focus {
+    outline: none;
+    border-color: var(--vscode-focusBorder);
+  }
+}
+
+/* Antigravity local config card */
+.configCard {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 18px;
+}
+
+.configHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.configTitle {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+
+  strong {
+    font-size: type.$font-size-base;
+    font-weight: 600;
+  }
+}
+
+.pathCode {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: type.$font-size-2xs;
+  color: var(--vscode-descriptionForeground);
+}

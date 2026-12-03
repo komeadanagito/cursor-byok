@@ -538,6 +538,7 @@ body:is([data-line="lost"], [data-line="connecting"], [data-line="unreachable"])
 .thread-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 8px 10px; color: var(--text); font-size: 15px; line-height: 1.35; user-select: none; -webkit-touch-callout: none; }
 .thread-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .thread-project, .thread-time { flex: none; max-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-variant-numeric: tabular-nums; color: var(--faint); }
+.thread-agent { flex: none; font-size: 10.5px; font-weight: 500; line-height: 1.3; padding: 1px 5px; border-radius: 5px; background: var(--wash); color: var(--muted); }
 /* Where nothing hovers, a conversation is pinned by holding it. */
 .thread-pin { display: none; place-items: center; flex: none; border-radius: 6px; color: var(--faint); }
 .thread-pin .icon { width: 13px; height: 13px; }

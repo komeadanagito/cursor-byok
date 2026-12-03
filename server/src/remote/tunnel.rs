@@ -144,11 +144,7 @@ pub(super) async fn logout(server_url: &str, token: &str) {
         return;
     };
     let url = format!("{}/auth/device-logout", base.as_str().trim_end_matches('/'));
-    let _ = client
-        .post(&url)
-        .bearer_auth(token)
-        .send()
-        .await;
+    let _ = client.post(&url).bearer_auth(token).send().await;
 }
 
 fn http_client() -> Result<reqwest::Client> {
@@ -233,7 +229,16 @@ pub(super) async fn run<F>(
         if stop.is_cancelled() {
             return;
         }
-        match connect_once(&server_url, &token, &machine_name, &phones, &stop, &mut on_state).await {
+        match connect_once(
+            &server_url,
+            &token,
+            &machine_name,
+            &phones,
+            &stop,
+            &mut on_state,
+        )
+        .await
+        {
             Ok(()) => return,
             Err(TunnelExit::Unauthorized) => {
                 on_state(
@@ -501,9 +506,7 @@ mod tests {
 
     use crate::{
         cursor::{conversation::UpstreamRetries, transport::MessageModes},
-        remote::{
-            access::Access, models::Models, relay::Relay, sessions::Sessions, ssh::SshChats,
-        },
+        remote::{access::Access, models::Models, relay::Relay, sessions::Sessions, ssh::SshChats},
         store::Store,
     };
 
@@ -520,7 +523,12 @@ mod tests {
             SshChats::new(store.clone(), None),
             UpstreamRetries::default(),
         );
-        let phones = Phones::new(access.clone(), sessions, Models::new(store, None));
+        let phones = Phones::new(
+            access.clone(),
+            sessions,
+            crate::remote::agents::AgentHub::new(),
+            Models::new(store, None),
+        );
         (phones, access)
     }
 
@@ -564,10 +572,7 @@ mod tests {
                                 id: "r1".into(),
                                 method: "POST".into(),
                                 path: "/api/pair".into(),
-                                headers: vec![(
-                                    "content-type".into(),
-                                    "application/json".into(),
-                                )],
+                                headers: vec![("content-type".into(), "application/json".into())],
                                 body_b64: STANDARD.encode(body.as_bytes()),
                             })
                             .unwrap();
@@ -595,10 +600,9 @@ mod tests {
                             }
 
                             // 3. Open WS stream and authenticate with token
-                            let open = serde_json::to_string(&TunnelFrame::WsOpen {
-                                id: "s1".into(),
-                            })
-                            .unwrap();
+                            let open =
+                                serde_json::to_string(&TunnelFrame::WsOpen { id: "s1".into() })
+                                    .unwrap();
                             socket
                                 .send(axum::extract::ws::Message::Text(open.into()))
                                 .await

@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { IconifyIcon } from "@iconify/react/offline";
 import KeepAliveRouteOutlet from "keepalive-for-react-router";
 import { NavLink, useLocation } from "react-router-dom";
+import antigravityIconUrl from "../shared/assets/icons/antigravity.svg";
 import cursorIconUrl from "../shared/assets/icons/cursor.svg";
 import { api } from "../shared/api";
 import { PageLayout } from "./layout/PageLayout";
@@ -11,7 +12,7 @@ import controls from "../shared/ui/Controls.module.scss";
 import { Icon } from "../shared/ui/Icon";
 import { TooltipTrigger } from "../shared/ui/TooltipTrigger";
 import { ErrorBoundary } from "../shared/ui/ErrorBoundary";
-import { flatColorAboutIcon, flatColorAreaChartIcon, flatColorCrystalOscillatorIcon, flatColorSalesPerformanceIcon, flatColorSettingsIcon, flatColorSmartphoneIcon, refreshIcon } from "../shared/ui/icons";
+import { claudeIcon, flatColorAboutIcon, flatColorAreaChartIcon, flatColorCrystalOscillatorIcon, flatColorSalesPerformanceIcon, flatColorSettingsIcon, flatColorSmartphoneIcon, openAiIcon, refreshIcon } from "../shared/ui/icons";
 import { useMessage } from "../shared/ui/message";
 import { VirtualList } from "../shared/virtual/VirtualList";
 import { appStore, useAppStore } from "../shared/store/appStore";
@@ -25,7 +26,7 @@ type MenuItem =
   | { kind: "external"; id: string; label: string; icon: IconifyIcon | string }
   | { kind: "group"; label: string };
 
-const keptAlivePages = ["/", "/calls", "/remote", "/settings", "/harness/cursor", "/plugins"];
+const keptAlivePages = ["/", "/calls", "/remote", "/settings", "/harness/cursor", "/harness/claude", "/harness/codex", "/harness/antigravity", "/plugins"];
 const tutorialReadStorageKey = "cursor-byok:tutorial-read";
 const tutorialUrl = "https://wcnyg8nymgmy.feishu.cn/docx/LSDydURQroJhpFxpgLcczfaNnBb?from=from_copylink";
 
@@ -87,6 +88,9 @@ export function AppLayout() {
     { kind: "page", path: "/calls", label: t("调用详细"), icon: flatColorSalesPerformanceIcon },
     { kind: "group", label: t("模型配置") },
     { kind: "page", path: "/harness/cursor", label: "Grok Build", icon: cursorIconUrl },
+    { kind: "page", path: "/harness/claude", label: "Claude Code", icon: claudeIcon },
+    { kind: "page", path: "/harness/codex", label: "Codex", icon: openAiIcon },
+    { kind: "page", path: "/harness/antigravity", label: "Antigravity", icon: antigravityIconUrl },
     { kind: "group", label: t("设置") },
     { kind: "page", path: "/remote", label: t("手机遥控"), icon: flatColorSmartphoneIcon },
     { kind: "page", path: "/plugins", label: t("插件配置"), icon: flatColorCrystalOscillatorIcon },

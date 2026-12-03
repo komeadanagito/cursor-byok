@@ -12,7 +12,6 @@ const DESKTOP_SETTINGS_KEY: &str = "desktop_lifecycle";
 const COMMIT_SETTINGS_KEY: &str = "commit_settings";
 const CURSOR_TAKEOVER_ENABLED_KEY: &str = "cursor_takeover_enabled";
 const EXTERNAL_API_SETTINGS_KEY: &str = "external_api";
-const RELAY_SETTINGS_KEY: &str = "remote_relay";
 const WEB_TUNNEL_SETTINGS_KEY: &str = "remote_web_tunnel";
 const REMOTE_ENABLED_KEY: &str = "remote_enabled";
 const REMOTE_IDENTITY_KEY: &str = "remote_identity";
@@ -80,14 +79,7 @@ impl WebTunnelSettings {
     }
 }
 
-/// The server that connects phones which cannot reach this computer; none when empty.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
-pub struct RelaySettings {
-    pub address: String,
-    pub token: String,
-}
-
-/// What makes this computer the one its phones paired with.
+/// What makes this computer the one its remote browsers paired with.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub(crate) struct RemoteIdentity {
     pub key: [u8; 32],
@@ -106,15 +98,6 @@ pub(crate) struct RemoteDevice {
     /// what was kept before there was one.
     #[serde(default)]
     pub device_id: Option<String>,
-}
-
-impl RelaySettings {
-    pub fn trimmed(self) -> Self {
-        Self {
-            address: self.address.trim().to_owned(),
-            token: self.token.trim().to_owned(),
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
@@ -322,14 +305,6 @@ impl Store {
         Ok(settings)
     }
 
-    pub async fn relay_settings(&self) -> Result<RelaySettings> {
-        Ok(self.setting(RELAY_SETTINGS_KEY).await?.unwrap_or_default())
-    }
-
-    pub async fn set_relay_settings(&self, settings: &RelaySettings) -> Result<()> {
-        self.set_setting(RELAY_SETTINGS_KEY, settings).await
-    }
-
     pub async fn web_tunnel_settings(&self) -> Result<WebTunnelSettings> {
         Ok(self
             .setting(WEB_TUNNEL_SETTINGS_KEY)
@@ -339,6 +314,26 @@ impl Store {
 
     pub async fn set_web_tunnel_settings(&self, settings: &WebTunnelSettings) -> Result<()> {
         self.set_setting(WEB_TUNNEL_SETTINGS_KEY, settings).await
+    }
+
+    pub async fn agent_config(
+        &self,
+        id: crate::local_app::agents::AgentId,
+    ) -> Result<crate::local_app::agents::StoredAgentConfig> {
+        let key = format!("agent_config_{}", id.as_str());
+        Ok(self
+            .setting(&key)
+            .await?
+            .unwrap_or_else(|| crate::local_app::agents::StoredAgentConfig::default_for(id)))
+    }
+
+    pub async fn set_agent_config(
+        &self,
+        id: crate::local_app::agents::AgentId,
+        config: &crate::local_app::agents::StoredAgentConfig,
+    ) -> Result<()> {
+        let key = format!("agent_config_{}", id.as_str());
+        self.set_setting(&key, config).await
     }
 
     /// Whether phones were let in when the app last ran.
@@ -813,13 +808,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn default_remote_relay_uses_queryone_web_tunnel_and_no_public_iroh_relay() {
+    async fn default_remote_relay_uses_queryone_web_tunnel() {
         let directory = tempfile::tempdir().unwrap();
         let url = format!("sqlite://{}", directory.path().join("test.db").display());
         let store = Store::connect(&url).await.unwrap();
-        let relay = store.relay_settings().await.unwrap();
-        assert!(relay.address.is_empty());
-        assert!(relay.token.is_empty());
         let tunnel = store.web_tunnel_settings().await.unwrap();
         assert_eq!(tunnel.server_url, super::PUBLIC_WEB_TUNNEL_URL);
         assert!(!tunnel.is_bound());

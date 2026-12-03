@@ -791,6 +791,21 @@ impl ControlService {
         self.store.external_api_settings().await
     }
 
+    pub async fn agent_config(
+        &self,
+        id: crate::local_app::agents::AgentId,
+    ) -> Result<crate::local_app::agents::StoredAgentConfig> {
+        self.store.agent_config(id).await
+    }
+
+    pub async fn set_agent_config(
+        &self,
+        id: crate::local_app::agents::AgentId,
+        config: &crate::local_app::agents::StoredAgentConfig,
+    ) -> Result<()> {
+        self.store.set_agent_config(id, config).await
+    }
+
     pub async fn set_external_api_settings(
         &self,
         settings: ExternalApiSettings,
@@ -1178,6 +1193,24 @@ async fn anthropic_models_at(
     api_key: &str,
     custom_headers: &serde_json::Value,
 ) -> Result<Vec<String>> {
+    match anthropic_models_with_auth(client, url.clone(), api_key, custom_headers, false).await {
+        Ok(models) => Ok(models),
+        Err(first_err) if !api_key.is_empty() => {
+            anthropic_models_with_auth(client, url, api_key, custom_headers, true)
+                .await
+                .or(Err(first_err))
+        }
+        Err(err) => Err(err),
+    }
+}
+
+async fn anthropic_models_with_auth(
+    client: &reqwest::Client,
+    url: Url,
+    api_key: &str,
+    custom_headers: &serde_json::Value,
+    use_bearer: bool,
+) -> Result<Vec<String>> {
     let mut after_id = None::<String>;
     let mut found = BTreeSet::new();
     loop {
@@ -1186,7 +1219,11 @@ async fn anthropic_models_at(
             .query(&[("limit", "100")])
             .header("anthropic-version", "2023-06-01");
         if !api_key.is_empty() {
-            request = request.header("x-api-key", api_key);
+            request = if use_bearer {
+                request.bearer_auth(api_key)
+            } else {
+                request.header("x-api-key", api_key)
+            };
         }
         if let Some(after_id) = &after_id {
             request = request.query(&[("after_id", after_id)]);

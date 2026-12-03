@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useKeepAliveContext } from "keepalive-for-react";
 import { CallList } from "./CallList";
+import { agentLabel, callAgentKey } from "./tokenParts";
 import { PageActions } from "../../shell/PageActions";
 import { Checkbox } from "../../shared/ui/Checkbox";
 import { Select } from "../../shared/ui/Select";
@@ -41,11 +42,9 @@ export function CallsPage() {
 
   const models = [...new Map(calls.map((call) => [call.model_id, call.display_name])).entries()];
   const conversations = [...new Set(calls.map((call) => call.conversation_id).filter(Boolean))];
-  const agentId = (call: (typeof calls)[number]) => call.run_kind === "subagent" ? `subagent:${call.subagent_kind ?? ""}` : call.run_kind ?? "unknown";
-  const agents = [...new Map(calls.map((call) => [agentId(call), call.run_kind === "subagent" ? call.subagent_kind || t("子代理") :
-    call.run_kind === "root" ? t("主代理") : t("未记录代理")])).entries()];
+  const agents = [...new Map(calls.map((call) => [callAgentKey(call), agentLabel(call)])).entries()];
   const filtered = calls.filter((call) => (!model || call.model_id === model)
-    && (!agent || agentId(call) === agent)
+    && (!agent || callAgentKey(call) === agent)
     && (!conversation || call.conversation_id === conversation)
     && (!failures || ["failed", "error"].includes(call.status)));
 

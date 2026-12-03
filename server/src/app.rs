@@ -209,6 +209,7 @@ impl App {
         let registry = self.registry;
         let harness = self.harness;
         let api_addr = control::InferenceAddress(inference_address);
+        control::agents::refresh_gateway_configs(&self.store, &api_addr.local_client_url()).await;
         let local = axum::serve(
             listeners.local,
             self.router.layer(axum::Extension(api_addr)),
