@@ -144,7 +144,11 @@ pub(super) async fn logout(server_url: &str, token: &str) {
         return;
     };
     let url = format!("{}/auth/device-logout", base.as_str().trim_end_matches('/'));
-    let _ = client.post(&url).bearer_auth(token).send().await;
+    let _ = client
+        .post(&url)
+        .bearer_auth(token)
+        .send()
+        .await;
 }
 
 fn http_client() -> Result<reqwest::Client> {
@@ -229,16 +233,7 @@ pub(super) async fn run<F>(
         if stop.is_cancelled() {
             return;
         }
-        match connect_once(
-            &server_url,
-            &token,
-            &machine_name,
-            &phones,
-            &stop,
-            &mut on_state,
-        )
-        .await
-        {
+        match connect_once(&server_url, &token, &machine_name, &phones, &stop, &mut on_state).await {
             Ok(()) => return,
             Err(TunnelExit::Unauthorized) => {
                 on_state(
@@ -363,9 +358,18 @@ where
                     } => {
                         let router = router.clone();
                         let out_tx = out_tx.clone();
+                        let tunnel_secret = phones.tunnel_secret().to_owned();
                         tokio::spawn(async move {
-                            let res =
-                                dispatch_http(router, id, method, path, headers, body_b64).await;
+                            let res = dispatch_http(
+                                router,
+                                id,
+                                method,
+                                path,
+                                headers,
+                                body_b64,
+                                &tunnel_secret,
+                            )
+                            .await;
                             let _ = out_tx.send(res).await;
                         });
                     }
@@ -435,17 +439,24 @@ async fn dispatch_http(
     path: String,
     headers: Vec<(String, String)>,
     body_b64: String,
+    tunnel_secret: &str,
 ) -> TunnelFrame {
     let parsed_method = Method::from_bytes(method.as_bytes()).unwrap_or(Method::GET);
     let body = STANDARD.decode(&body_b64).unwrap_or_default();
     let mut builder = Request::builder().method(parsed_method).uri(&path);
     for (k, v) in headers {
+        if k.eq_ignore_ascii_case(web::TUNNEL_AUTH_HEADER) {
+            continue;
+        }
         if let (Ok(name), Ok(val)) = (
             HeaderName::from_bytes(k.as_bytes()),
             HeaderValue::from_str(&v),
         ) {
             builder = builder.header(name, val);
         }
+    }
+    if let Ok(secret_val) = HeaderValue::from_str(tunnel_secret) {
+        builder = builder.header(web::TUNNEL_AUTH_HEADER, secret_val);
     }
     let Ok(request) = builder.body(Body::from(body)) else {
         return TunnelFrame::HttpRes {
@@ -490,7 +501,9 @@ mod tests {
 
     use crate::{
         cursor::{conversation::UpstreamRetries, transport::MessageModes},
-        remote::{access::Access, models::Models, relay::Relay, sessions::Sessions, ssh::SshChats},
+        remote::{
+            access::Access, models::Models, relay::Relay, sessions::Sessions, ssh::SshChats,
+        },
         store::Store,
     };
 
@@ -513,8 +526,7 @@ mod tests {
 
     #[tokio::test]
     async fn tunnel_forwards_http_and_multiplexes_ws_sessions() {
-        let (phones, access) = test_phones().await;
-        let code = access.new_pairing_code();
+        let (phones, _access) = test_phones().await;
         let (done_tx, done_rx) = tokio::sync::oneshot::channel::<(u16, String)>();
         let done_tx = Arc::new(Mutex::new(Some(done_tx)));
 
@@ -522,10 +534,8 @@ mod tests {
             "/tunnel/connect",
             get({
                 let done_tx = done_tx.clone();
-                let code = code.clone();
                 move |headers: axum::http::HeaderMap, ws: WebSocketUpgrade| {
                     let done_tx = done_tx.clone();
-                    let code = code.clone();
                     async move {
                         assert_eq!(
                             headers.get("authorization").unwrap().to_str().unwrap(),
@@ -543,9 +553,9 @@ mod tests {
                                 .await
                                 .unwrap();
 
-                            // 2. Forward POST /api/pair
+                            // 2. Forward POST /api/pair with empty code (auto-trusted over authenticated tunnel)
                             let body = serde_json::json!({
-                                "code": code,
+                                "code": "",
                                 "name": "test-phone",
                                 "device": "dev-1"
                             })
@@ -554,7 +564,10 @@ mod tests {
                                 id: "r1".into(),
                                 method: "POST".into(),
                                 path: "/api/pair".into(),
-                                headers: vec![("content-type".into(), "application/json".into())],
+                                headers: vec![(
+                                    "content-type".into(),
+                                    "application/json".into(),
+                                )],
                                 body_b64: STANDARD.encode(body.as_bytes()),
                             })
                             .unwrap();
@@ -582,9 +595,10 @@ mod tests {
                             }
 
                             // 3. Open WS stream and authenticate with token
-                            let open =
-                                serde_json::to_string(&TunnelFrame::WsOpen { id: "s1".into() })
-                                    .unwrap();
+                            let open = serde_json::to_string(&TunnelFrame::WsOpen {
+                                id: "s1".into(),
+                            })
+                            .unwrap();
                             socket
                                 .send(axum::extract::ws::Message::Text(open.into()))
                                 .await
