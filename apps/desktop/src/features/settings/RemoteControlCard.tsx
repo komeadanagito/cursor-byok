@@ -89,19 +89,19 @@ export function RemoteControlCard() {
       <div className={styles.row}>
         <div className={styles.details}>
           <strong>{t("开启手机遥控")}</strong>
-          <small>{t("用手机 App 或浏览器查看 Cursor 对话、发消息、批准操作和回答提问。App 的配对长期有效，重新开启不用再配；浏览器的地址每次都会变，要重新配对。不用的手机在下面移除。")}</small>
+          <small>{t("用手机浏览器或 App 查看 Cursor 对话、发消息、批准操作和回答提问。登录 QueryOne 账号绑定电脑后，手机浏览器登录同一账号即可固定访问，不同账号严格隔离。不用的手机在下面移除。")}</small>
         </div>
         <Switch label={t("开启手机遥控")} checked={enabled} disabled={!status || busy} onChange={(next) => next ? setConfirming(true) : void turn(false)} />
       </div>
+      {status && <WebTunnelSection status={status} busy={busy} run={run} onStatus={setStatus} />}
       {status && <RelayChoice status={status} busy={busy} onSave={saveRelay} />}
-      {status && !status.cloudflared && <small className={styles.notice}>{t("没有找到 cloudflared，只能用 App 连接。要用浏览器请先安装。macOS：brew install cloudflared")}</small>}
-      {status?.error && <small className={styles.notice}>{t("浏览器用的隧道没有连上，App 不受影响。要用浏览器请重新开启。")}</small>}
+      {status?.error && <small className={styles.notice}>{t("浏览器隧道未连接，App 不受影响：{error}", { error: status.error })}</small>}
       {enabled && !status?.cursor && <small className={styles.notice}>
         {t("还没有连上 Cursor。在 Cursor 里打开 Agents Window，可以最小化，不要关闭；还连不上就重启一次 Cursor。")}
       </small>}
       {pairing && <Tabs items={[
+        ...(pairing.web ? [{ value: "web", label: t("浏览器"), content: <PairingCode qr={pairing.web} hint={t("用手机相机扫码并在浏览器登录同一 QueryOne 账号。10 分钟内有效，只能配对一台手机；拿到它的人可以操作你的 Cursor，不要转发。")} /> }] : []),
         { value: "app", label: "App", content: <PairingCode qr={pairing.app} hint={t("在 Cursor BYOK App 里扫码。10 分钟内有效，只能配对一台手机；拿到它的人可以操作你的 Cursor，不要转发。")} /> },
-        ...(pairing.web ? [{ value: "web", label: t("浏览器"), content: <PairingCode qr={pairing.web} hint={t("用手机相机扫码。10 分钟内有效，只能配对一台手机；拿到它的人可以操作你的 Cursor，不要转发。")} /> }] : []),
       ]} />}
       {devices.map((device) => <div className={styles.row} key={device.id}>
         <div className={styles.details}>
@@ -116,6 +116,106 @@ export function RemoteControlCard() {
       {t("配对的手机可以让 Cursor 在这台电脑上运行命令。Cursor BYOK 接管 Cursor 期间，Cursor 自带的远程控制一直由 Cursor BYOK 应答。")}
     </ConfirmDialog>
   </TitledCard>;
+}
+
+function WebTunnelSection({ status, busy, run, onStatus }: {
+  status: RemoteStatus;
+  busy: boolean;
+  run: (action: () => Promise<void>) => Promise<void>;
+  onStatus: (next: RemoteStatus) => void;
+}) {
+  const tunnel = status.web_tunnel;
+  const [serverUrl, setServerUrl] = useState(tunnel.server_url || tunnel.public_url);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [tempToken, setTempToken] = useState<string | null>(null);
+  const [totpCode, setTotpCode] = useState("");
+
+  const submitLogin = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!email.trim() || !password) return;
+    void run(async () => {
+      const res = await api.loginRemoteWebTunnel({ server_url: serverUrl.trim(), email: email.trim(), password });
+      onStatus(res.status);
+      if (res.requires_2fa && res.temp_token) {
+        setTempToken(res.temp_token);
+        setTotpCode("");
+      } else {
+        setPassword("");
+        setTempToken(null);
+      }
+    });
+  };
+
+  const submit2fa = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!tempToken || !totpCode.trim()) return;
+    void run(async () => {
+      const res = await api.loginRemoteWebTunnel2fa({ server_url: serverUrl.trim(), temp_token: tempToken, totp_code: totpCode.trim() });
+      onStatus(res.status);
+      setPassword("");
+      setTotpCode("");
+      setTempToken(null);
+    });
+  };
+
+  const unbind = () => void run(async () => {
+    onStatus(await api.logoutRemoteWebTunnel());
+    setTempToken(null);
+  });
+
+  if (tunnel.bound) {
+    const stateText = status.enabled
+      ? (tunnel.connected ? t("已连接") : t("连接中"))
+      : t("已绑定，开启手机遥控后自动连接");
+    return <div className={styles.row}>
+      <div className={styles.details}>
+        <strong>{t("浏览器中继账号")}</strong>
+        <small>{`${tunnel.email || tunnel.machine_id} · ${stateText}`}</small>
+        {tunnel.url && <small>{tunnel.url}</small>}
+      </div>
+      <Button size="small" disabled={busy} onClick={unbind}>{t("解绑")}</Button>
+    </div>;
+  }
+
+  if (tempToken) {
+    return <>
+      <div className={styles.row}>
+        <div className={styles.details}>
+          <strong>{t("浏览器中继账号")}</strong>
+          <small>{t("请输入 QueryOne 两步验证码完成绑定。")}</small>
+        </div>
+      </div>
+      <form className={styles.relay} onSubmit={submit2fa}>
+        <FormField label={t("两步验证码")}>
+          <TextInput value={totpCode} placeholder="000000" spellCheck={false} onChange={(e) => setTotpCode(e.target.value)} />
+        </FormField>
+        <Button size="small" type="submit" disabled={busy || !totpCode.trim()}>{t("验证并绑定")}</Button>
+        <Button size="small" type="button" disabled={busy} onClick={() => setTempToken(null)}>{t("返回")}</Button>
+      </form>
+    </>;
+  }
+
+  return <>
+    <div className={styles.row}>
+      <div className={styles.details}>
+        <strong>{t("浏览器中继账号")}</strong>
+        <small>{t("登录 QueryOne 账号后，手机浏览器可通过 {url} 直接访问这台电脑（无需 cloudflared）。", { url: tunnel.public_url })}</small>
+      </div>
+    </div>
+    <form className={styles.webLogin} onSubmit={submitLogin}>
+      <FormField label={t("中继服务器")}>
+        <TextInput value={serverUrl} placeholder={tunnel.public_url} spellCheck={false} onChange={(e) => setServerUrl(e.target.value)} />
+      </FormField>
+      <FormField label={t("QueryOne 邮箱")}>
+        <TextInput value={email} placeholder="you@example.com" spellCheck={false} onChange={(e) => setEmail(e.target.value)} />
+      </FormField>
+      <FormField label={t("密码")}>
+        <SecretTextInput value={password} autoComplete="current-password" onChange={(e) => setPassword(e.target.value)} />
+      </FormField>
+      <Button size="small" type="submit" disabled={busy || !email.trim() || !password}>{t("登录并绑定")}</Button>
+    </form>
+  </>;
 }
 
 type RelayMode = "public" | "custom" | "off";
@@ -147,11 +247,11 @@ function RelayChoice({ status, busy, onSave }: { status: RemoteStatus; busy: boo
   return <>
     <div className={styles.row}>
       <div className={styles.details}>
-        <strong>{t("中继")}</strong>
+        <strong>{t("App 中继")}</strong>
         <small>{notes[mode]}{status.enabled ? t("关掉再打开手机遥控后生效。") : ""}</small>
       </div>
       <div className={styles.control}>
-        <Select ariaLabel={t("中继")} value={mode} disabled={busy} onChange={choose} options={[
+        <Select ariaLabel={t("App 中继")} value={mode} disabled={busy} onChange={choose} options={[
           { value: "public", label: t("默认（BaoCode）") },
           { value: "custom", label: t("自定义") },
           { value: "off", label: t("关闭") },

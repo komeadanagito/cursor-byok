@@ -258,6 +258,18 @@ pub fn api_router(service: ControlService) -> Router {
             "/__byok-api__/api/remote/relay",
             axum::routing::put(remote::set_relay),
         )
+        .route(
+            "/__byok-api__/api/remote/web-tunnel",
+            axum::routing::delete(remote::web_tunnel_logout),
+        )
+        .route(
+            "/__byok-api__/api/remote/web-tunnel/login",
+            post(remote::web_tunnel_login),
+        )
+        .route(
+            "/__byok-api__/api/remote/web-tunnel/login-2fa",
+            post(remote::web_tunnel_login_2fa),
+        )
         .route("/__byok-api__/api/remote/pairing", post(remote::pair))
         .route(
             "/__byok-api__/api/remote/devices/{id}",
