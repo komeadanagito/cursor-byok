@@ -11,7 +11,6 @@ import { FormField, SecretTextInput, TextInput } from "../../shared/ui/FormContr
 import { Icon } from "../../shared/ui/Icon";
 import { Select } from "../../shared/ui/Select";
 import { Switch } from "../../shared/ui/Switch";
-import { Tabs } from "../../shared/ui/Tabs";
 import { TitledCard } from "../../shared/ui/TitledCard";
 import { checkIcon, copyIcon } from "../../shared/ui/icons";
 import { useMessage } from "../../shared/ui/message";
@@ -139,16 +138,16 @@ export function RemoteControlPage() {
         )}
       </Card>
 
-      {pairing && (
+      {pairing?.web && (
         <TitledCard
           title={t("扫码配对")}
           action={<Button size="small" onClick={() => setPairing(null)}>{t("收起")}</Button>}
         >
           <div className={styles.pairingBody}>
-            <Tabs items={[
-              ...(pairing.web ? [{ value: "web", label: t("浏览器"), content: <PairingCode qr={pairing.web} hint={t("用手机相机扫码并在浏览器登录同一 QueryOne 账号。10 分钟内有效，只能配对一台手机；拿到它的人可以操作你的 Grok Build，不要转发。")} /> }] : []),
-              { value: "app", label: "App", content: <PairingCode qr={pairing.app} hint={t("在 QueryOne-Byok App 里扫码。10 分钟内有效，只能配对一台手机；拿到它的人可以操作你的 Grok Build，不要转发。")} /> },
-            ]} />
+            <PairingCode
+              qr={pairing.web}
+              hint={t("用手机相机扫码并在浏览器登录同一 QueryOne 账号。10 分钟内有效，只能配对一台手机；拿到它的人可以操作你的 Grok Build，不要转发。")}
+            />
           </div>
         </TitledCard>
       )}

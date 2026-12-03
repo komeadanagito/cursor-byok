@@ -263,7 +263,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 196,
+          "line": 195,
           "column": 30
         },
         {
@@ -430,12 +430,12 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 117,
+          "line": 116,
           "column": 22
         },
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 119,
+          "line": 118,
           "column": 26
         }
       ]
@@ -688,7 +688,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 399,
+          "line": 398,
           "column": 22
         }
       ]
@@ -848,7 +848,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 336,
+          "line": 335,
           "column": 31
         }
       ]
@@ -910,7 +910,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 191,
+          "line": 190,
           "column": 10
         }
       ]
@@ -1084,7 +1084,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 109,
+          "line": 108,
           "column": 14
         }
       ]
@@ -1314,7 +1314,7 @@
         },
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 186,
+          "line": 185,
           "column": 22
         },
         {
@@ -1424,7 +1424,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 351,
+          "line": 350,
           "column": 30
         }
       ]
@@ -1502,7 +1502,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 275,
+          "line": 274,
           "column": 23
         }
       ]
@@ -1949,7 +1949,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 278,
+          "line": 277,
           "column": 66
         }
       ]
@@ -2036,7 +2036,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 144,
+          "line": 143,
           "column": 18
         }
       ]
@@ -2062,7 +2062,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 363,
+          "line": 362,
           "column": 23
         }
       ]
@@ -2125,7 +2125,7 @@
         },
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 404,
+          "line": 403,
           "column": 38
         }
       ]
@@ -2626,12 +2626,12 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 395,
+          "line": 394,
           "column": 24
         },
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 403,
+          "line": 402,
           "column": 32
         }
       ]
@@ -2648,7 +2648,7 @@
         },
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 405,
+          "line": 404,
           "column": 41
         },
         {
@@ -2846,7 +2846,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 330,
+          "line": 329,
           "column": 18
         }
       ]
@@ -2988,7 +2988,7 @@
         },
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 260,
+          "line": 259,
           "column": 29
         },
         {
@@ -3017,7 +3017,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 314,
+          "line": 313,
           "column": 31
         }
       ]
@@ -3147,7 +3147,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 172,
+          "line": 171,
           "column": 96
         }
       ]
@@ -3243,7 +3243,7 @@
         },
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 288,
+          "line": 287,
           "column": 36
         }
       ]
@@ -3567,7 +3567,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 137,
+          "line": 136,
           "column": 14
         }
       ]
@@ -3956,7 +3956,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 327,
+          "line": 326,
           "column": 25
         }
       ]
@@ -4155,7 +4155,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 132,
+          "line": 131,
           "column": 31
         }
       ]
@@ -4338,7 +4338,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 187,
+          "line": 186,
           "column": 23
         }
       ]
@@ -4372,7 +4372,7 @@
         },
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 288,
+          "line": 287,
           "column": 25
         }
       ]
@@ -4384,7 +4384,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 261,
+          "line": 260,
           "column": 9
         }
       ]
@@ -4630,7 +4630,7 @@
         {
           "file": "features/remote/RemoteControlPage.tsx",
           "line": 149,
-          "column": 112
+          "column": 21
         }
       ]
     },
@@ -4821,7 +4821,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 400,
+          "line": 399,
           "column": 51
         }
       ]
@@ -4900,7 +4900,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 124,
+          "line": 123,
           "column": 37
         }
       ]
@@ -5010,7 +5010,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 411,
+          "line": 410,
           "column": 31
         }
       ]
@@ -5061,7 +5061,7 @@
         },
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 417,
+          "line": 416,
           "column": 91
         },
         {
@@ -5163,7 +5163,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 390,
+          "line": 389,
           "column": 13
         }
       ]
@@ -5175,7 +5175,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 391,
+          "line": 390,
           "column": 10
         }
       ]
@@ -5225,7 +5225,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 347,
+          "line": 346,
           "column": 31
         },
         {
@@ -5285,7 +5285,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 101,
+          "line": 100,
           "column": 7
         }
       ]
@@ -5364,7 +5364,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 260,
+          "line": 259,
           "column": 40
         }
       ]
@@ -5608,7 +5608,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 145,
+          "line": 144,
           "column": 74
         }
       ]
@@ -5800,7 +5800,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 283,
+          "line": 282,
           "column": 50
         }
       ]
@@ -5828,18 +5828,6 @@
           "file": "features/calls/ModelPricesCard.tsx",
           "line": 111,
           "column": 72
-        }
-      ]
-    },
-    "b78acea0d55d9a1c": {
-      "source": "在 QueryOne-Byok App 里扫码。10 分钟内有效，只能配对一台手机；拿到它的人可以操作你的 Grok Build，不要转发。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/remote/RemoteControlPage.tsx",
-          "line": 150,
-          "column": 90
         }
       ]
     },
@@ -6184,7 +6172,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 124,
+          "line": 123,
           "column": 24
         }
       ]
@@ -6208,7 +6196,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 132,
+          "line": 131,
           "column": 53
         }
       ]
@@ -6232,7 +6220,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 414,
+          "line": 413,
           "column": 31
         }
       ]
@@ -6353,7 +6341,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 162,
+          "line": 161,
           "column": 22
         }
       ]
@@ -6377,7 +6365,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 327,
+          "line": 326,
           "column": 37
         }
       ]
@@ -6667,7 +6655,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 184,
+          "line": 183,
           "column": 16
         }
       ]
@@ -7180,18 +7168,6 @@
         }
       ]
     },
-    "e19c3b9e266c69c9": {
-      "source": "浏览器",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/remote/RemoteControlPage.tsx",
-          "line": 149,
-          "column": 57
-        }
-      ]
-    },
     "e231f1f3428d1c93": {
       "source": "正在申请授权码…",
       "kind": "text",
@@ -7528,7 +7504,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 158,
+          "line": 157,
           "column": 26
         }
       ]
@@ -7642,7 +7618,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 363,
+          "line": 362,
           "column": 35
         }
       ]
@@ -7753,7 +7729,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 99,
+          "line": 98,
           "column": 7
         }
       ]
@@ -7765,7 +7741,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 102,
+          "line": 101,
           "column": 7
         }
       ]
@@ -7832,7 +7808,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 307,
+          "line": 306,
           "column": 16
         }
       ]
@@ -8006,7 +7982,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 97,
+          "line": 96,
           "column": 7
         }
       ]
@@ -8030,7 +8006,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 429,
+          "line": 428,
           "column": 76
         }
       ]
@@ -8231,7 +8207,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 251,
+          "line": 250,
           "column": 15
         }
       ]

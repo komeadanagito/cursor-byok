@@ -44,7 +44,11 @@ export function AppHeader({ platform, nativeDesktop }: AppHeaderProps) {
               Q
             </text>
           </svg>
-          <span>{`QueryOne-Byok v${version}`}</span>
+          <span className={styles.wordmarkGroup}>
+            <span className={styles.wordmark}>QueryOne</span>
+            <span className={styles.wordmarkSuffix}>Byok</span>
+          </span>
+          <span className={styles.version}>{`v${version}`}</span>
         </div>
         <WindowControls />
       </>}
