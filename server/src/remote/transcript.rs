@@ -20,7 +20,7 @@ pub(super) struct Row {
     #[serde(skip_serializing_if = "String::is_empty")]
     text: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    blocks: Vec<Block>,
+    pub(super) blocks: Vec<Block>,
     #[serde(skip_serializing_if = "Option::is_none")]
     tool: Option<ToolView>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -57,11 +57,37 @@ pub(super) struct Todo {
     pub state: &'static str,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub(super) struct AskedOption {
+    pub id: String,
+    pub label: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub(super) struct AskedQuestion {
+    pub id: String,
+    pub text: String,
+    pub multiple: bool,
+    pub options: Vec<AskedOption>,
+}
+
+/// Protocol-agnostic pending approval or user-input prompt for non-Cursor agents.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub(super) struct AskedItem {
+    pub id: String,
+    pub kind: &'static str,
+    pub subject: String,
+    pub why: String,
+    #[serde(rename = "list", skip_serializing_if = "Vec::is_empty")]
+    pub questions: Vec<AskedQuestion>,
+}
+
 #[derive(Default)]
 pub(super) struct Transcript {
     rows: Vec<Row>,
     tools: HashMap<String, usize>,
     pending: Vec<pb::AgentHostTurnAwaitingInput>,
+    asked_items: Vec<AskedItem>,
     running: Option<String>,
     mode: Option<pb::AgentMode>,
     error: Option<String>,
@@ -168,11 +194,110 @@ impl Transcript {
 
     /// Everything but the rows.
     pub fn status(&self) -> Value {
+        let mut asked_list: Vec<Value> = self.pending.iter().map(asked).collect();
+        asked_list.extend(
+            self.asked_items
+                .iter()
+                .map(|item| serde_json::to_value(item).unwrap_or(Value::Null)),
+        );
         json!({
             "running": self.running.is_some(),
             "error": self.error,
-            "asked": self.pending.iter().map(asked).collect::<Vec<_>>(),
+            "asked": asked_list,
         })
+    }
+
+    pub fn start_turn(&mut self, turn_id: String) {
+        self.error = None;
+        self.running = Some(turn_id);
+    }
+
+    pub fn finish_turn(&mut self, error: Option<String>) {
+        self.running = None;
+        self.asked_items.clear();
+        if error.is_some() {
+            self.error = error;
+        }
+        self.close();
+    }
+
+    pub fn push_text_delta(&mut self, delta: &str) {
+        if delta.is_empty() {
+            return;
+        }
+        if self.last_kind() != Some("assistant") {
+            self.close();
+            self.push("assistant");
+        }
+        self.open.push_str(delta);
+        self.last().blocks = markdown::blocks(&self.open);
+    }
+
+    pub fn push_thinking_delta(&mut self, delta: &str) {
+        if delta.is_empty() {
+            return;
+        }
+        if self.last_kind() != Some("thinking") {
+            self.close();
+            self.push("thinking").status = Some("loading");
+        }
+        self.last().text.push_str(delta);
+    }
+
+    pub fn finish_thinking(&mut self, seconds: Option<u32>) {
+        if self.last_kind() == Some("thinking") {
+            let row = self.last();
+            row.status = None;
+            if let Some(secs) = seconds {
+                row.seconds = Some(secs);
+            }
+        }
+    }
+
+    pub fn upsert_tool(
+        &mut self,
+        id: String,
+        tool: ToolView,
+        todos: Vec<Todo>,
+        status: Option<&'static str>,
+    ) {
+        let index = match self.tools.get(&id).filter(|_| !id.is_empty()) {
+            Some(index) => *index,
+            None => {
+                self.close();
+                self.push("tool");
+                let index = self.rows.len() - 1;
+                self.tools.insert(id, index);
+                index
+            }
+        };
+        let row = &mut self.rows[index];
+        row.status = status;
+        if !todos.is_empty() {
+            row.todos = todos;
+        }
+        row.tool = Some(tool);
+    }
+
+    pub fn append_tool_output(&mut self, id: &str, delta: &str) {
+        if delta.is_empty() {
+            return;
+        }
+        if let Some(&index) = self.tools.get(id) {
+            if let Some(tool) = &mut self.rows[index].tool {
+                tool.output.push_str(delta);
+                tool.output = tail(&tool.output);
+            }
+        }
+    }
+
+    pub fn push_asked(&mut self, item: AskedItem) {
+        self.asked_items.retain(|existing| existing.id != item.id);
+        self.asked_items.push(item);
+    }
+
+    pub fn resolve_asked(&mut self, id: &str) {
+        self.asked_items.retain(|existing| existing.id != id);
     }
 
     fn update(&mut self, update: Update) {

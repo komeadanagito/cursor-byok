@@ -1,4 +1,5 @@
 //! Exposes the local control API.
+pub(crate) mod agents;
 mod browser_devtools;
 mod calls;
 mod harness;
@@ -27,7 +28,7 @@ use url::Url;
 pub(crate) struct InferenceAddress(pub std::net::SocketAddr);
 
 impl InferenceAddress {
-    fn local_client_url(self) -> String {
+    pub(crate) fn local_client_url(self) -> String {
         let mut address = self.0;
         match address.ip() {
             std::net::IpAddr::V4(ip) if ip.is_unspecified() => {
@@ -255,10 +256,6 @@ pub fn api_router(service: ControlService) -> Router {
             get(remote::status).put(remote::set_enabled),
         )
         .route(
-            "/__byok-api__/api/remote/relay",
-            axum::routing::put(remote::set_relay),
-        )
-        .route(
             "/__byok-api__/api/remote/web-tunnel",
             axum::routing::delete(remote::web_tunnel_logout),
         )
@@ -298,6 +295,24 @@ pub fn api_router(service: ControlService) -> Router {
         .route(
             "/__byok-api__/api/harness/cursor/workspace-extension/vsix",
             post(harness::save_workspace_extension_vsix),
+        )
+        .route(
+            "/__byok-api__/api/agents/antigravity/config",
+            get(agents::get_antigravity).put(agents::save_antigravity),
+        )
+        .route("/__byok-api__/api/agents/{id}", get(agents::get_tool))
+        .route("/__byok-api__/api/agents/{id}/quotas", get(agents::get_quotas))
+        .route(
+            "/__byok-api__/api/agents/{id}/providers",
+            post(agents::upsert_provider),
+        )
+        .route(
+            "/__byok-api__/api/agents/{id}/providers/{provider_id}",
+            axum::routing::delete(agents::delete_provider),
+        )
+        .route(
+            "/__byok-api__/api/agents/{id}/switch",
+            post(agents::switch_provider),
         )
         .layer(middleware::from_fn(same_origin))
         .merge(browser_devtools::extension_router())

@@ -1,6 +1,6 @@
-//! Lets paired phones follow and steer Cursor's Agents Window, from the app or from a browser.
+//! Lets paired browsers follow and steer Cursor's Agents Window and local CLI agents over the authenticated web tunnel.
 mod access;
-mod app;
+mod agents;
 mod kept;
 mod markdown;
 mod models;
@@ -15,17 +15,17 @@ mod wire;
 
 use std::sync::Arc;
 
-use remote_link::{Host, Identity, Ticket};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
 
 use crate::{
     cursor::{conversation::UpstreamRetries, transport::MessageModes},
     local_app::account,
     plugin::PluginRegistry,
-    store::{RelaySettings, RemoteIdentity, Store, WebTunnelSettings, PUBLIC_WEB_TUNNEL_URL},
+    store::{RemoteIdentity, Store, WebTunnelSettings, PUBLIC_WEB_TUNNEL_URL},
     Error, Result,
 };
 
@@ -45,6 +45,7 @@ pub struct RemoteControl {
 struct Inner {
     relay: Relay,
     sessions: Sessions,
+    agents: agents::AgentHub,
     models: Models,
     store: Store,
     state: Mutex<State>,
@@ -58,13 +59,12 @@ struct State {
 }
 
 struct Active {
-    host: Arc<Host>,
     phones: web::Phones,
     /// Where browsers find it, while the reverse tunnel is connected.
     url: Option<String>,
     access: Arc<Access>,
     stop: CancellationToken,
-    /// Cancels only the web tunnel task (so re-binding restarts the tunnel without dropping the app host).
+    /// Cancels only the web tunnel task (so re-binding restarts the tunnel without dropping remote control).
     tunnel_stop: Option<CancellationToken>,
 }
 
@@ -86,14 +86,12 @@ pub struct RemoteStatus {
     /// Cursor's Agents Window is connected.
     pub cursor: bool,
     pub devices: Vec<PairedDevice>,
-    pub relay: RelaySettings,
     pub error: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
 pub struct PairingLink {
-    pub app: Qr,
-    /// While the web tunnel is connected. Whichever is used first spends the code of both.
+    /// While the web tunnel is connected.
     pub web: Option<Qr>,
 }
 
@@ -136,6 +134,7 @@ impl RemoteControl {
         Self {
             inner: Arc::new(Inner {
                 sessions,
+                agents: agents::AgentHub::new(),
                 relay,
                 models: Models::new(store.clone(), plugins),
                 store,
@@ -152,7 +151,6 @@ impl RemoteControl {
     }
 
     pub async fn status(&self) -> Result<RemoteStatus> {
-        let relay = self.inner.store.relay_settings().await?;
         let web_cfg = self.inner.store.web_tunnel_settings().await?;
         let cursor = self.inner.relay.connected().borrow().is_some();
         let devices = self.inner.store.remote_devices().await?;
@@ -171,18 +169,8 @@ impl RemoteControl {
             },
             cursor,
             devices: devices.into_iter().map(Into::into).collect(),
-            relay,
             error: state.error.clone(),
         })
-    }
-
-    /// Counts from the next time remote control is turned on.
-    pub async fn set_relay(&self, settings: RelaySettings) -> Result<()> {
-        let settings = settings.trimmed();
-        if let Some(relay) = relay_of(&settings) {
-            relay.check().map_err(remote_error)?;
-        }
-        self.inner.store.set_relay_settings(&settings).await
     }
 
     /// Logs into the web tunnel relay with QueryOne credentials and binds this computer.
@@ -290,16 +278,15 @@ impl RemoteControl {
             return Ok(());
         }
         state.error = None;
-        let relay = relay_of(&self.inner.store.relay_settings().await?);
         let web_cfg = self.inner.store.web_tunnel_settings().await?;
         let stop = CancellationToken::new();
         let access = Access::open(self.inner.store.clone(), stop.clone()).await?;
         let access = Arc::new(access);
-        let host = Arc::new(self.inner.host(relay).await?);
         self.inner.store.set_remote_enabled(true).await?;
         let phones = web::Phones::new(
             access.clone(),
             self.inner.sessions.clone(),
+            self.inner.agents.clone(),
             self.inner.models.clone(),
         );
         let tunnel_stop = if web_cfg.is_bound() {
@@ -311,7 +298,6 @@ impl RemoteControl {
             None
         };
         state.active = Some(Active {
-            host: host.clone(),
             phones: phones.clone(),
             url: None,
             access,
@@ -320,14 +306,13 @@ impl RemoteControl {
         });
         drop(state);
         tokio::spawn({
-            let (phones, stop) = (phones.clone(), stop.clone());
+            let (phones, agents, stop) = (phones.clone(), self.inner.agents.clone(), stop.clone());
             async move {
                 tokio::select! {
                     () = stop.cancelled() => {}
-                    () = app::listen(&host, &phones) => {}
                     () = phones.follow() => {}
+                    () = agents.follow() => {}
                 }
-                host.close().await;
             }
         });
         Ok(())
@@ -357,9 +342,7 @@ impl RemoteControl {
         let code = active.access.new_pairing_code();
         // Browsers send the fragment to no server.
         let web = active.url.as_ref().map(|url| format!("{url}/#{code}"));
-        let ticket: Ticket = active.host.ticket(code);
         Ok(PairingLink {
-            app: Qr::new(ticket.link())?,
             web: web.map(Qr::new).transpose()?,
         })
     }
@@ -387,33 +370,15 @@ impl Inner {
         let identity = match self.store.remote_identity().await? {
             Some(existing) => existing,
             None => {
-                let generated = Identity::generate();
-                let stored = RemoteIdentity {
-                    key: generated.key,
-                    port: generated.port,
-                };
+                let mut key = [0_u8; 32];
+                key[..16].copy_from_slice(Uuid::new_v4().as_bytes());
+                key[16..].copy_from_slice(Uuid::new_v4().as_bytes());
+                let stored = RemoteIdentity { key, port: 0 };
                 self.store.set_remote_identity(&stored).await?;
                 stored
             }
         };
         Ok(hex::encode(Sha256::digest(identity.key)))
-    }
-
-    /// The same computer each time, to the phones that know it.
-    async fn host(&self, relay: Option<remote_link::Relay>) -> Result<Host> {
-        let known = self.store.remote_identity().await?;
-        let mut identity = match known {
-            Some(RemoteIdentity { key, port }) => Identity { key, port },
-            None => Identity::generate(),
-        };
-        let host = Host::bind(relay, &identity).await.map_err(remote_error)?;
-        if identity.port == 0 {
-            identity.port = host.port().unwrap_or(0);
-            let Identity { key, port } = identity;
-            let identity = RemoteIdentity { key, port };
-            self.store.set_remote_identity(&identity).await?;
-        }
-        Ok(host)
     }
 
     async fn save_and_start_web_tunnel(
@@ -489,18 +454,7 @@ fn computer_name() -> String {
     name.strip_suffix(".local").unwrap_or(&name).to_owned()
 }
 
-fn relay_of(settings: &RelaySettings) -> Option<remote_link::Relay> {
-    (!settings.address.is_empty()).then(|| remote_link::Relay {
-        address: settings.address.clone(),
-        token: (!settings.token.is_empty()).then(|| settings.token.clone()),
-    })
-}
-
-fn remote_error(error: remote_link::Error) -> Error {
-    Error::Config(error.to_string())
-}
-
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use std::time::Duration;
 
@@ -512,8 +466,6 @@ mod tests {
         let directory = tempfile::tempdir().unwrap().keep();
         let url = format!("sqlite://{}", directory.join("state.db").display());
         let store = Store::connect(&url).await.unwrap();
-        // No test waits on a relay across the internet.
-        store.set_relay_settings(&no_relay()).await.unwrap();
         let relay = Relay::default();
         let sessions = Sessions::new(
             relay.clone(),
@@ -522,13 +474,6 @@ mod tests {
             UpstreamRetries::default(),
         );
         RemoteControl::build(store, None, relay, sessions)
-    }
-
-    fn no_relay() -> RelaySettings {
-        RelaySettings {
-            address: String::new(),
-            token: String::new(),
-        }
     }
 
     async fn start_mock_relay(close_after: Option<Duration>) -> String {
@@ -572,28 +517,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_computer_that_never_chose_a_relay_uses_none_and_accepts_a_custom_one() {
-        let directory = tempfile::tempdir().unwrap();
-        let url = format!("sqlite://{}", directory.path().join("state.db").display());
-        let store = Store::connect(&url).await.unwrap();
-        let first = store.relay_settings().await.unwrap();
-        assert!(first.address.is_empty());
-        assert!(first.token.is_empty());
-        assert!(relay_of(&first).is_none());
-        let custom = RelaySettings {
-            address: "https://relay.example.com".into(),
-            token: "secret".into(),
-        };
-        store.set_relay_settings(&custom).await.unwrap();
-        let saved = store.relay_settings().await.unwrap();
-        assert_eq!(saved, custom);
-        assert!(relay_of(&saved).unwrap().check().is_ok());
-        store.set_relay_settings(&no_relay()).await.unwrap();
-        let cleared = store.relay_settings().await.unwrap();
-        assert!(relay_of(&cleared).is_none());
-    }
-
-    #[tokio::test]
     async fn remote_control_is_off_until_turned_on_and_keeps_its_devices_when_turned_off() {
         let remote = remote().await;
         let server_url = start_mock_relay(None).await;
@@ -630,71 +553,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_phone_that_paired_once_finds_the_computer_after_it_restarted() {
+    async fn client_key_stays_stable_across_restarts() {
         let before = remote().await;
-        before.enable().await.unwrap();
-        let first = before.pairing_link().await.unwrap().app.link;
-        let first = remote_link::Ticket::parse(&first).unwrap();
-        before.close().await;
+        let first = before.inner.client_key().await.unwrap();
         let sessions = before.inner.sessions.clone();
         let store = before.inner.store.clone();
         let after = RemoteControl::build(store, None, Relay::default(), sessions);
-        after.restore().await.unwrap();
-        assert!(after.status().await.unwrap().enabled);
-        let second = after.pairing_link().await.unwrap().app.link;
-        let second = remote_link::Ticket::parse(&second).unwrap();
-        assert_eq!(first.key, second.key);
-        after.disable().await.unwrap();
-        after.restore().await.unwrap();
-        assert!(!after.status().await.unwrap().enabled);
-    }
-
-    #[tokio::test]
-    async fn the_app_needs_no_web_tunnel() {
-        let remote = remote().await;
-        remote.enable().await.unwrap();
-        let pairing = remote.pairing_link().await.unwrap();
-        assert!(pairing.web.is_none());
-        assert!(!remote.status().await.unwrap().web_tunnel.bound);
-        let ticket = remote_link::Ticket::parse(&pairing.app.link).unwrap();
-        let phone = remote_link::Phone::bind(None).await.unwrap();
-        let mut link = phone.dial(&ticket).await.unwrap();
-        let hello = serde_json::json!({"code": ticket.code, "name": "phone"});
-        link.send(&hello.to_string()).await.unwrap();
-        assert!(link.receive().await.unwrap().contains("paired"));
-        remote.disable().await.unwrap();
-        let ended = tokio::time::timeout(Duration::from_secs(10), async {
-            while link.receive().await.is_some() {}
-        });
-        assert!(ended.await.is_ok());
-    }
-
-    #[tokio::test]
-    async fn a_relay_is_kept_and_given_to_the_phone() {
-        let remote = remote().await;
-        let relay = RelaySettings {
-            address: " http://127.0.0.1:9 ".into(),
-            token: " secret ".into(),
-        };
-        remote.set_relay(relay).await.unwrap();
-        let kept = remote.status().await.unwrap().relay;
-        assert_eq!(
-            (kept.address.as_str(), kept.token.as_str()),
-            ("http://127.0.0.1:9", "secret")
-        );
-        assert!(remote
-            .set_relay(RelaySettings {
-                address: "nowhere".into(),
-                token: String::new()
-            })
-            .await
-            .is_err());
-        assert_eq!(remote.status().await.unwrap().relay, kept);
-        remote.set_relay(RelaySettings::default()).await.unwrap();
-        assert_eq!(
-            remote.status().await.unwrap().relay,
-            RelaySettings::default()
-        );
+        let second = after.inner.client_key().await.unwrap();
+        assert_eq!(first, second);
+        assert_eq!(first.len(), 64);
     }
 
     #[tokio::test]

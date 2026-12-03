@@ -119,11 +119,9 @@ export const Combobox = forwardRef<ComboboxHandle, ComboboxProps>(function Combo
 
   const openMenu = () => {
     if (disabled || options.length === 0) return;
-    setFiltering(true);
+    setFiltering(false);
     setOpen(true);
-    const query = value.trim().toLocaleLowerCase();
-    const matchingOptions = options.filter((option) => !query || option.toLocaleLowerCase().includes(query));
-    const selected = matchingOptions.indexOf(value);
+    const selected = options.indexOf(value);
     setActive(selected >= 0 ? selected : 0);
   };
   const choose = (option: string) => { onChange(option); setOpen(false); input.current?.focus(); };

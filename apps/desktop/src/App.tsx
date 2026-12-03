@@ -6,6 +6,8 @@ import { MessageProvider } from "./shared/ui/MessageProvider";
 import { useMessage } from "./shared/ui/message";
 import { AppFrame } from "./shell/AppFrame";
 import { AppLayout } from "./shell/AppLayout";
+import { AgentProviderPage } from "./features/agents/AgentProviderPage";
+import { AntigravityPage } from "./features/agents/AntigravityPage";
 import { CallsPage } from "./features/calls/CallsPage";
 import { CallDetailsPage } from "./features/calls/CallDetailsPage";
 import { CursorSettingsPage } from "./features/models/CursorSettingsPage";
@@ -29,6 +31,9 @@ export function App() {
               <Route index element={<HomePage />} />
               <Route path="calls" element={<CallsPage />} />
               <Route path="harness/cursor" element={<CursorSettingsPage />} />
+              <Route path="harness/claude" element={<AgentProviderPage agentId="claude_code" />} />
+              <Route path="harness/codex" element={<AgentProviderPage agentId="codex" />} />
+              <Route path="harness/antigravity" element={<AntigravityPage />} />
               <Route path="remote" element={<RemoteControlPage />} />
               <Route path="plugins" element={<PluginManagementPage />} />
               <Route path="settings" element={<SettingsPage />} />

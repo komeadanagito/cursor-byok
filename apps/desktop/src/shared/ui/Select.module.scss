@@ -74,6 +74,11 @@
   padding: 0 10px;
   border: 0;
   background: transparent;
+
+  &:focus {
+    background: transparent;
+    border-color: transparent;
+  }
 }
 .comboToggle {
   width: 34px;

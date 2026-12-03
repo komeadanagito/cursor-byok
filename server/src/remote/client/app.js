@@ -190,7 +190,11 @@ async function send(text) {
 
 function enter() {
   const { place } = state;
-  link.tell(place.session ? { attach: place.session } : { draft: place.draft });
+  link.tell(
+    place.session
+      ? { attach: place.session }
+      : { draft: place.agent ? { workspace: place.draft, agent: place.agent } : place.draft },
+  );
   const picked = picks.get(place) ?? {};
   for (const kind of PICKS) if (picked[kind]) link.command({ type: "pick", kind, id: picked[kind] });
 }
@@ -252,15 +256,32 @@ function select({ id }) {
 
 const here = () => state.place?.draft ?? workspaceOf(state.overview?.workspaces, state.place?.session)?.id;
 
+function availableAgents() {
+  const list = [];
+  if (state.overview?.cursor !== false) list.push("cursor");
+  for (const item of state.overview?.agents ?? []) {
+    if (item.available) list.push(item.id);
+  }
+  return list.length ? list : ["cursor"];
+}
+
 /** Where it begins is asked for only when that is not plain. */
-function begin(workspace) {
+function begin(workspace, agent) {
   const projects = projectsOf(state.overview?.workspaces);
   const project = projects.find(({ id }) => id === workspace) ?? (projects.length === 1 ? projects[0] : null);
-  if (project) {
-    if (state.place?.draft !== project.id) open({ draft: project.id });
-    views.go("chat");
-    draw();
-  } else if (projects.length) sheet(copy.newChatIn, projects.map(({ id, title }) => ({ label: title, pick: () => begin(id) })));
+  if (!project) {
+    if (projects.length) sheet(copy.newChatIn, projects.map(({ id, title }) => ({ label: title, pick: () => begin(id, agent) })));
+    return;
+  }
+  const choices = availableAgents();
+  if (!agent && choices.length > 1) {
+    sheet(copy.newChatWith, choices.map((id) => ({ label: copy.agents?.[id] ?? id, pick: () => begin(project.id, id) })));
+    return;
+  }
+  const chosenAgent = agent ?? choices[0];
+  if (state.place?.draft !== project.id || state.place?.agent !== chosenAgent) open({ draft: project.id, agent: chosenAgent });
+  views.go("chat");
+  draw();
 }
 
 const views = new Views((view) => {
@@ -467,10 +488,12 @@ function sheets(title, groups) {
 
 async function menu(kind) {
   const { place } = state;
+  const agent = state.chat?.agent ?? place?.agent ?? "cursor";
+  const cacheKey = `${agent}:${kind}`;
   const now = state.chat?.[kind];
   const pick = async (id) => {
-    const item = menus[kind].find((other) => other.id === id);
-    state.chat = { ...state.chat, [kind]: item.label ?? id, ...(kind === "model" ? { modelName: item.name ?? null } : null) };
+    const item = (menus[cacheKey] ?? []).find((other) => other.id === id);
+    state.chat = { ...state.chat, [kind]: item?.label ?? id, ...(kind === "model" ? { modelName: item?.name ?? null } : null) };
     draw();
     const taken = await run({ type: "pick", kind, id });
     if (taken.type !== "done") return;
@@ -478,12 +501,12 @@ async function menu(kind) {
     // Another model may not have what was set of the one before.
     picks.set(place, kind === "model" && rest.model !== id ? { ...rest, model: id } : { ...picks.get(place), [kind]: id });
   };
-  const show = () => sheet(copy[kind], menus[kind].map(({ id, name, label = copy.modes[id] ?? id }) => ({ label, mark: kind === "model" ? (logo(name, label) ?? h("span", { class: "logo" })) : null, current: now === id || now === label, pick: () => pick(id) })));
-  const known = menus[kind];
+  const show = () => sheet(copy[kind], menus[cacheKey].map(({ id, name, label = copy.modes[id] ?? id }) => ({ label, mark: kind === "model" ? (logo(name, label) ?? h("span", { class: "logo" })) : null, current: now === id || now === label, pick: () => pick(id) })));
+  const known = menus[cacheKey];
   if (known) show();
   const reply = await run({ type: "menu", kind });
   if (reply.type !== "menu") return;
-  menus[kind] = reply.items;
+  menus[cacheKey] = reply.items;
   if (!known) show();
 }
 

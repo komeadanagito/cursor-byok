@@ -53,7 +53,7 @@ impl NativeForwarder {
         mut body: Value,
         model: &ModelConfig,
     ) -> Result<Response> {
-        let call_id = format!("external-api:{}", uuid::Uuid::new_v4());
+        let call_id = super::external_call_id(protocol, incoming_headers);
         let request_url = model.request_url()?;
         let new_call = NewLlmCall {
             call_id: call_id.clone(),
@@ -108,12 +108,25 @@ impl NativeForwarder {
         }
         match protocol {
             Protocol::Messages => {
-                upstream_headers.insert(
-                    "x-api-key",
-                    model.api_key.parse().map_err(|error| {
-                        Error::Config(format!("invalid API key header: {error}"))
-                    })?,
-                );
+                if model.model_hash.starts_with("agent:")
+                    && incoming_headers.contains_key(header::AUTHORIZATION)
+                {
+                    upstream_headers.insert(
+                        header::AUTHORIZATION,
+                        format!("Bearer {}", model.api_key)
+                            .parse()
+                            .map_err(|error| {
+                                Error::Config(format!("invalid API key header: {error}"))
+                            })?,
+                    );
+                } else {
+                    upstream_headers.insert(
+                        "x-api-key",
+                        model.api_key.parse().map_err(|error| {
+                            Error::Config(format!("invalid API key header: {error}"))
+                        })?,
+                    );
+                }
                 if !upstream_headers.contains_key("anthropic-version") {
                     upstream_headers.insert("anthropic-version", "2023-06-01".parse().unwrap());
                 }

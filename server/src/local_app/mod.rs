@@ -1,5 +1,7 @@
 //! Exposes the local desktop application integration.
 pub(crate) mod account;
+pub mod agent_quota;
+pub mod agents;
 pub mod browser_host;
 mod ca;
 mod proxy;

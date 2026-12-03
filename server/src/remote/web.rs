@@ -21,10 +21,11 @@ use crate::{
 
 use super::{
     access::Access,
+    agents::{AgentHub, AgentKind, SharedSession},
     models::{set_context, set_effort, Model, Models},
     sessions::{Overview, Sessions, Verdict},
     ssh::Kept,
-    transcript::{Row, Transcript},
+    transcript::{file_name, Row, Transcript},
     wire::Wire,
 };
 
@@ -77,16 +78,18 @@ pub(super) const TUNNEL_AUTH_HEADER: &str = "x-byok-tunnel-auth";
 pub(super) struct Phones {
     access: Arc<Access>,
     sessions: Sessions,
+    agents: AgentHub,
     models: Models,
     overview: watch::Sender<Overview>,
     tunnel_secret: String,
 }
 
 impl Phones {
-    pub fn new(access: Arc<Access>, sessions: Sessions, models: Models) -> Self {
+    pub fn new(access: Arc<Access>, sessions: Sessions, agents: AgentHub, models: Models) -> Self {
         Self {
             access,
             sessions,
+            agents,
             models,
             overview: watch::channel(Overview::default()).0,
             tunnel_secret: uuid::Uuid::new_v4().simple().to_string(),
@@ -211,7 +214,8 @@ async fn file(
     let Ok(path) = std::fs::canonicalize(&query.path) else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let workspaces = phones.overview.borrow().workspaces();
+    let mut workspaces = phones.overview.borrow().workspaces();
+    workspaces.extend(phones.agents.workspaces());
     let inside = workspaces.iter().any(|workspace| {
         std::fs::canonicalize(workspace)
             .map(|root| path.starts_with(root))
@@ -351,11 +355,22 @@ async fn authenticate(wire: &mut Wire, phones: &Phones) -> Option<CancellationTo
 }
 
 #[derive(Deserialize)]
+#[serde(untagged)]
+enum DraftTarget {
+    Workspace(String),
+    Agent {
+        workspace: String,
+        #[serde(default)]
+        agent: Option<String>,
+    },
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Request {
     Overview,
     Attach(String),
-    Draft(String),
+    Draft(DraftTarget),
     Command(Command),
 }
 
@@ -421,6 +436,12 @@ type Events = Pin<Box<dyn Stream<Item = Result<pb::AgentHostSessionEvent>> + Sen
 /// The conversation on the phone's screen.
 struct Chat {
     place: Place,
+    agent: Option<AgentKind>,
+    agent_session: Option<SharedSession>,
+    agent_notify: Option<watch::Receiver<u64>>,
+    agent_mode: Option<String>,
+    agent_model: Option<String>,
+    agent_effort: Option<String>,
     transcript: Transcript,
     events: Option<Events>,
     /// Nothing has been heard yet: a saved state now is the conversation so far.
@@ -446,6 +467,12 @@ impl Chat {
     fn new(place: Place) -> Self {
         Self {
             place,
+            agent: None,
+            agent_session: None,
+            agent_notify: None,
+            agent_mode: None,
+            agent_model: None,
+            agent_effort: None,
             transcript: Transcript::default(),
             events: None,
             fresh: true,
@@ -457,6 +484,12 @@ impl Chat {
             kept: None,
             sent: None,
         }
+    }
+
+    fn for_agent(place: Place, agent: AgentKind) -> Self {
+        let mut chat = Self::new(place);
+        chat.agent = Some(agent);
+        chat
     }
 
     fn session(&self) -> Option<&str> {
@@ -495,6 +528,7 @@ struct Session<'a> {
     wire: &'a mut Wire,
     phones: &'a Phones,
     overview: watch::Receiver<Overview>,
+    agent_overview: watch::Receiver<u64>,
     chat: Option<Chat>,
 }
 
@@ -504,6 +538,7 @@ impl<'a> Session<'a> {
             wire,
             phones,
             overview: phones.overview.subscribe(),
+            agent_overview: phones.agents.subscribe_overview(),
             chat: None,
         }
     }
@@ -521,6 +556,7 @@ impl<'a> Session<'a> {
                     None => return Ok(()),
                 },
                 Ok(()) = self.overview.changed() => self.list().await?,
+                Ok(()) = self.agent_overview.changed() => self.list().await?,
                 event = heard(&mut self.chat) => self.hear(event).await,
                 _ = publish.tick() => self.publish().await?,
                 _ = reattach.tick() => self.reattach().await,
@@ -533,12 +569,33 @@ impl<'a> Session<'a> {
         match serde_json::from_str(text)? {
             Request::Overview => self.list().await,
             Request::Attach(id) => {
-                self.chat = Some(Chat::new(Place::Session(id)));
-                self.reattach().await;
-                self.relabel().await
+                if let Some((agent, _)) = AgentKind::parse_session_id(&id) {
+                    let mut chat = Chat::for_agent(Place::Session(id.clone()), agent);
+                    if let Ok(shared) = self.phones.agents.attach(&id).await {
+                        let notify = shared.lock().notify.subscribe();
+                        chat.agent_session = Some(shared);
+                        chat.agent_notify = Some(notify);
+                    }
+                    self.chat = Some(chat);
+                    self.publish().await
+                } else {
+                    self.chat = Some(Chat::new(Place::Session(id)));
+                    self.reattach().await;
+                    self.relabel().await
+                }
             }
-            Request::Draft(workspace) => {
-                self.chat = Some(Chat::new(Place::Draft(workspace)));
+            Request::Draft(target) => {
+                let (workspace, agent) = match target {
+                    DraftTarget::Workspace(workspace) => (workspace, None),
+                    DraftTarget::Agent { workspace, agent } => {
+                        let parsed = agent.as_deref().and_then(AgentKind::parse);
+                        (workspace, parsed)
+                    }
+                };
+                self.chat = Some(match agent {
+                    Some(kind) => Chat::for_agent(Place::Draft(workspace), kind),
+                    None => Chat::new(Place::Draft(workspace)),
+                });
                 self.relabel().await?;
                 self.publish().await
             }
@@ -562,6 +619,9 @@ impl<'a> Session<'a> {
     }
 
     async fn carry_out(&mut self, command: Command) -> Result<Value, Refusal> {
+        if let Some(agent) = self.chat.as_ref().and_then(|c| c.agent) {
+            return self.carry_out_agent(agent, command).await;
+        }
         if let Command::Menu { kind } = command {
             let items = match kind {
                 Menu::Mode => json!(MODES.map(|(id, _)| json!({"id": id}))),
@@ -630,6 +690,110 @@ impl<'a> Session<'a> {
             Command::Menu { .. } => unreachable!("menus were answered above"),
         }
         Ok(json!({"type": "done"}))
+    }
+
+    async fn carry_out_agent(
+        &mut self,
+        agent: AgentKind,
+        command: Command,
+    ) -> Result<Value, Refusal> {
+        let chat = self.chat.as_mut().ok_or(Refusal::Offline)?;
+        match command {
+            Command::Menu { kind } => {
+                let kind_str = match kind {
+                    Menu::Mode => "mode",
+                    Menu::Model => "model",
+                    Menu::Effort => "effort",
+                    Menu::Context => return Err(Refusal::Gone),
+                };
+                let items = self
+                    .phones
+                    .agents
+                    .menu_items(agent, chat.session(), kind_str);
+                return Ok(json!({ "type": "menu", "items": items }));
+            }
+            Command::Send { text } => {
+                let model = chat.agent_model.clone();
+                let mode = chat.agent_mode.clone();
+                let effort = chat.agent_effort.clone();
+                match &chat.place {
+                    Place::Draft(workspace) => {
+                        let shared = self
+                            .phones
+                            .agents
+                            .create_and_send(
+                                agent,
+                                workspace,
+                                &text,
+                                model.as_deref(),
+                                mode.as_deref(),
+                                effort.as_deref(),
+                            )
+                            .await?;
+                        let id = shared.lock().id.clone();
+                        let notify = shared.lock().notify.subscribe();
+                        chat.place = Place::Session(id);
+                        chat.agent_session = Some(shared);
+                        chat.agent_notify = Some(notify);
+                        chat.sent = None;
+                    }
+                    Place::Session(id) => {
+                        self.phones
+                            .agents
+                            .send(
+                                id,
+                                &text,
+                                model.as_deref(),
+                                mode.as_deref(),
+                                effort.as_deref(),
+                            )
+                            .await?;
+                    }
+                }
+            }
+            Command::Stop => {
+                let session = chat.session().ok_or(Refusal::Gone)?;
+                self.phones.agents.stop(session).await?;
+            }
+            Command::Answer { id, verdict } => {
+                let session = chat.session().ok_or(Refusal::Gone)?;
+                if !self.phones.agents.respond(session, &id, verdict) {
+                    return Err(Refusal::Gone);
+                }
+            }
+            Command::Pick {
+                kind: Menu::Mode,
+                id,
+            } => {
+                chat.agent_mode = Some(id.clone());
+                if let Some(shared) = &chat.agent_session {
+                    shared.lock().mode = Some(id);
+                }
+            }
+            Command::Pick {
+                kind: Menu::Model,
+                id,
+            } => {
+                chat.agent_model = Some(id.clone());
+                if let Some(shared) = &chat.agent_session {
+                    shared.lock().model = Some(id);
+                }
+            }
+            Command::Pick {
+                kind: Menu::Effort,
+                id,
+            } => {
+                chat.agent_effort = Some(id.clone());
+                if let Some(shared) = &chat.agent_session {
+                    shared.lock().effort = Some(id);
+                }
+            }
+            Command::Pick {
+                kind: Menu::Context,
+                ..
+            } => return Err(Refusal::Gone),
+        }
+        Ok(json!({ "type": "done" }))
     }
 
     async fn say(&mut self, text: String) -> Result<(), Refusal> {
@@ -721,6 +885,9 @@ impl<'a> Session<'a> {
     }
 
     async fn reattach(&mut self) {
+        if self.chat.as_ref().is_some_and(|c| c.agent.is_some()) {
+            return;
+        }
         let read_only = self.is_read_only();
         let Some(chat) = &mut self.chat else { return };
         if read_only {
@@ -740,7 +907,11 @@ impl<'a> Session<'a> {
         }
     }
 
-    async fn hear(&mut self, event: Option<Result<pb::AgentHostSessionEvent>>) {
+    async fn hear(&mut self, event: Heard) {
+        let event = match event {
+            Heard::AgentChanged => return,
+            Heard::Cursor(event) => *event,
+        };
         let Some(chat) = &mut self.chat else { return };
         let event = match event {
             Some(Ok(event)) => event.event,
@@ -788,13 +959,91 @@ impl<'a> Session<'a> {
 
     async fn list(&mut self) -> Result<()> {
         let mut message = self.overview.borrow_and_update().view();
+        let cursor_reachable = message
+            .get("reachable")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let summaries = self.phones.agents.summaries();
+        let availability = self.phones.agents.availability();
+        let any_agent = self.phones.agents.any_available() || !summaries.is_empty();
+
+        let mut workspaces = message
+            .get("workspaces")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+
+        // Tag existing Cursor chats with `agent: "cursor"`.
+        for ws in &mut workspaces {
+            if let Some(chats) = ws.get_mut("chats").and_then(Value::as_array_mut) {
+                for chat in chats {
+                    if let Some(obj) = chat.as_object_mut() {
+                        obj.entry("agent").or_insert_with(|| json!("cursor"));
+                    }
+                }
+            }
+        }
+
+        // Merge local agent sessions (Claude Code, Codex, Antigravity) into workspaces.
+        for summary in &summaries {
+            let ws_id = if summary.workspace.is_empty() {
+                "default".to_owned()
+            } else {
+                summary.workspace.clone()
+            };
+            let chat_val = json!({
+                "id": summary.id,
+                "label": summary.title,
+                "state": summary.state,
+                "updatedAt": summary.updated_ms,
+                "agent": summary.agent.as_str(),
+            });
+            if let Some(existing) = workspaces
+                .iter_mut()
+                .find(|w| w.get("id").and_then(Value::as_str) == Some(ws_id.as_str()))
+            {
+                if let Some(chats) = existing.get_mut("chats").and_then(Value::as_array_mut) {
+                    chats.push(chat_val);
+                    chats.sort_by_key(|c| {
+                        std::cmp::Reverse(c.get("updatedAt").and_then(Value::as_i64).unwrap_or(0))
+                    });
+                }
+            } else {
+                workspaces.push(json!({
+                    "id": ws_id,
+                    "title": file_name(&ws_id),
+                    "host": Value::Null,
+                    "chats": [chat_val],
+                }));
+            }
+        }
+
+        // Ensure at least one workspace exists when an agent is available so "New chat" works.
+        if workspaces.is_empty() && any_agent {
+            for ws_id in self.phones.agents.workspaces() {
+                workspaces.push(json!({
+                    "id": ws_id,
+                    "title": file_name(&ws_id),
+                    "host": Value::Null,
+                    "chats": [],
+                }));
+            }
+        }
+
         message["type"] = "overview".into();
+        message["reachable"] = json!(cursor_reachable || any_agent);
+        message["cursor"] = json!(cursor_reachable);
+        message["agents"] = json!(availability);
+        message["workspaces"] = Value::Array(workspaces);
         self.relabel().await?;
         self.wire.send(message).await
     }
 
     /// Sends only the rows that changed, and nothing when nothing did.
     async fn publish(&mut self) -> Result<()> {
+        if self.chat.as_ref().is_some_and(|c| c.agent.is_some()) {
+            return self.publish_agent().await;
+        }
         let read_only = self.is_read_only();
         let Some(chat) = &mut self.chat else {
             return Ok(());
@@ -834,12 +1083,96 @@ impl<'a> Session<'a> {
         chat.sent = Some((rows, status));
         self.wire.send(message).await
     }
+
+    async fn publish_agent(&mut self) -> Result<()> {
+        let Some(chat) = &mut self.chat else {
+            return Ok(());
+        };
+        let agent = chat.agent.expect("publish_agent called for agent chat");
+        let (rows, mut status, open, mode, model, model_name, effort) =
+            if let Some(shared) = &chat.agent_session {
+                let snap = shared.lock().snapshot();
+                (
+                    snap.rows,
+                    snap.status,
+                    snap.open,
+                    chat.agent_mode.clone().or(snap.mode),
+                    chat.agent_model.clone().or(snap.model),
+                    snap.model_name,
+                    chat.agent_effort.clone().or(snap.effort),
+                )
+            } else {
+                (
+                    Vec::new(),
+                    chat.transcript.status(),
+                    true,
+                    chat.agent_mode.clone().or_else(|| {
+                        Some(match agent {
+                            AgentKind::ClaudeCode => "default".into(),
+                            AgentKind::Codex => "on-request".into(),
+                            AgentKind::Antigravity => "ask".into(),
+                        })
+                    }),
+                    chat.agent_model.clone(),
+                    chat.agent_model.clone(),
+                    chat.agent_effort.clone(),
+                )
+            };
+
+        status["type"] = "chat".into();
+        status["session"] = json!(chat.session());
+        status["draft"] = match &chat.place {
+            Place::Draft(workspace) => json!(workspace),
+            Place::Session(_) => Value::Null,
+        };
+        status["open"] = json!(open);
+        status["agent"] = json!(agent.as_str());
+        status["mode"] = json!(mode);
+        status["model"] = json!(model);
+        status["modelName"] = json!(model_name.or(model.clone()));
+        status["tuning"] = match (agent, &effort) {
+            (AgentKind::Codex, effort_val) => json!({
+                "effort": {
+                    "items": ["low", "medium", "high", "xhigh"],
+                    "value": effort_val.as_deref().unwrap_or("medium"),
+                }
+            }),
+            _ => Value::Null,
+        };
+        status["readOnly"] = json!(false);
+        status["retry"] = Value::Null;
+
+        let from = match &chat.sent {
+            Some((sent, last)) => {
+                let same = rows.iter().zip(sent).take_while(|(a, b)| a == b).count();
+                if same == rows.len() && same == sent.len() && *last == status {
+                    return Ok(());
+                }
+                same
+            }
+            None => 0,
+        };
+        let mut message = status.clone();
+        message["from"] = json!(from);
+        message["rows"] = json!(rows[from..]);
+        chat.sent = Some((rows, status));
+        self.wire.send(message).await
+    }
+}
+
+enum Heard {
+    Cursor(Box<Option<Result<pb::AgentHostSessionEvent>>>),
+    AgentChanged,
 }
 
 /// The next event of the conversation on screen; waits forever when there is none.
-async fn heard(chat: &mut Option<Chat>) -> Option<Result<pb::AgentHostSessionEvent>> {
+async fn heard(chat: &mut Option<Chat>) -> Heard {
+    if let Some(notify) = chat.as_mut().and_then(|c| c.agent_notify.as_mut()) {
+        let _ = notify.changed().await;
+        return Heard::AgentChanged;
+    }
     match chat.as_mut().and_then(|chat| chat.events.as_mut()) {
-        Some(events) => events.next().await,
+        Some(events) => Heard::Cursor(Box::new(events.next().await)),
         None => std::future::pending().await,
     }
 }

@@ -8,7 +8,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     remote::{DeviceLoginResult, PairingLink, RemoteStatus},
-    store::RelaySettings,
     Result,
 };
 
@@ -46,14 +45,6 @@ pub struct WebTunnelLoginResponse {
 }
 
 pub async fn status(State(service): State<ControlService>) -> Result<Json<RemoteStatus>> {
-    Ok(Json(service.remote().status().await?))
-}
-
-pub async fn set_relay(
-    State(service): State<ControlService>,
-    Json(relay): Json<RelaySettings>,
-) -> Result<Json<RemoteStatus>> {
-    service.remote().set_relay(relay).await?;
     Ok(Json(service.remote().status().await?))
 }
 

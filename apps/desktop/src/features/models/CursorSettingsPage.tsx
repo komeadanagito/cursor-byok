@@ -39,7 +39,7 @@ export function CursorSettingsPage() {
   const [modelTestResults, setModelTestResults] = useState<Map<string, CursorModelTestState>>(() => new Map());
   const [savingAndTesting, setSavingAndTesting] = useState(false);
   const [batchTesting, setBatchTesting] = useState(false);
-  const [grouping, setGrouping] = useState<CursorModelGrouping>("flat");
+  const [grouping, setGrouping] = useState<CursorModelGrouping>("provider");
   const [settingsGroup, setSettingsGroup] = useState<CursorModelGroup | null>(null);
   const [groupNameDraft, setGroupNameDraft] = useState("");
   const [groupBaseUrlDraft, setGroupBaseUrlDraft] = useState("");
@@ -56,7 +56,7 @@ export function CursorSettingsPage() {
   ];
   const providerGroups = cursorModelGroups(models, "provider");
   const typeGroups = cursorModelGroups(models, "type");
-  const canGroupByProvider = providerGroups.length > 1;
+  const canGroupByProvider = providerGroups.length > 0;
   const canGroupByType = typeGroups.length > 1;
 
   useEffect(() => {
@@ -87,6 +87,24 @@ export function CursorSettingsPage() {
   const openNew = () => {
     const next = emptyCursorModelDraft();
     next.model.sort_order = models.length + 1;
+    setEditing(null);
+    setModelOptions([]);
+    setDraft(next);
+  };
+  const openNewForGroup = (group: CursorModelGroup) => {
+    const next = emptyCursorModelDraft();
+    const template = group.models[0];
+    next.model.sort_order = models.length + 1;
+    if (template) {
+      next.providerId = `builtin/${template.type}`;
+      next.model.group_name = template.group_name;
+      next.model.type = template.type;
+      next.model.base_url = template.base_url;
+      next.model.use_full_url = template.use_full_url;
+      next.model.api_key = template.api_key;
+      next.model.openai_endpoint = template.type === "openai" ? (template.openai_endpoint || "/v1/responses") : "";
+      next.model.anthropic_thinking_effort = template.type === "anthropic" ? (template.anthropic_thinking_effort || "xhigh") : null;
+    }
     setEditing(null);
     setModelOptions([]);
     setDraft(next);
@@ -288,6 +306,7 @@ export function CursorSettingsPage() {
     onPluginSettings={() => navigate("/plugins")}
     onReorder={reorderModels}
     onGroupSettings={openGroupSettings}
+    onGroupAddModel={openNewForGroup}
   />;
 
   const refreshCa = async () => {
@@ -356,7 +375,7 @@ export function CursorSettingsPage() {
     </ConfirmDialog>
     <Modal fullHeight open={draft !== null} title={editing ? t("编辑模型") : t("添加模型")} banner={draft && (editorTesting || editorTestState) ? <CursorModelTestResult state={editorTestState} testing={editorTesting} /> : undefined} busy={cursorBusy || savingAndTesting} onClose={() => { if (editing && editorTesting) void cancelModelTest(editing.model_hash); setDraft(null); setEditing(null); }} onSubmit={() => void save()} submitLabel={t("保存")} secondaryAction={<button type="button" className={controls.secondary} disabled={cursorBusy || savingAndTesting} onClick={() => void (editorTesting && editing ? cancelModelTest(editing.model_hash) : saveAndTest())}>{savingAndTesting ? t("处理中…") : editorTesting ? t("取消测试") : t("保存并测试")}</button>}>
       {draft && <>
-        <CursorModelEditor draft={draft} modelOptions={modelOptions} discovering={discovering} onChange={setDraft} onDiscover={discover} />
+        <CursorModelEditor draft={draft} existingGroups={providerGroups} modelOptions={modelOptions} discovering={discovering} onChange={setDraft} onDiscover={discover} />
       </>}
     </Modal>
     <MagpieModelsModal open={magpieOpen} onClose={() => setMagpieOpen(false)} />

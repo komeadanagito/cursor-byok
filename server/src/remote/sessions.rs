@@ -57,11 +57,11 @@ pub(super) enum Verdict {
 
 #[derive(Debug, Deserialize)]
 pub(super) struct QuestionAnswer {
-    question: String,
+    pub(super) question: String,
     #[serde(default)]
-    options: Vec<String>,
+    pub(super) options: Vec<String>,
     #[serde(default)]
-    text: String,
+    pub(super) text: String,
 }
 
 /// Everything the Agents Window reports; `None` while it is not connected.

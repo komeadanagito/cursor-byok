@@ -52,6 +52,7 @@ export function buildThreads(workspaces, { current = null, open = null, pinned =
     workspace.chats.map((chat) => ({
       id: chat.id,
       label: chat.label,
+      agent: chat.agent ?? "cursor",
       workspace: workspace.id,
       project: placeName(workspace),
       current: chat.id === current,

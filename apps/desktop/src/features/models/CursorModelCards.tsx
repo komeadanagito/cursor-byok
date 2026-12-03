@@ -2,9 +2,15 @@ import type { IconifyIcon } from "@iconify/react/offline";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Sortable from "sortablejs";
 import type { Model, PluginModelDescriptor } from "../../shared/api";
+import queryoneIconUrl from "../../shared/assets/icons/queryone.svg";
+import deepseekIconUrl from "../../shared/assets/provider-icons/deepseek.svg";
+import huoshanIconUrl from "../../shared/assets/provider-icons/huoshan.png";
+import kimiIconUrl from "../../shared/assets/provider-icons/kimi.svg";
+import minimaxIconUrl from "../../shared/assets/provider-icons/minimax.svg";
+import zhipuIconUrl from "../../shared/assets/provider-icons/zhipu.svg";
 import { Card } from "../../shared/ui/Card";
 import { Icon } from "../../shared/ui/Icon";
-import { chevronDownIcon, chevronRightIcon, claudeIcon, dragIcon, editIcon, flatColorOrganizationIcon, openAiIcon } from "../../shared/ui/icons";
+import { addIcon, chevronDownIcon, chevronRightIcon, claudeIcon, dragIcon, editIcon, flatColorOrganizationIcon, openAiIcon } from "../../shared/ui/icons";
 import { TruncatedButton } from "../../shared/ui/TruncatedButton";
 import { CursorModelTestResult, type CursorModelTestState } from "./CursorModelTestResult";
 import styles from "./CursorSettings.module.scss";
@@ -14,7 +20,8 @@ export type CursorModelGrouping = "flat" | "provider" | "type";
 export type CursorModelGroup = {
   key: string;
   label: string;
-  icon: IconifyIcon;
+  icon?: IconifyIcon;
+  iconSrc?: string;
   models: Model[];
 };
 
@@ -33,6 +40,7 @@ type CursorModelCardsProps = {
   onPluginSettings: (model: PluginModelDescriptor) => void;
   onReorder: (modelHashes: string[]) => void;
   onGroupSettings: (group: CursorModelGroup) => void;
+  onGroupAddModel: (group: CursorModelGroup) => void;
 };
 
 type ModelGridProps = Omit<CursorModelCardsProps, "grouping" | "pluginModels" | "onTestPluginModel" | "onPluginSettings"> & {
@@ -61,7 +69,9 @@ export function CursorModelCards(props: CursorModelCardsProps) {
         key={group.key}
         label={group.label}
         icon={group.icon}
+        iconSrc={group.iconSrc}
         defaultOpen={false}
+        onAddModel={props.grouping === "provider" ? () => props.onGroupAddModel(group) : undefined}
         onSettings={props.grouping === "provider" ? () => props.onGroupSettings(group) : undefined}
       >
         {group.models.map((model) => <ModelListRow
@@ -111,11 +121,12 @@ function pluginGroups(models: PluginModelDescriptor[]) {
   return groups;
 }
 
-function CollapsibleGroup({ label, icon, iconSrc, defaultOpen = true, onSettings, children }: {
+function CollapsibleGroup({ label, icon, iconSrc, defaultOpen = true, onAddModel, onSettings, children }: {
   label: string;
   icon?: IconifyIcon;
   iconSrc?: string;
   defaultOpen?: boolean;
+  onAddModel?: () => void;
   onSettings?: () => void;
   children: ReactNode;
 }) {
@@ -132,6 +143,10 @@ function CollapsibleGroup({ label, icon, iconSrc, defaultOpen = true, onSettings
         {iconSrc && <Icon src={iconSrc} size="1.1em" />}
         <span className={styles.groupLabel}>{label}</span>
       </button>
+      {onAddModel && <button type="button" className={styles.groupSettings} onClick={onAddModel}>
+        <Icon icon={addIcon} size="1em" />
+        {t("添加模型")}
+      </button>}
       {onSettings && <button type="button" className={styles.groupSettings} onClick={onSettings}>
         <Icon icon={editIcon} size="1em" />
         {t("分组设置")}
@@ -294,8 +309,33 @@ function ModelGrid({
 
 function providerGroup(model: Model) {
   const key = providerDomain(model.base_url);
-  const label = model.group_name?.trim() || key;
-  return { key, label, icon: flatColorOrganizationIcon };
+  const customLabel = model.group_name?.trim();
+  const hay = `${key} ${customLabel ?? ""}`.toLowerCase();
+  if (hay.includes("queryone")) {
+    return { key, label: customLabel || "QueryOne API", iconSrc: queryoneIconUrl };
+  }
+  if (hay.includes("deepseek")) {
+    return { key, label: customLabel || key, iconSrc: deepseekIconUrl };
+  }
+  if (hay.includes("volces") || hay.includes("volcengine") || hay.includes("火山")) {
+    return { key, label: customLabel || key, iconSrc: huoshanIconUrl };
+  }
+  if (hay.includes("moonshot") || hay.includes("kimi")) {
+    return { key, label: customLabel || key, iconSrc: kimiIconUrl };
+  }
+  if (hay.includes("bigmodel") || hay.includes("zhipu")) {
+    return { key, label: customLabel || key, iconSrc: zhipuIconUrl };
+  }
+  if (hay.includes("minimax")) {
+    return { key, label: customLabel || key, iconSrc: minimaxIconUrl };
+  }
+  if (hay.includes("anthropic")) {
+    return { key, label: customLabel || key, icon: claudeIcon };
+  }
+  if (hay.includes("openai")) {
+    return { key, label: customLabel || key, icon: openAiIcon };
+  }
+  return { key, label: customLabel || key, icon: flatColorOrganizationIcon };
 }
 
 function providerDomain(baseUrl: string) {

@@ -53,7 +53,43 @@ export function outputSpeed(call: LlmCall) {
 
 export const isFailed = (call: LlmCall) => call.status === "failed" || call.status === "error";
 
+export function callAgentKey(call: LlmCall): string {
+  if (
+    call.call_id.startsWith("external-api:claude_code:") ||
+    (call.call_id.startsWith("external-api:") && call.request_type === "anthropic")
+  ) {
+    return "claude_code";
+  }
+  if (
+    call.call_id.startsWith("external-api:codex:") ||
+    (call.call_id.startsWith("external-api:") && call.request_type === "openai_responses")
+  ) {
+    return "codex";
+  }
+  if (call.call_id.startsWith("external-api:")) {
+    return "external_api";
+  }
+  if (call.call_id.startsWith("model-test-")) {
+    return "model_test";
+  }
+  if (call.run_kind === "subagent") {
+    return `grok_build:subagent:${call.subagent_kind ?? ""}`;
+  }
+  if (call.run_kind === "root") {
+    return "grok_build:root";
+  }
+  return "grok_build";
+}
+
 export function agentLabel(call: LlmCall) {
-  if (call.run_kind === "subagent") return call.subagent_kind || t("子代理");
-  return call.run_kind === "root" ? t("主代理") : t("未记录代理");
+  const key = callAgentKey(call);
+  if (key === "claude_code") return "Claude Code";
+  if (key === "codex") return "Codex";
+  if (key === "external_api") return t("外部接口");
+  if (key === "model_test") return t("模型测试");
+  if (call.run_kind === "subagent") {
+    return call.subagent_kind ? `Grok Build · ${call.subagent_kind}` : t("Grok Build · 子代理");
+  }
+  if (call.run_kind === "root") return t("Grok Build · 主代理");
+  return "Grok Build";
 }

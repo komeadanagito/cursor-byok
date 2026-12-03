@@ -17,7 +17,14 @@ use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    model::ModelInvocation, plugin::PluginRegistry, provider::Provider, store::Store, Error,
+    local_app::agents::AgentId,
+    model::{
+        ModelConfig, ModelInvocation, ModelType, OPENAI_CHAT_ENDPOINT, OPENAI_RESPONSES_ENDPOINT,
+    },
+    plugin::PluginRegistry,
+    provider::Provider,
+    store::Store,
+    Error,
 };
 
 use self::protocol::Protocol;
@@ -135,6 +142,101 @@ async fn messages(
     generate(state, headers, body, Protocol::Messages).await
 }
 
+fn agent_kind(protocol: Protocol, headers: &HeaderMap) -> &'static str {
+    let ua = headers
+        .get(header::USER_AGENT)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let originator = headers
+        .get("originator")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if ua.contains("claude-code")
+        || ua.contains("claude_cli")
+        || matches!(protocol, Protocol::Messages)
+    {
+        "claude_code"
+    } else if originator.contains("codex")
+        || ua.contains("codex")
+        || matches!(protocol, Protocol::Responses)
+    {
+        "codex"
+    } else {
+        "openai"
+    }
+}
+
+fn external_call_id(protocol: Protocol, headers: &HeaderMap) -> String {
+    let agent = agent_kind(protocol, headers);
+    format!("external-api:{agent}:{}", uuid::Uuid::new_v4())
+}
+
+async fn active_agent_model_config(
+    store: &Store,
+    agent: &str,
+    public_model_id: &str,
+) -> Result<Option<ModelConfig>, Error> {
+    let agent_id = match agent {
+        "claude_code" => AgentId::ClaudeCode,
+        "codex" => AgentId::Codex,
+        _ => return Ok(None),
+    };
+    let config = store.agent_config(agent_id).await?;
+    let Some(provider) = config.providers.iter().find(|p| p.id == config.active_id) else {
+        return Ok(None);
+    };
+    if provider.is_official
+        || provider.base_url.trim().is_empty()
+        || provider.api_key.trim().is_empty()
+    {
+        return Ok(None);
+    }
+    let (model_type, openai_endpoint) = match agent_id {
+        AgentId::ClaudeCode => (ModelType::Anthropic, OPENAI_CHAT_ENDPOINT.to_owned()),
+        AgentId::Codex => (
+            ModelType::OpenAi,
+            if provider.wire_protocol == "chat" {
+                OPENAI_CHAT_ENDPOINT.to_owned()
+            } else {
+                OPENAI_RESPONSES_ENDPOINT.to_owned()
+            },
+        ),
+        AgentId::Antigravity => return Ok(None),
+    };
+    Ok(Some(ModelConfig {
+        supports_images: true,
+        gateway_capabilities: None,
+        model_hash: format!("agent:{agent}"),
+        sort_order: 0,
+        display_name: public_model_id.to_owned(),
+        group_name: Some(provider.name.clone()),
+        model_type,
+        base_url: provider.base_url.trim().trim_end_matches('/').to_owned(),
+        use_full_url: false,
+        api_key: provider.api_key.clone(),
+        tooltip_data: String::new(),
+        model_id: public_model_id.to_owned(),
+        reasoning_effort: (!provider.reasoning_effort.trim().is_empty())
+            .then(|| provider.reasoning_effort.trim().to_owned()),
+        openai_endpoint,
+        openai_extra_params_enabled: false,
+        openai_extra_params: serde_json::Value::Object(Default::default()),
+        custom_headers_enabled: false,
+        custom_headers: serde_json::Value::Object(Default::default()),
+        anthropic_extra_params_enabled: false,
+        anthropic_extra_params: serde_json::Value::Object(Default::default()),
+        context_window_tokens: None,
+        max_completion_tokens: None,
+        anthropic_max_tokens: None,
+        anthropic_thinking_effort: None,
+        thinking_budget_tokens: None,
+        created_at_ms: 0,
+        updated_at_ms: 0,
+    }))
+}
+
 async fn generate(
     state: ApiState,
     headers: HeaderMap,
@@ -155,10 +257,32 @@ async fn generate(
         Ok(models) => models,
         Err(error) => return api_error(StatusCode::CONFLICT, error),
     };
-    let Some(model) = models
+    let exact_match = models
         .iter()
-        .find(|model| model.public_id == public_model_id)
-    else {
+        .find(|model| model.public_id == public_model_id);
+    if exact_match.is_none() {
+        let agent = agent_kind(protocol, &headers);
+        match active_agent_model_config(&state.store, agent, public_model_id).await {
+            Ok(Some(agent_model)) => {
+                if let Some(native) = &state.native {
+                    if protocol.provider_type() == agent_model.provider_type() {
+                        return match native.forward(protocol, &headers, body, &agent_model).await {
+                            Ok(response) => response,
+                            Err(error) => api_error(StatusCode::BAD_GATEWAY, error),
+                        };
+                    }
+                }
+            }
+            Ok(None) => {}
+            Err(error) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, error),
+        }
+    }
+    let Some(model) = exact_match.or_else(|| {
+        let suffix = format!("/{public_model_id}");
+        models.iter().find(|model| {
+            model.public_id.ends_with(&suffix) || model.display_name == public_model_id
+        })
+    }) else {
         return api_error(StatusCode::NOT_FOUND, "model not found");
     };
     if let Some(native) = &state.native {
@@ -177,7 +301,7 @@ async fn generate(
         Ok(parsed) => parsed,
         Err(error) => return api_error(StatusCode::BAD_REQUEST, error),
     };
-    let id = format!("external-api:{}", uuid::Uuid::new_v4());
+    let id = external_call_id(protocol, &headers);
     let mut request = parsed.request;
     request.model.model_id = model.internal_id.clone();
     let invocation = ModelInvocation {

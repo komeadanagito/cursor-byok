@@ -1,7 +1,7 @@
 //! Dedicated page for phone remote control, QueryOne web tunnel sign-in, QR pairing, and device management.
 import { useCallback, useEffect, useState } from "react";
 import { useKeepAliveContext } from "keepalive-for-react";
-import { api, type PairingLink, type PairingQr, type RelaySettings, type RemoteStatus } from "../../shared/api";
+import { api, type PairingLink, type PairingQr, type RemoteStatus } from "../../shared/api";
 import { PageActions } from "../../shell/PageActions";
 import { PageContent } from "../../shell/layout/PageContent";
 import { Button } from "../../shared/ui/Button";
@@ -9,7 +9,6 @@ import { Card } from "../../shared/ui/Card";
 import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
 import { FormField, SecretTextInput, TextInput } from "../../shared/ui/FormControls";
 import { Icon } from "../../shared/ui/Icon";
-import { Select } from "../../shared/ui/Select";
 import { Switch } from "../../shared/ui/Switch";
 import { TitledCard } from "../../shared/ui/TitledCard";
 import { checkIcon, copyIcon } from "../../shared/ui/icons";
@@ -84,7 +83,6 @@ export function RemoteControlPage() {
     }
   };
   const turn = (next: boolean) => run(async () => setStatus(await api.setRemote(next)));
-  const saveRelay = (next: RelaySettings) => run(async () => setStatus(await api.setRemoteRelay(next)));
   const remove = (id: string) => run(async () => {
     await api.removeRemoteDevice(id);
     setStatus(await api.remote());
@@ -133,7 +131,7 @@ export function RemoteControlPage() {
         </div>
         {status?.error && (
           <div className={styles.callout} data-tone="warn">
-            {t("浏览器隧道未连接，App 不受影响：{error}", { error: status.error })}
+            {t("浏览器隧道未连接：{error}", { error: status.error })}
           </div>
         )}
       </Card>
@@ -175,8 +173,6 @@ export function RemoteControlPage() {
           )}
         </div>
       </TitledCard>
-
-      {status && <RelayChoice status={status} busy={busy} onSave={saveRelay} />}
 
       <ConfirmDialog
         open={confirming}
@@ -365,59 +361,6 @@ function WebTunnelSection({ status, busy, run, onStatus }: {
         )}
       </div>
     </Card>
-  );
-}
-
-type RelayMode = "custom" | "off";
-
-const NO_RELAY: RelaySettings = { address: "", token: "" };
-
-function modeOf(relay: RelaySettings): RelayMode {
-  return relay.address ? "custom" : "off";
-}
-
-function RelayChoice({ status, busy, onSave }: { status: RemoteStatus; busy: boolean; onSave: (relay: RelaySettings) => Promise<void> }) {
-  const saved = modeOf(status.relay);
-  const [draft, setDraft] = useState<RelaySettings | null>(null);
-  const mode = draft ? "custom" : saved;
-  const choose = (next: string) => {
-    if (next === "custom") return setDraft(saved === "custom" ? status.relay : NO_RELAY);
-    setDraft(null);
-    void onSave(NO_RELAY);
-  };
-  const notes: Record<RelayMode, string> = {
-    custom: t("用你自己的 iroh 中继转发，它读不到对话内容。"),
-    off: t("不用中继，App 只能和电脑在同一网络时使用。"),
-  };
-  const shown = draft ?? status.relay;
-  return (
-    <TitledCard title={t("App 中继")}>
-      <div className={styles.cardBody}>
-        <div className={styles.row}>
-          <div className={styles.details}>
-            <strong>{t("自定义 iroh 中继")}</strong>
-            <small>{notes[mode]}{status.enabled ? t("关掉再打开手机遥控后生效。") : ""}</small>
-          </div>
-          <div className={styles.control}>
-            <Select ariaLabel={t("App 中继")} value={mode} disabled={busy} onChange={choose} options={[
-              { value: "off", label: t("关闭") },
-              { value: "custom", label: t("自定义") },
-            ]} />
-          </div>
-        </div>
-        {mode === "custom" && (
-          <form className={styles.relay} onSubmit={(event) => { event.preventDefault(); if (draft?.address.trim()) void onSave(draft).then(() => setDraft(null)); }}>
-            <FormField label={t("中继地址")}>
-              <TextInput value={shown.address} placeholder="https://relay.example.com" spellCheck={false} onChange={(event) => setDraft({ ...shown, address: event.target.value })} />
-            </FormField>
-            <FormField label={t("中继令牌")}>
-              <SecretTextInput value={shown.token} autoComplete="off" onChange={(event) => setDraft({ ...shown, token: event.target.value })} />
-            </FormField>
-            <Button size="small" type="submit" disabled={busy || !draft?.address.trim()}>{t("保存")}</Button>
-          </form>
-        )}
-      </div>
-    </TitledCard>
   );
 }
 
