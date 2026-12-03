@@ -235,9 +235,26 @@ export interface CommitSettingsView extends CommitSettings {
   default_prompt: string;
 }
 
+export interface WebTunnelStatus {
+  server_url: string;
+  email: string;
+  machine_id: string;
+  bound: boolean;
+  connected: boolean;
+  url: string | null;
+  public_url: string;
+}
+
+export interface WebTunnelLoginResponse {
+  requires_2fa: boolean;
+  temp_token?: string;
+  user_email_masked?: string;
+  status: RemoteStatus;
+}
+
 export interface RemoteStatus {
   enabled: boolean;
-  cloudflared: boolean;
+  web_tunnel: WebTunnelStatus;
   cursor: boolean;
   devices: { id: string; name: string; paired_at_ms: number }[];
   relay: RelaySettings;
@@ -671,6 +688,11 @@ export const api = {
   remote: () => request<RemoteStatus>("/remote"),
   setRemote: (enabled: boolean) => request<RemoteStatus>("/remote", { method: "PUT", body: JSON.stringify({ enabled }) }),
   setRemoteRelay: (relay: RelaySettings) => request<RemoteStatus>("/remote/relay", { method: "PUT", body: JSON.stringify(relay) }),
+  loginRemoteWebTunnel: (input: { server_url: string; email: string; password: string }) =>
+    request<WebTunnelLoginResponse>("/remote/web-tunnel/login", { method: "POST", body: JSON.stringify(input) }),
+  loginRemoteWebTunnel2fa: (input: { server_url: string; temp_token: string; totp_code: string }) =>
+    request<WebTunnelLoginResponse>("/remote/web-tunnel/login-2fa", { method: "POST", body: JSON.stringify(input) }),
+  logoutRemoteWebTunnel: () => request<RemoteStatus>("/remote/web-tunnel", { method: "DELETE" }),
   pairRemote: () => request<PairingLink>("/remote/pairing", { method: "POST" }),
   removeRemoteDevice: (id: string) => request<void>(`/remote/devices/${encodeURIComponent(id)}`, { method: "DELETE" }),
   browserDevTools: () => request<{ connected: boolean }>("/browser-devtools"),

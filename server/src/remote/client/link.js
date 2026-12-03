@@ -12,8 +12,13 @@ const QUIET_MS = 10_000;
 /** A phone that changes networks is back sooner than this. */
 const AWAY_MS = 15_000;
 
+function browserId() {
+  return location.pathname && location.pathname !== "/" ? location.host + location.pathname : location.host;
+}
+
 /** Exchanges the code in the link, if any; returns whether this device may connect. */
 export async function pair(computers) {
+  const id = browserId();
   const code = location.hash.slice(1);
   if (code) {
     history.replaceState(null, "", location.pathname + location.search);
@@ -22,10 +27,14 @@ export async function pair(computers) {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ code, name: deviceName(navigator.userAgent), device: computers.deviceId }),
     }).catch(() => null);
-    if (reply?.ok) computers.add({ id: location.host, link: null, token: (await reply.json()).token });
-    else if (!computers.current) return "expired";
+    if (reply?.ok) computers.add({ id, link: null, token: (await reply.json()).token });
+    else if (!computers.list.some((known) => known.id === id)) return "expired";
   }
-  return computers.current ? "paired" : "unpaired";
+  if (computers.list.some((known) => known.id === id)) {
+    computers.choose(id);
+    return "paired";
+  }
+  return "unpaired";
 }
 
 function address() {

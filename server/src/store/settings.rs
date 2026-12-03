@@ -13,6 +13,7 @@ const COMMIT_SETTINGS_KEY: &str = "commit_settings";
 const CURSOR_TAKEOVER_ENABLED_KEY: &str = "cursor_takeover_enabled";
 const EXTERNAL_API_SETTINGS_KEY: &str = "external_api";
 const RELAY_SETTINGS_KEY: &str = "remote_relay";
+const WEB_TUNNEL_SETTINGS_KEY: &str = "remote_web_tunnel";
 const REMOTE_ENABLED_KEY: &str = "remote_enabled";
 const REMOTE_IDENTITY_KEY: &str = "remote_identity";
 const REMOTE_DEVICES_KEY: &str = "remote_devices";
@@ -36,6 +37,47 @@ pub struct PortSettings {
 pub struct ExternalApiSettings {
     pub enabled: bool,
     pub api_key: String,
+}
+
+/// Default self-hosted web tunnel relay for browser remote control.
+pub const PUBLIC_WEB_TUNNEL_URL: &str = "https://remote.queryone.casa";
+
+/// Credentials binding this computer to a web tunnel relay server.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+pub struct WebTunnelSettings {
+    pub server_url: String,
+    #[serde(default)]
+    pub token: String,
+    #[serde(default)]
+    pub email: String,
+    #[serde(default)]
+    pub machine_id: String,
+}
+
+impl Default for WebTunnelSettings {
+    fn default() -> Self {
+        Self {
+            server_url: PUBLIC_WEB_TUNNEL_URL.into(),
+            token: String::new(),
+            email: String::new(),
+            machine_id: String::new(),
+        }
+    }
+}
+
+impl WebTunnelSettings {
+    pub fn trimmed(self) -> Self {
+        Self {
+            server_url: self.server_url.trim().trim_end_matches('/').to_owned(),
+            token: self.token.trim().to_owned(),
+            email: self.email.trim().to_owned(),
+            machine_id: self.machine_id.trim().to_owned(),
+        }
+    }
+
+    pub fn is_bound(&self) -> bool {
+        !self.server_url.is_empty() && !self.token.is_empty()
+    }
 }
 
 /// An open iroh relay anyone may use; it forwards encrypted traffic it cannot read.
@@ -299,6 +341,17 @@ impl Store {
 
     pub async fn set_relay_settings(&self, settings: &RelaySettings) -> Result<()> {
         self.set_setting(RELAY_SETTINGS_KEY, settings).await
+    }
+
+    pub async fn web_tunnel_settings(&self) -> Result<WebTunnelSettings> {
+        Ok(self
+            .setting(WEB_TUNNEL_SETTINGS_KEY)
+            .await?
+            .unwrap_or_default())
+    }
+
+    pub async fn set_web_tunnel_settings(&self, settings: &WebTunnelSettings) -> Result<()> {
+        self.set_setting(WEB_TUNNEL_SETTINGS_KEY, settings).await
     }
 
     /// Whether phones were let in when the app last ran.

@@ -300,11 +300,27 @@ export function installDemoApi() {
     if (path === "/browser-devtools") return json({ connected: false });
     if (path === "/remote" || path === "/remote/relay") {
       if (path === "/remote" && method === "PUT") remoteEnabled = Boolean((body as { enabled?: unknown } | null)?.enabled);
-      return json({ enabled: remoteEnabled, cloudflared: true, cursor: remoteEnabled, devices: [], relay: { address: "https://relay-hk1.baocode.dev", token: "" }, public_relay: "https://relay-hk1.baocode.dev", error: null });
+      return json({
+        enabled: remoteEnabled,
+        web_tunnel: {
+          server_url: "https://remote.queryone.casa",
+          email: "demo@queryone.casa",
+          machine_id: "m-demo",
+          bound: true,
+          connected: remoteEnabled,
+          url: remoteEnabled ? "https://remote.queryone.casa/m/m-demo" : null,
+          public_url: "https://remote.queryone.casa",
+        },
+        cursor: remoteEnabled,
+        devices: [],
+        relay: { address: "https://relay-hk1.baocode.dev", token: "" },
+        public_relay: "https://relay-hk1.baocode.dev",
+        error: null,
+      });
     }
     if (path === "/remote/pairing") {
       const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" fill="#fff"/><rect x="4" y="4" width="6" height="6"/><rect x="14" y="4" width="6" height="6"/><rect x="4" y="14" width="6" height="6"/></svg>`;
-      return json({ app: { link: "cnod://demo-pair", svg }, web: { link: "https://example.trycloudflare.com/#demo-pair", svg } });
+      return json({ app: { link: "cnod://demo-pair", svg }, web: { link: "https://remote.queryone.casa/m/m-demo/#demo-pair", svg } });
     }
     if (path.startsWith("/remote/devices/")) return empty();
     if (path === "/desktop/open-external-url") {

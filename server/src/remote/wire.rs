@@ -1,11 +1,19 @@
-//! Carries a phone's messages, whether it came by browser or by app.
+//! Carries a phone's messages, whether it came by browser, reverse tunnel, or app.
 use axum::extract::ws::{Message, WebSocket};
 use serde_json::Value;
+use tokio::sync::mpsc;
 
 use crate::{Error, Result};
 
+/// A browser session multiplexed over the outbound reverse-tunnel WebSocket.
+pub(super) struct TunnelWire {
+    pub tx: mpsc::Sender<String>,
+    pub rx: mpsc::Receiver<String>,
+}
+
 pub(super) enum Wire {
     Browser(Box<WebSocket>),
+    Tunnel(TunnelWire),
     App(remote_link::Link),
 }
 
@@ -20,6 +28,7 @@ impl Wire {
                     _ => {}
                 }
             },
+            Self::Tunnel(wire) => wire.rx.recv().await,
             Self::App(link) => link.receive().await,
         }
     }
@@ -28,18 +37,19 @@ impl Wire {
         let message = message.to_string();
         match self {
             Self::Browser(socket) => socket.send(Message::text(message)).await.map_err(lost),
+            Self::Tunnel(wire) => wire.tx.send(message).await.map_err(lost),
             Self::App(link) => link.send(&message).await.map_err(lost),
         }
     }
 
-    /// An app's connection keeps itself up.
+    /// An app or tunneled connection keeps itself up at the transport layer.
     pub async fn ping(&mut self) -> Result<()> {
         match self {
             Self::Browser(socket) => socket
                 .send(Message::Ping(Default::default()))
                 .await
                 .map_err(lost),
-            Self::App(_) => Ok(()),
+            Self::Tunnel(_) | Self::App(_) => Ok(()),
         }
     }
 }
