@@ -542,7 +542,18 @@ function toast(text) {
 function gate(wording, iconName = "link") {
   views.reset("gate");
   const others = native && wording !== copy.joining ? computers.list : [];
-  $("gate").replaceChildren(h("div", {}, notice(wording, iconName), native && wording !== copy.joining ? pairing() : null, others.map(({ id, name }) => h("button", { type: "button", class: "pill other", onclick: () => turn(id, true) }, icon("monitor"), name ?? copy.computer))));
+  const brand = h(
+    "div",
+    { class: "gate-brand" },
+    h(
+      "span",
+      { class: "q-wordmark", "aria-label": "QueryOne api remote" },
+      h("span", { class: "q-wordmark__signature" }, "QueryOne"),
+      h("span", { class: "q-wordmark__suffix" }, "api"),
+      h("span", { class: "q-wordmark__tag" }, "remote"),
+    ),
+  );
+  $("gate").replaceChildren(h("div", { class: "gate-card" }, brand, notice(wording, iconName), native && wording !== copy.joining ? pairing() : null, others.map(({ id, name }) => h("button", { type: "button", class: "pill other", onclick: () => turn(id, true) }, icon("monitor"), name ?? copy.computer))));
 }
 
 function join(ticket) {
