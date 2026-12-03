@@ -59,8 +59,8 @@ function readJson(key, fallback) {
 }
 
 function savedTheme() {
-  const value = readStorage(THEME_KEY, "auto");
-  return value === "dark" || value === "light" ? value : "auto";
+  const value = readStorage(THEME_KEY, "light");
+  return value === "dark" || value === "light" || value === "auto" ? value : "light";
 }
 
 function savedGroupBy() {
@@ -114,7 +114,7 @@ function applyTheme() {
 
 function setTheme(theme) {
   state.theme = theme;
-  writeStorage(THEME_KEY, theme === "auto" ? null : theme);
+  writeStorage(THEME_KEY, theme);
   applyTheme();
   draw();
 }
@@ -377,7 +377,7 @@ function draw() {
   const { overview, online, place, chat, sidebarCollapsed, groupBy, pinned, folders } = state;
   document.body.dataset.sidebar = sidebarCollapsed ? "collapsed" : "open";
   const waiting = waitingCount(overview?.workspaces);
-  document.title = waiting ? `(${waiting}) Cnod` : "Cnod";
+  document.title = waiting ? `(${waiting}) QueryOne Remote` : "QueryOne Remote";
   const connection = {
     told: online ? (waiting ? "waiting" : "online") : "offline",
     status: online ? (waiting ? copy.waitingTitle(waiting) : copy.nothingWaiting) : overview ? copy.offline : copy.connecting,

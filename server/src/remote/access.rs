@@ -98,6 +98,17 @@ impl Access {
             }
             *pairing = None;
         }
+        let token = self.issue_device_token(name, device).await?;
+        Ok(Some(token))
+    }
+
+    /// Issues a device token without a one-time pairing code for a browser already
+    /// authenticated by the user's bound reverse-tunnel relay account.
+    pub async fn trust_device(&self, name: &str, device: Option<&str>) -> Result<String> {
+        self.issue_device_token(name, device).await
+    }
+
+    async fn issue_device_token(&self, name: &str, device: Option<&str>) -> Result<String> {
         let token = secret();
         let mut devices = self.devices.lock().await;
         let device = device.map(str::trim).filter(|device| !device.is_empty());
@@ -135,7 +146,7 @@ impl Access {
                 devices.push(device);
             }
         }
-        Ok(Some(token))
+        Ok(token)
     }
 
     /// The token's session: cancelled once its device is removed.

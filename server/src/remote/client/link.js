@@ -16,7 +16,7 @@ function browserId() {
   return location.pathname && location.pathname !== "/" ? location.host + location.pathname : location.host;
 }
 
-/** Exchanges the code in the link, if any; returns whether this device may connect. */
+/** Exchanges the code in the link (or auto-pairs over an authenticated relay); returns whether this device may connect. */
 export async function pair(computers) {
   const id = browserId();
   const code = location.hash.slice(1);
@@ -29,6 +29,13 @@ export async function pair(computers) {
     }).catch(() => null);
     if (reply?.ok) computers.add({ id, link: null, token: (await reply.json()).token });
     else if (!computers.list.some((known) => known.id === id)) return "expired";
+  } else if (!computers.list.some((known) => known.id === id)) {
+    const reply = await fetch("api/pair", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ code: "", name: deviceName(navigator.userAgent), device: computers.deviceId }),
+    }).catch(() => null);
+    if (reply?.ok) computers.add({ id, link: null, token: (await reply.json()).token });
   }
   if (computers.list.some((known) => known.id === id)) {
     computers.choose(id);

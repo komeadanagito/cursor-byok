@@ -69,12 +69,17 @@ const CLIENT: [(&str, &str, &str); 22] = [
     ("/views.js", JS, include_str!("client/views.js")),
 ];
 
+/// Internal header injected only by `tunnel.rs` for requests arriving over the
+/// authenticated reverse tunnel (never trusted from external callers).
+pub(super) const TUNNEL_AUTH_HEADER: &str = "x-byok-tunnel-auth";
+
 #[derive(Clone)]
 pub(super) struct Phones {
     access: Arc<Access>,
     sessions: Sessions,
     models: Models,
     overview: watch::Sender<Overview>,
+    tunnel_secret: String,
 }
 
 impl Phones {
@@ -84,7 +89,12 @@ impl Phones {
             sessions,
             models,
             overview: watch::channel(Overview::default()).0,
+            tunnel_secret: uuid::Uuid::new_v4().simple().to_string(),
         }
+    }
+
+    pub fn tunnel_secret(&self) -> &str {
+        &self.tunnel_secret
     }
 
     /// One watch serves every phone.
@@ -140,11 +150,26 @@ async fn pair(
     if !same_origin(&headers) {
         return StatusCode::FORBIDDEN.into_response();
     }
-    match phones
-        .access
-        .pair(&request.code, &request.name, request.device.as_deref())
-        .await
-    {
+    let result = if request.code.trim().is_empty() {
+        let trusted = headers
+            .get(TUNNEL_AUTH_HEADER)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v == phones.tunnel_secret);
+        if !trusted {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+        phones
+            .access
+            .trust_device(&request.name, request.device.as_deref())
+            .await
+            .map(Some)
+    } else {
+        phones
+            .access
+            .pair(&request.code, &request.name, request.device.as_deref())
+            .await
+    };
+    match result {
         Ok(Some(token)) => (
             [(header::CACHE_CONTROL, "no-store")],
             Json(json!({"token": token})),
