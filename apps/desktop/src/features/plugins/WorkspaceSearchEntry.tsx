@@ -47,7 +47,7 @@ export function WorkspaceSearchEntry() {
 
   const install = async () => {
     if (await appStore.installWorkspaceExtension()) {
-      message(t("安装完成，重载 Cursor 窗口后生效"), { duration: 4000 });
+      message(t("安装完成，重载 Grok Build 窗口后生效"), { duration: 4000 });
     }
   };
 
@@ -76,10 +76,10 @@ export function WorkspaceSearchEntry() {
     ) : null;
 
   const note = missingCli
-    ? t("未检测到 Cursor 命令行，无法自动安装；可另存 VSIX 后在 Cursor 里手动安装。")
+    ? t("未检测到 Grok Build 命令行，无法自动安装；可另存 VSIX 后在 Grok Build 里手动安装。")
     : entry.kind === "current"
-      ? t("重载 Cursor 窗口后生效")
-      : t("Cursor 扩展，安装后重载窗口生效");
+      ? t("重载 Grok Build 窗口后生效")
+      : t("Grok Build 扩展，安装后重载窗口生效");
 
   return (
     <Card className={styles.pluginCard}>

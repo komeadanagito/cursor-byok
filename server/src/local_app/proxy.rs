@@ -179,6 +179,7 @@ fn is_local_path(path: &str) -> bool {
             | "/aiserver.v1.DashboardService/GetUserProfile"
             | "/aiserver.v1.DashboardService/GetCurrentPeriodUsage"
             | "/aiserver.v1.DashboardService/GetUsageLimitStatusAndActiveGrants"
+            | "/aiserver.v1.DashboardService/GetPlanInfo"
             | "/aiserver.v1.AiService/KnowledgeBaseAdd"
             | "/aiserver.v1.AiService/KnowledgeBaseList"
             | "/aiserver.v1.AiService/KnowledgeBaseUpdate"
@@ -311,6 +312,7 @@ mod tests {
             "/aiserver.v1.AiService/AvailableDocs",
             "/aiserver.v1.DashboardService/GetEffectiveUserPlugins",
             "/aiserver.v1.DashboardService/GetUserPrivacyMode",
+            "/aiserver.v1.DashboardService/GetPlanInfo",
             "/aiserver.v1.AuthService/GetUserMeta",
             "/agent.v1.AgentService/UpdateConversationMetadata",
             "/auth/full_stripe_profile",

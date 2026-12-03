@@ -7,10 +7,12 @@
   color: var(--vscode-input-foreground);
   background: var(--control-background, var(--vscode-input-background));
   border: 1px solid var(--control-border, var(--vscode-input-border, transparent));
-  border-radius: 5px;
+  border-radius: var(--q-radius-input);
   outline: none;
   font-size: type.$font-size-xs;
+  transition: background-color 160ms ease, border-color 160ms ease;
   &:focus {
+    background: var(--vscode-editorWidget-background);
     border-color: var(--vscode-focusBorder);
   }
 }
@@ -102,28 +104,37 @@
   position: fixed;
   z-index: 14000;
   overflow: hidden;
-  padding: 4px;
-  background: var(--vscode-dropdown-background);
-  border: 1px solid var(--vscode-dropdown-border);
-  border-radius: 6px;
-  box-shadow: var(--oa-dropdown-shadow);
+  padding: 5px;
+  background: var(--q-glass-bg);
+  border: 1px solid var(--q-glass-border);
+  border-radius: var(--oa-overlay-radius);
+  box-shadow: var(--q-glass-shadow), var(--q-glass-rim);
+  backdrop-filter: var(--q-glass-blur);
+  -webkit-backdrop-filter: var(--q-glass-blur);
 
   button {
     width: 100%;
     min-height: 30px;
     display: block;
-    padding: 5px 8px;
+    padding: 5px 10px;
     color: var(--vscode-dropdown-foreground);
     text-align: left;
     background: transparent;
     border: 0;
-    border-radius: 4px;
+    border-radius: var(--q-radius-item);
     font-size: type.$font-size-xs;
+    transition: background-color 120ms ease, color 120ms ease;
     &:hover,
     &[data-active],
     &[aria-selected="true"] {
       background: var(--vscode-list-activeSelectionBackground);
       color: var(--vscode-list-activeSelectionForeground);
     }
+  }
+}
+
+@supports not (backdrop-filter: blur(1px)) {
+  .menu {
+    background: var(--vscode-editorWidget-background);
   }
 }

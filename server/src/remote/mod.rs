@@ -87,8 +87,6 @@ pub struct RemoteStatus {
     pub cursor: bool,
     pub devices: Vec<PairedDevice>,
     pub relay: RelaySettings,
-    /// What the relay is unless another is chosen.
-    pub public_relay: &'static str,
     pub error: Option<String>,
 }
 
@@ -174,7 +172,6 @@ impl RemoteControl {
             cursor,
             devices: devices.into_iter().map(Into::into).collect(),
             relay,
-            public_relay: crate::store::PUBLIC_RELAY_URL,
             error: state.error.clone(),
         })
     }
@@ -575,14 +572,22 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_computer_that_never_chose_a_relay_uses_the_public_one_and_none_once_cleared() {
+    async fn a_computer_that_never_chose_a_relay_uses_none_and_accepts_a_custom_one() {
         let directory = tempfile::tempdir().unwrap();
         let url = format!("sqlite://{}", directory.path().join("state.db").display());
         let store = Store::connect(&url).await.unwrap();
         let first = store.relay_settings().await.unwrap();
-        assert_eq!(first.address, crate::store::PUBLIC_RELAY_URL);
+        assert!(first.address.is_empty());
         assert!(first.token.is_empty());
-        assert!(relay_of(&first).unwrap().check().is_ok());
+        assert!(relay_of(&first).is_none());
+        let custom = RelaySettings {
+            address: "https://relay.example.com".into(),
+            token: "secret".into(),
+        };
+        store.set_relay_settings(&custom).await.unwrap();
+        let saved = store.relay_settings().await.unwrap();
+        assert_eq!(saved, custom);
+        assert!(relay_of(&saved).unwrap().check().is_ok());
         store.set_relay_settings(&no_relay()).await.unwrap();
         let cleared = store.relay_settings().await.unwrap();
         assert!(relay_of(&cleared).is_none());

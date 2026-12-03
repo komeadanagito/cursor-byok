@@ -313,8 +313,7 @@ export function installDemoApi() {
         },
         cursor: remoteEnabled,
         devices: [],
-        relay: { address: "https://relay-hk1.baocode.dev", token: "" },
-        public_relay: "https://relay-hk1.baocode.dev",
+        relay: { address: "", token: "" },
         error: null,
       });
     }

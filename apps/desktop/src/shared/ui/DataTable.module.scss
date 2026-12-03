@@ -20,6 +20,7 @@
   background: var(--vscode-editorWidget-background);
   border: 1px solid var(--vscode-sideBar-border);
   border-radius: var(--oa-card-radius);
+  box-shadow: var(--q-card-shadow);
 }
 
 .viewport {
@@ -72,6 +73,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     border-bottom: 1px solid var(--vscode-sideBar-border);
+    font-variant-numeric: tabular-nums;
   }
 
   th {
@@ -80,9 +82,9 @@
     z-index: 2;
     height: 33px;
     color: var(--vscode-descriptionForeground);
-    background: var(--vscode-editor-background);
+    background: var(--q-table-header-bg);
     font-size: type.$font-size-xs;
-    font-weight: 400;
+    font-weight: 500;
   }
 
   tbody tr:hover td {

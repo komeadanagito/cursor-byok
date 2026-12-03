@@ -8,10 +8,14 @@
   overflow: hidden;
   background: var(--vscode-input-background);
   border: 1px solid var(--vscode-input-border, transparent);
-  border-radius: 5px;
+  border-radius: var(--q-radius-input);
+  transition: background-color 160ms ease, border-color 160ms ease;
 
   &:focus-within,
-  &[data-open] { border-color: var(--vscode-focusBorder); }
+  &[data-open] {
+    background: var(--vscode-editorWidget-background);
+    border-color: var(--vscode-focusBorder);
+  }
   &[data-disabled] { opacity: 0.55; }
 }
 
@@ -60,11 +64,19 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  padding: 4px;
-  background: var(--vscode-dropdown-background);
-  border: 1px solid var(--vscode-dropdown-border);
+  padding: 5px;
+  background: var(--q-glass-bg);
+  border: 1px solid var(--q-glass-border);
   border-radius: var(--oa-overlay-radius);
-  box-shadow: var(--oa-dropdown-shadow);
+  box-shadow: var(--q-glass-shadow), var(--q-glass-rim);
+  backdrop-filter: var(--q-glass-blur);
+  -webkit-backdrop-filter: var(--q-glass-blur);
+}
+
+@supports not (backdrop-filter: blur(1px)) {
+  .menu {
+    background: var(--vscode-editorWidget-background);
+  }
 }
 
 .listFrame,

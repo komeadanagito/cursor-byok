@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import appIcon from "../../src-tauri/icons/32x32.png";
 import { currentAppVersion } from "../shared/native/appLifecycle";
 import type { DesktopPlatform } from "../shared/native/platform";
 import { WindowControls } from "./WindowControls";
@@ -29,9 +28,23 @@ export function AppHeader({ platform, nativeDesktop }: AppHeaderProps) {
     <div className={styles.uiLayer}>
       {showMacTrafficLights && <MacTrafficLights />}
       {showNativeUi && <>
-        <div className={styles.identity} aria-label="Cursor BYOK">
-          <img src={appIcon} alt="" />
-          <span>{t("Cursor 助手 v{version}", { version })}</span>
+        <div className={styles.identity} aria-label="QueryOne-Byok">
+          <svg className={styles.brandIcon} viewBox="0 0 32 32" aria-hidden="true">
+            <rect width="32" height="32" rx="8" fill="#141923" />
+            <text
+              x="16"
+              y="22.5"
+              textAnchor="middle"
+              fill="#ffffff"
+              fontFamily="Georgia, 'Times New Roman', serif"
+              fontSize="20"
+              fontStyle="italic"
+              fontWeight="700"
+            >
+              Q
+            </text>
+          </svg>
+          <span>{`QueryOne-Byok v${version}`}</span>
         </div>
         <WindowControls />
       </>}

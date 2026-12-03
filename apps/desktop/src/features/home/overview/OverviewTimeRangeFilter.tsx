@@ -41,10 +41,35 @@ export function OverviewTimeRangeFilter({ value, quick, customOpen, customStart,
     { value: "four-hours", label: t("近4小时") },
     { value: "twenty-four-hours", label: t("近24小时") },
   ];
+  const presetsRef = useRef<HTMLDivElement>(null);
   const customButton = useRef<HTMLButtonElement>(null);
   const popover = useRef<HTMLDivElement>(null);
   const popoverId = useId();
   const [position, setPosition] = useState({ left: 0, top: 0, width: 300, maxHeight: 480 });
+  const [thumb, setThumb] = useState({ x: 0, width: 0, ready: false });
+
+  useLayoutEffect(() => {
+    const container = presetsRef.current;
+    if (!container) return;
+    const measure = () => {
+      const active = container.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
+      if (!active) {
+        setThumb((current) => (current.ready ? { ...current, ready: false } : current));
+        return;
+      }
+      const nextX = active.offsetLeft;
+      const nextWidth = active.offsetWidth;
+      setThumb((current) =>
+        current.ready && current.x === nextX && current.width === nextWidth
+          ? current
+          : { x: nextX, width: nextWidth, ready: true },
+      );
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [value, presets.length]);
 
   useLayoutEffect(() => {
     if (!customOpen || !customButton.current || !popover.current) return;
@@ -74,7 +99,16 @@ export function OverviewTimeRangeFilter({ value, quick, customOpen, customStart,
   const parsedEnd = parseTimeInput(customEnd);
   const customValid = parsedStart !== null && parsedEnd !== null && parsedStart < parsedEnd;
   return <div className={styles.root} aria-label={t("概览时间范围")}>
-    <div className={styles.presets}>
+    <div className={styles.presets} ref={presetsRef}>
+      <span
+        className={styles.presetsThumb}
+        aria-hidden="true"
+        style={{
+          opacity: thumb.ready ? 1 : 0,
+          width: `${thumb.width}px`,
+          transform: `translate3d(${thumb.x}px, 0, 0)`,
+        }}
+      />
       {presets.map((preset) => <button
         key={preset.value}
         type="button"

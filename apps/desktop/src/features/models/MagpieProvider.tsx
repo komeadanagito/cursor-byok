@@ -226,10 +226,10 @@ function RenameGroupModal({ open, catalog, busy, onClose, onSubmit }: {
     }
   }, [open, catalog]);
   return <Modal open={open} title={t("渠道设置")} busy={busy} onClose={onClose} onSubmit={() => onSubmit(name, imageModel.trim())}>
-    <FormField label={t("渠道名称")} hint={t("这个渠道下的模型在 Cursor 里都归到这个组名下；清空或填 Magpie 恢复默认")}>
+    <FormField label={t("渠道名称")} hint={t("这个渠道下的模型在 Grok Build 里都归到这个组名下；清空或填 Magpie 恢复默认")}>
       <TextInput value={name} placeholder="Magpie" onChange={(event) => setName(event.target.value)} />
     </FormField>
-    <FormField label={t("默认生图模型")} hint={t("Cursor 的 GenerateImage 工具用它出图；清空关闭生图")}>
+    <FormField label={t("默认生图模型")} hint={t("Grok Build 的 GenerateImage 工具用它出图；清空关闭生图")}>
       <TextInput value={imageModel} placeholder="gpt-image-1.5" onChange={(event) => setImageModel(event.target.value)} />
     </FormField>
   </Modal>;

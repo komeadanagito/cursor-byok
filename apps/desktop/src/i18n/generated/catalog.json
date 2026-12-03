@@ -12,6 +12,18 @@
         }
       ]
     },
+    "0058eaa1f37bfa26": {
+      "source": "Grok Build 接管已生效；添加模型配置后即可使用 BYOK 模型。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/CursorGates.tsx",
+          "line": 37,
+          "column": 12
+        }
+      ]
+    },
     "00929f23850e4ff0": {
       "source": "成功调用：{count}",
       "kind": "template",
@@ -106,7 +118,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 188,
+          "line": 187,
           "column": 82
         },
         {
@@ -145,18 +157,6 @@
           "file": "features/models/CursorSettingsPage.tsx",
           "line": 168,
           "column": 27
-        }
-      ]
-    },
-    "064d5346ac53f298": {
-      "source": "在 Cursor BYOK App 里扫码。10 分钟内有效，只能配对一台手机；拿到它的人可以操作你的 Cursor，不要转发。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 104,
-          "column": 84
         }
       ]
     },
@@ -262,9 +262,26 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 87,
-          "column": 29
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 196,
+          "column": 30
+        },
+        {
+          "file": "shell/AppLayout.tsx",
+          "line": 91,
+          "column": 45
+        }
+      ]
+    },
+    "0bab4cf8a3ac7cbe": {
+      "source": "这个渠道下的模型在 Grok Build 里都归到这个组名下；清空或填 Magpie 恢复默认",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/MagpieProvider.tsx",
+          "line": 229,
+          "column": 40
         }
       ]
     },
@@ -326,7 +343,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 105,
+          "line": 104,
           "column": 38
         }
       ]
@@ -374,7 +391,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 288,
+          "line": 286,
           "column": 26
         }
       ]
@@ -412,14 +429,14 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 91,
-          "column": 20
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 117,
+          "column": 22
         },
         {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 94,
-          "column": 24
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 119,
+          "column": 26
         }
       ]
     },
@@ -570,18 +587,6 @@
         }
       ]
     },
-    "13a9ac7a68c5fd96": {
-      "source": "CA 仅保存在本机，用于安全解析 Cursor 的 HTTPS 请求。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/CursorGates.tsx",
-          "line": 21,
-          "column": 65
-        }
-      ]
-    },
     "13b61c5f697b6700": {
       "source": "缓存命中率",
       "kind": "text",
@@ -676,15 +681,15 @@
         }
       ]
     },
-    "18012c3a5d4cf60e": {
-      "source": "Cursor 扩展，安装后重载窗口生效",
+    "1704b518723b469a": {
+      "source": "自定义 iroh 中继",
       "kind": "text",
       "placeholders": [],
       "refs": [
         {
-          "file": "features/plugins/WorkspaceSearchEntry.tsx",
-          "line": 82,
-          "column": 9
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 399,
+          "column": 22
         }
       ]
     },
@@ -842,9 +847,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 210,
-          "column": 25
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 336,
+          "column": 31
         }
       ]
     },
@@ -867,7 +872,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 292,
+          "line": 290,
           "column": 131
         }
       ]
@@ -898,6 +903,18 @@
         }
       ]
     },
+    "1c777d6bffb141f8": {
+      "source": "配对的手机可以让 Grok Build 在这台电脑上运行命令。QueryOne-Byok 接管 Grok Build 期间，Grok Build 自带的远程控制一直由 QueryOne-Byok 应答。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 191,
+          "column": 10
+        }
+      ]
+    },
     "1cb7e646ac883fb2": {
       "source": "代理端口",
       "kind": "text",
@@ -905,30 +922,18 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 75,
+          "line": 74,
           "column": 42
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 193,
+          "line": 192,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 220,
+          "line": 219,
           "column": 58
-        }
-      ]
-    },
-    "1cc261361b1d391b": {
-      "source": "这个渠道下的模型在 Cursor 里都归到这个组名下；清空或填 Magpie 恢复默认",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/MagpieProvider.tsx",
-          "line": 229,
-          "column": 40
         }
       ]
     },
@@ -1055,7 +1060,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 264,
+          "line": 262,
           "column": 43
         }
       ]
@@ -1078,9 +1083,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 87,
-          "column": 170
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 109,
+          "column": 14
         }
       ]
     },
@@ -1091,7 +1096,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 130,
+          "line": 129,
           "column": 15
         }
       ]
@@ -1115,7 +1120,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 315,
+          "line": 313,
           "column": 24
         }
       ]
@@ -1210,18 +1215,6 @@
         }
       ]
     },
-    "296da37506328d89": {
-      "source": "关闭接管Cursor",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 51,
-          "column": 43
-        }
-      ]
-    },
     "29764f6369857dc8": {
       "source": "末块 +{time}",
       "kind": "template",
@@ -1257,20 +1250,6 @@
           "file": "features/settings/MigrationSettingsCard.tsx",
           "line": 68,
           "column": 19
-        }
-      ]
-    },
-    "2b85ce5f5ac29e54": {
-      "source": "登录 QueryOne 账号后，手机浏览器可通过 {url} 直接访问这台电脑（无需 cloudflared）。",
-      "kind": "template",
-      "placeholders": [
-        "url"
-      ],
-      "refs": [
-        {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 203,
-          "column": 17
         }
       ]
     },
@@ -1310,7 +1289,7 @@
       "refs": [
         {
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
-          "line": 125,
+          "line": 159,
           "column": 105
         },
         {
@@ -1334,6 +1313,11 @@
           "column": 70
         },
         {
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 186,
+          "column": 22
+        },
+        {
           "file": "features/settings/CommitSettingsCard.tsx",
           "line": 169,
           "column": 78
@@ -1354,18 +1338,13 @@
           "column": 66
         },
         {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 114,
-          "column": 86
-        },
-        {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 184,
+          "line": 183,
           "column": 81
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 307,
+          "line": 305,
           "column": 22
         },
         {
@@ -1390,20 +1369,8 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 122,
+          "line": 170,
           "column": 20
-        }
-      ]
-    },
-    "2cdf7d3275016cc2": {
-      "source": "关闭接管Cursor？",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 346,
-          "column": 14
         }
       ]
     },
@@ -1447,6 +1414,18 @@
           "file": "features/models/MagpieProvider.tsx",
           "line": 129,
           "column": 37
+        }
+      ]
+    },
+    "2deb75f492ce48c7": {
+      "source": "输入账号密码",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 351,
+          "column": 30
         }
       ]
     },
@@ -1509,8 +1488,22 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 154,
+          "line": 153,
           "column": 15
+        }
+      ]
+    },
+    "2f52614ee5ac825c": {
+      "source": "QueryOne 浏览器中继账号 · {server}",
+      "kind": "template",
+      "placeholders": [
+        "server"
+      ],
+      "refs": [
+        {
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 275,
+          "column": 23
         }
       ]
     },
@@ -1550,7 +1543,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 121,
+          "line": 169,
           "column": 14
         }
       ]
@@ -1647,15 +1640,27 @@
         }
       ]
     },
-    "30b1607cf0c59c0c": {
-      "source": "配对的手机可以让 Cursor 在这台电脑上运行命令。Cursor BYOK 接管 Cursor 期间，Cursor 自带的远程控制一直由 Cursor BYOK 应答。",
+    "31a9f5e75b069b51": {
+      "source": "装好扩展就会自动连接，不用配对。Grok Build 会自己打开网页，或把你已打开的网页放进蓝色「Grok Build」标签组；拖出标签组就收回了。",
       "kind": "text",
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 116,
-          "column": 8
+          "file": "features/settings/BrowserDevToolsCard.tsx",
+          "line": 47,
+          "column": 19
+        }
+      ]
+    },
+    "31abd0c78725c36b": {
+      "source": "主模型能识图时直接使用原图。纯文本模型默认由 Grok Build 识图，也可指定视觉模型或 MCP。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/VisionSettingsCard.tsx",
+          "line": 64,
+          "column": 19
         }
       ]
     },
@@ -1693,18 +1698,6 @@
         }
       ]
     },
-    "32c72a94d460b1b9": {
-      "source": "Cursor 原生识图",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/VisionSettingsCard.tsx",
-          "line": 30,
-          "column": 31
-        }
-      ]
-    },
     "346ff60e6c7c5181": {
       "source": "读取中…",
       "kind": "text",
@@ -1722,7 +1715,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 249,
+          "line": 247,
           "column": 27
         }
       ]
@@ -1775,6 +1768,18 @@
         }
       ]
     },
+    "372de251576d4cc0": {
+      "source": "重载 Grok Build 窗口后生效",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/plugins/WorkspaceSearchEntry.tsx",
+          "line": 81,
+          "column": 9
+        }
+      ]
+    },
     "378bb0eec39fa8a2": {
       "source": "最后一页",
       "kind": "text",
@@ -1814,7 +1819,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 317,
+          "line": 315,
           "column": 42
         }
       ]
@@ -1886,7 +1891,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 299,
+          "line": 297,
           "column": 14
         }
       ]
@@ -1920,20 +1925,8 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 249,
+          "line": 247,
           "column": 39
-        }
-      ]
-    },
-    "3b0437d0883e53e9": {
-      "source": "重载 Cursor 窗口后生效",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/WorkspaceSearchEntry.tsx",
-          "line": 81,
-          "column": 9
         }
       ]
     },
@@ -1955,9 +1948,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 177,
-          "column": 62
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 278,
+          "column": 66
         }
       ]
     },
@@ -2009,12 +2002,12 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 256,
+          "line": 254,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 262,
+          "line": 260,
           "column": 26
         }
       ]
@@ -2036,6 +2029,18 @@
         }
       ]
     },
+    "3e71196ff3210479": {
+      "source": "扫码配对",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 144,
+          "column": 18
+        }
+      ]
+    },
     "3f024307eca66962": {
       "source": "已导出到 {path}",
       "kind": "template",
@@ -2047,6 +2052,30 @@
           "file": "features/plugins/WorkspaceSearchEntry.tsx",
           "line": 56,
           "column": 26
+        }
+      ]
+    },
+    "3f06ed8f8c380da3": {
+      "source": "登录中…",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 363,
+          "column": 23
+        }
+      ]
+    },
+    "3f35a6fd43b36a2c": {
+      "source": "控制 Grok Build TAB 相关接口的连接方式。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/TabSettingsCard.tsx",
+          "line": 52,
+          "column": 21
         }
       ]
     },
@@ -2095,9 +2124,9 @@
           "column": 82
         },
         {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 257,
-          "column": 34
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 404,
+          "column": 38
         }
       ]
     },
@@ -2120,7 +2149,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 161,
+          "line": 160,
           "column": 66
         }
       ]
@@ -2132,20 +2161,8 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 282,
+          "line": 280,
           "column": 52
-        }
-      ]
-    },
-    "413068f0bf1ee31d": {
-      "source": "手机和电脑不在同一网络时，由 BaoCode 的公共中继转发，它读不到对话内容。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 242,
-          "column": 13
         }
       ]
     },
@@ -2532,7 +2549,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 89,
+          "line": 137,
           "column": 67
         }
       ]
@@ -2546,6 +2563,18 @@
           "file": "features/calls/CallList.tsx",
           "line": 120,
           "column": 150
+        }
+      ]
+    },
+    "4d765f8c22e9e2b9": {
+      "source": "Grok Build 官方",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallDetails.tsx",
+          "line": 41,
+          "column": 50
         }
       ]
     },
@@ -2596,14 +2625,14 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 250,
-          "column": 18
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 395,
+          "column": 24
         },
         {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 254,
-          "column": 28
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 403,
+          "column": 32
         }
       ]
     },
@@ -2614,8 +2643,13 @@
       "refs": [
         {
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
-          "line": 92,
+          "line": 126,
           "column": 9
+        },
+        {
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 405,
+          "column": 41
         },
         {
           "file": "features/settings/ProxySettingsCard.tsx",
@@ -2626,11 +2660,6 @@
           "file": "features/settings/ProxySettingsCard.tsx",
           "line": 46,
           "column": 166
-        },
-        {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 256,
-          "column": 37
         },
         {
           "file": "features/settings/TabSettingsCard.tsx",
@@ -2677,7 +2706,7 @@
       "refs": [
         {
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
-          "line": 122,
+          "line": 156,
           "column": 70
         }
       ]
@@ -2694,7 +2723,7 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 109,
+          "line": 157,
           "column": 51
         }
       ]
@@ -2718,7 +2747,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 182,
+          "line": 181,
           "column": 26
         }
       ]
@@ -2816,21 +2845,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 194,
-          "column": 96
-        }
-      ]
-    },
-    "57369b699f4ea3ea": {
-      "source": "请输入 QueryOne 两步验证码完成绑定。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 186,
-          "column": 19
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 330,
+          "column": 18
         }
       ]
     },
@@ -2851,7 +2868,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 242,
+          "line": 240,
           "column": 78
         }
       ]
@@ -2899,7 +2916,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 246,
+          "line": 244,
           "column": 21
         }
       ]
@@ -2970,14 +2987,14 @@
           "column": 72
         },
         {
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 260,
+          "column": 29
+        },
+        {
           "file": "features/settings/BrowserDevToolsCard.tsx",
           "line": 49,
           "column": 86
-        },
-        {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 169,
-          "column": 29
         }
       ]
     },
@@ -2999,9 +3016,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 190,
-          "column": 27
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 314,
+          "column": 31
         }
       ]
     },
@@ -3014,20 +3031,6 @@
           "file": "features/plugins/PluginManagementPage.tsx",
           "line": 310,
           "column": 7
-        }
-      ]
-    },
-    "5d59857bf039cac9": {
-      "source": "Cursor 助手 v{version}",
-      "kind": "template",
-      "placeholders": [
-        "version"
-      ],
-      "refs": [
-        {
-          "file": "shell/AppHeader.tsx",
-          "line": 34,
-          "column": 18
         }
       ]
     },
@@ -3132,7 +3135,7 @@
       "refs": [
         {
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
-          "line": 113,
+          "line": 147,
           "column": 56
         }
       ]
@@ -3143,9 +3146,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 111,
-          "column": 86
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 172,
+          "column": 96
         }
       ]
     },
@@ -3208,7 +3211,7 @@
       "refs": [
         {
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
-          "line": 126,
+          "line": 160,
           "column": 109
         }
       ]
@@ -3237,6 +3240,11 @@
           "file": "features/plugins/PluginResourcePanels.tsx",
           "line": 210,
           "column": 30
+        },
+        {
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 288,
+          "column": 36
         }
       ]
     },
@@ -3261,7 +3269,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 679,
+          "line": 678,
           "column": 43
         }
       ]
@@ -3333,18 +3341,6 @@
         }
       ]
     },
-    "656ab25e264cc4e4": {
-      "source": "还没有可供 Cursor 使用的模型",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/CursorGates.tsx",
-          "line": 36,
-          "column": 14
-        }
-      ]
-    },
     "65cb9a7b4f620b6b": {
       "source": "提示词 {tokens}",
       "kind": "template",
@@ -3407,7 +3403,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 105,
+          "line": 104,
           "column": 55
         }
       ]
@@ -3448,7 +3444,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 55,
+          "line": 93,
           "column": 47
         }
       ]
@@ -3484,7 +3480,7 @@
       "refs": [
         {
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
-          "line": 121,
+          "line": 155,
           "column": 21
         }
       ]
@@ -3570,9 +3566,9 @@
       ],
       "refs": [
         {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 98,
-          "column": 59
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 137,
+          "column": 14
         }
       ]
     },
@@ -3641,7 +3637,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 172,
+          "line": 171,
           "column": 16
         }
       ]
@@ -3658,15 +3654,15 @@
         }
       ]
     },
-    "75797fd6edec404b": {
-      "source": "主模型能识图时直接使用原图。纯文本模型默认由 Cursor 识图，也可指定视觉模型或 MCP。",
+    "7529641dcf3cc104": {
+      "source": "Grok Build 的 GenerateImage 工具用它出图；清空关闭生图",
       "kind": "text",
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/VisionSettingsCard.tsx",
-          "line": 64,
-          "column": 19
+          "file": "features/models/MagpieProvider.tsx",
+          "line": 232,
+          "column": 42
         }
       ]
     },
@@ -3694,6 +3690,18 @@
         }
       ]
     },
+    "768c496ff79e9457": {
+      "source": "关闭接管 Grok Build？",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/CursorSettingsPage.tsx",
+          "line": 346,
+          "column": 14
+        }
+      ]
+    },
     "77c9e582e85583af": {
       "source": "测试失败",
       "kind": "text",
@@ -3706,6 +3714,18 @@
         }
       ]
     },
+    "78649e73e8cf3f59": {
+      "source": "CA 仅保存在本机，用于安全解析 Grok Build 的 HTTPS 请求。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/CursorGates.tsx",
+          "line": 21,
+          "column": 65
+        }
+      ]
+    },
     "788db1cfec2a3db5": {
       "source": "主题",
       "kind": "text",
@@ -3713,7 +3733,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 274,
+          "line": 272,
           "column": 26
         }
       ]
@@ -3727,6 +3747,18 @@
           "file": "features/calls/ModelPricesCard.tsx",
           "line": 130,
           "column": 38
+        }
+      ]
+    },
+    "78ff877d9636b56b": {
+      "source": "Grok Build 原生识图",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/VisionSettingsCard.tsx",
+          "line": 30,
+          "column": 31
         }
       ]
     },
@@ -3749,7 +3781,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 674,
+          "line": 673,
           "column": 43
         }
       ]
@@ -3773,7 +3805,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 308,
+          "line": 306,
           "column": 23
         }
       ]
@@ -3876,7 +3908,7 @@
       "refs": [
         {
           "file": "App.tsx",
-          "line": 63,
+          "line": 65,
           "column": 21
         }
       ]
@@ -3888,7 +3920,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 148,
+          "line": 147,
           "column": 83
         }
       ]
@@ -3914,6 +3946,18 @@
           "file": "features/settings/ExternalApiSettingsCard.tsx",
           "line": 29,
           "column": 15
+        }
+      ]
+    },
+    "7f2d0739a240dc51": {
+      "source": "验证中…",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 327,
+          "column": 25
         }
       ]
     },
@@ -3975,7 +4019,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 611,
+          "line": 610,
           "column": 21
         }
       ]
@@ -3992,15 +4036,15 @@
         }
       ]
     },
-    "835393b2b33bb979": {
-      "source": "装好扩展就会自动连接，不用配对。Cursor 会自己打开网页，或把你已打开的网页放进蓝色「Cursor」标签组；拖出标签组就收回了。",
+    "826cb162a1466c1e": {
+      "source": "关闭后将移除 Grok Build 本地代理配置。如果你需要登陆官方账号，通常不需要关闭操作，推荐直接登陆你的账号即可(byok模型与官方账号的模型已支持无缝衔接)，是否继续关闭并清理代理？",
       "kind": "text",
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/BrowserDevToolsCard.tsx",
-          "line": 47,
-          "column": 19
+          "file": "features/models/CursorSettingsPage.tsx",
+          "line": 355,
+          "column": 11
         }
       ]
     },
@@ -4104,6 +4148,18 @@
         }
       ]
     },
+    "85bbcbbd6b4d2fdd": {
+      "source": "Grok Build 已连接",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 132,
+          "column": 31
+        }
+      ]
+    },
     "864597982c308d72": {
       "source": "已开启静默启动",
       "kind": "text",
@@ -4140,18 +4196,6 @@
         }
       ]
     },
-    "8716e1344b0daddb": {
-      "source": "Cursor 官方",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/calls/CallDetails.tsx",
-          "line": 41,
-          "column": 50
-        }
-      ]
-    },
     "878a8ab176429a86": {
       "source": "查看说明",
       "kind": "text",
@@ -4184,7 +4228,7 @@
         {
           "file": "features/models/CursorModelEditor.tsx",
           "line": 164,
-          "column": 349
+          "column": 353
         }
       ]
     },
@@ -4251,6 +4295,18 @@
         }
       ]
     },
+    "8be184e80f615141": {
+      "source": "Grok Build 使用的本地代理端口；填写 0 时启动时随机选择。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 193,
+          "column": 21
+        }
+      ]
+    },
     "8cbcf741e727dbf7": {
       "source": "模型配置",
       "kind": "text",
@@ -4258,7 +4314,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 51,
+          "line": 88,
           "column": 29
         }
       ]
@@ -4270,7 +4326,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 245,
+          "line": 243,
           "column": 22
         }
       ]
@@ -4281,9 +4337,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 114,
-          "column": 109
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 187,
+          "column": 23
         }
       ]
     },
@@ -4313,18 +4369,11 @@
           "file": "features/plugins/PluginResourcePanels.tsx",
           "line": 210,
           "column": 19
-        }
-      ]
-    },
-    "8f9b0d6cc477d334": {
-      "source": "控制 Cursor TAB 相关接口的连接方式。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
+        },
         {
-          "file": "features/settings/TabSettingsCard.tsx",
-          "line": 52,
-          "column": 21
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 288,
+          "column": 25
         }
       ]
     },
@@ -4334,8 +4383,8 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 170,
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 261,
           "column": 9
         }
       ]
@@ -4373,7 +4422,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 49,
+          "line": 86,
           "column": 39
         }
       ]
@@ -4397,7 +4446,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 164,
+          "line": 163,
           "column": 7
         }
       ]
@@ -4428,8 +4477,20 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 109,
+          "line": 157,
           "column": 62
+        }
+      ]
+    },
+    "93cb66d60a88f7e7": {
+      "source": "应用于该分组下的全部模型，并作为 Grok Build 模型选择器中的徽章标签；清空则恢复显示服务器域名。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/CursorSettingsPage.tsx",
+          "line": 368,
+          "column": 44
         }
       ]
     },
@@ -4510,18 +4571,6 @@
         }
       ]
     },
-    "962baf8b0d5fda49": {
-      "source": "未检测到 Cursor 命令行，无法自动安装；可另存 VSIX 后在 Cursor 里手动安装。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/WorkspaceSearchEntry.tsx",
-          "line": 79,
-          "column": 7
-        }
-      ]
-    },
     "966498853d801a52": {
       "source": "TAB 选择",
       "kind": "text",
@@ -4573,15 +4622,15 @@
         }
       ]
     },
-    "96f7642963ca0dbf": {
-      "source": "开启接管Cursor",
+    "96e4bc57e8d12383": {
+      "source": "用手机相机扫码并在浏览器登录同一 QueryOne 账号。10 分钟内有效，只能配对一台手机；拿到它的人可以操作你的 Grok Build，不要转发。",
       "kind": "text",
       "placeholders": [],
       "refs": [
         {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 51,
-          "column": 61
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 149,
+          "column": 112
         }
       ]
     },
@@ -4690,8 +4739,20 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 127,
+          "line": 175,
           "column": 11
+        }
+      ]
+    },
+    "9b67a06aba45b1e5": {
+      "source": "还没有可供 Grok Build 使用的模型",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/CursorGates.tsx",
+          "line": 36,
+          "column": 14
         }
       ]
     },
@@ -4704,18 +4765,6 @@
           "file": "features/plugins/PluginResourcePanels.tsx",
           "line": 217,
           "column": 147
-        }
-      ]
-    },
-    "9bb8f8d13651f879": {
-      "source": "安装完成，重载 Cursor 窗口后生效",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/WorkspaceSearchEntry.tsx",
-          "line": 50,
-          "column": 15
         }
       ]
     },
@@ -4771,9 +4820,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 251,
-          "column": 47
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 400,
+          "column": 51
         }
       ]
     },
@@ -4813,7 +4862,7 @@
       "refs": [
         {
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
-          "line": 121,
+          "line": 155,
           "column": 70
         }
       ]
@@ -4841,6 +4890,18 @@
           "file": "features/plugins/PluginManagementPage.tsx",
           "line": 351,
           "column": 30
+        }
+      ]
+    },
+    "9ef43df775cf0141": {
+      "source": "遥控已关闭",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 124,
+          "column": 37
         }
       ]
     },
@@ -4875,7 +4936,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 253,
+          "line": 251,
           "column": 26
         }
       ]
@@ -4911,7 +4972,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 67,
+          "line": 66,
           "column": 34
         }
       ]
@@ -4948,9 +5009,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 262,
-          "column": 25
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 411,
+          "column": 31
         }
       ]
     },
@@ -4999,6 +5060,11 @@
           "column": 193
         },
         {
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 417,
+          "column": 91
+        },
+        {
           "file": "features/settings/CommitSettingsCard.tsx",
           "line": 171,
           "column": 36
@@ -5019,13 +5085,8 @@
           "column": 103
         },
         {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 268,
-          "column": 85
-        },
-        {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 185,
+          "line": 184,
           "column": 133
         },
         {
@@ -5101,8 +5162,8 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 243,
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 390,
           "column": 13
         }
       ]
@@ -5113,8 +5174,8 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 244,
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 391,
           "column": 10
         }
       ]
@@ -5152,7 +5213,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 123,
+          "line": 171,
           "column": 21
         }
       ]
@@ -5163,6 +5224,11 @@
       "placeholders": [],
       "refs": [
         {
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 347,
+          "column": 31
+        },
+        {
           "file": "features/settings/ProxySettingsCard.tsx",
           "line": 63,
           "column": 24
@@ -5171,11 +5237,6 @@
           "file": "features/settings/ProxySettingsCard.tsx",
           "line": 75,
           "column": 50
-        },
-        {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 213,
-          "column": 25
         }
       ]
     },
@@ -5214,6 +5275,18 @@
           "file": "features/models/CursorSettingsPage.tsx",
           "line": 357,
           "column": 715
+        }
+      ]
+    },
+    "a6b4fcf58d88ca09": {
+      "source": "隧道已连接",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 101,
+          "column": 7
         }
       ]
     },
@@ -5290,8 +5363,8 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 169,
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 260,
           "column": 40
         }
       ]
@@ -5313,6 +5386,18 @@
         }
       ]
     },
+    "a99efb64683ed100": {
+      "source": "登录系统后自动启动 QueryOne-Byok。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/AppLifecycleSettingsCard.tsx",
+          "line": 116,
+          "column": 17
+        }
+      ]
+    },
     "a9ab292ea9feecdc": {
       "source": "上游",
       "kind": "text",
@@ -5322,6 +5407,18 @@
           "file": "features/calls/CallDetails.tsx",
           "line": 39,
           "column": 6
+        }
+      ]
+    },
+    "aa7beeb2f9ba6f59": {
+      "source": "关闭接管 Grok Build",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/CursorSettingsPage.tsx",
+          "line": 51,
+          "column": 43
         }
       ]
     },
@@ -5391,7 +5488,7 @@
         {
           "file": "features/models/CursorModelEditor.tsx",
           "line": 164,
-          "column": 132
+          "column": 136
         }
       ]
     },
@@ -5479,12 +5576,12 @@
       "refs": [
         {
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
-          "line": 94,
+          "line": 128,
           "column": 28
         },
         {
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
-          "line": 94,
+          "line": 128,
           "column": 89
         },
         {
@@ -5494,13 +5591,25 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 133,
+          "line": 181,
           "column": 64
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 133,
+          "line": 181,
           "column": 125
+        }
+      ]
+    },
+    "afd4b783536b8297": {
+      "source": "收起",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 145,
+          "column": 74
         }
       ]
     },
@@ -5537,18 +5646,6 @@
           "file": "features/settings/TabSettingsCard.tsx",
           "line": 59,
           "column": 41
-        }
-      ]
-    },
-    "b16c3b2ecedd6fe1": {
-      "source": "Cursor 接管已生效；添加模型配置后即可使用 BYOK 模型。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/CursorGates.tsx",
-          "line": 37,
-          "column": 12
         }
       ]
     },
@@ -5691,8 +5788,20 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 161,
+          "line": 160,
           "column": 45
+        }
+      ]
+    },
+    "b68ad678a55b7918": {
+      "source": "固定访问地址",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 283,
+          "column": 50
         }
       ]
     },
@@ -5722,6 +5831,18 @@
         }
       ]
     },
+    "b78acea0d55d9a1c": {
+      "source": "在 QueryOne-Byok App 里扫码。10 分钟内有效，只能配对一台手机；拿到它的人可以操作你的 Grok Build，不要转发。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 150,
+          "column": 90
+        }
+      ]
+    },
     "b79354009c614ae9": {
       "source": "统计数据",
       "kind": "text",
@@ -5729,7 +5850,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 291,
+          "line": 289,
           "column": 22
         }
       ]
@@ -5862,30 +5983,6 @@
         }
       ]
     },
-    "bb2b7736433ae867": {
-      "source": "Cursor 追踪",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/calls/CallDetails.tsx",
-          "line": 99,
-          "column": 52
-        }
-      ]
-    },
-    "bb2f248839c6f64b": {
-      "source": "还没有连上 Cursor。在 Cursor 里打开 Agents Window，可以最小化，不要关闭；还连不上就重启一次 Cursor。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 100,
-          "column": 10
-        }
-      ]
-    },
     "bb4e1ee4a6ae46df": {
       "source": "调用记录 {calls} 条 · 追踪记录 {traces} 条",
       "kind": "template",
@@ -5896,7 +5993,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 292,
+          "line": 290,
           "column": 31
         }
       ]
@@ -5908,7 +6005,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 282,
+          "line": 280,
           "column": 40
         }
       ]
@@ -5961,7 +6058,7 @@
       "refs": [
         {
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
-          "line": 76,
+          "line": 101,
           "column": 51
         }
       ]
@@ -5994,6 +6091,18 @@
           "file": "features/plugins/PluginManagementPage.tsx",
           "line": 318,
           "column": 45
+        }
+      ]
+    },
+    "c0e44fc65bf5b18b": {
+      "source": "Grok Build 追踪",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallDetails.tsx",
+          "line": 99,
+          "column": 52
         }
       ]
     },
@@ -6068,6 +6177,18 @@
         }
       ]
     },
+    "c48387e0a36033d1": {
+      "source": "遥控已开启",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 124,
+          "column": 24
+        }
+      ]
+    },
     "c54863655e879b36": {
       "source": "当前系统不支持插件运行时",
       "kind": "text",
@@ -6077,6 +6198,18 @@
           "file": "features/plugins/PluginManagementPage.tsx",
           "line": 120,
           "column": 11
+        }
+      ]
+    },
+    "c5651c9c9f1ecae0": {
+      "source": "Grok Build 未连接",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 132,
+          "column": 53
         }
       ]
     },
@@ -6098,9 +6231,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 265,
-          "column": 25
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 414,
+          "column": 31
         }
       ]
     },
@@ -6169,7 +6302,7 @@
         },
         {
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
-          "line": 123,
+          "line": 157,
           "column": 77
         }
       ]
@@ -6213,6 +6346,18 @@
         }
       ]
     },
+    "cb93cb537742391e": {
+      "source": "还没有已配对的手机。开启手机遥控后点击右上角「配对手机」扫码即可添加。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 162,
+          "column": 22
+        }
+      ]
+    },
     "cb99f0138b032687": {
       "source": "初始化将下载并安装插件运行时。",
       "kind": "text",
@@ -6231,20 +6376,8 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 193,
-          "column": 81
-        }
-      ]
-    },
-    "cd438b6e6a8d2cec": {
-      "source": "默认（BaoCode）",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 255,
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 327,
           "column": 37
         }
       ]
@@ -6268,12 +6401,12 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 170,
+          "line": 169,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 176,
+          "line": 175,
           "column": 20
         }
       ]
@@ -6285,7 +6418,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 207,
+          "line": 206,
           "column": 21
         }
       ]
@@ -6329,6 +6462,18 @@
         }
       ]
     },
+    "d0e71511c384cc6a": {
+      "source": "Grok Build 扩展，安装后重载窗口生效",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/plugins/WorkspaceSearchEntry.tsx",
+          "line": 82,
+          "column": 9
+        }
+      ]
+    },
     "d1251cd752d4ec25": {
       "source": "留空时使用 adaptive thinking。",
       "kind": "text",
@@ -6360,20 +6505,8 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 163,
+          "line": 162,
           "column": 7
-        }
-      ]
-    },
-    "d2461f463666f476": {
-      "source": "用手机浏览器或 App 查看 Cursor 对话、发消息、批准操作和回答提问。登录 QueryOne 账号绑定电脑后，手机浏览器登录同一账号即可固定访问，不同账号严格隔离。不用的手机在下面移除。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 92,
-          "column": 19
         }
       ]
     },
@@ -6418,18 +6551,6 @@
         }
       ]
     },
-    "d34335433395cd3a": {
-      "source": "登录系统后自动启动 Cursor BYOK。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 116,
-          "column": 17
-        }
-      ]
-    },
     "d3716cc5a2f5a810": {
       "source": "服务器地址",
       "kind": "text",
@@ -6444,18 +6565,6 @@
           "file": "features/models/CursorSettingsPage.tsx",
           "line": 371,
           "column": 27
-        }
-      ]
-    },
-    "d3bd5a313d9a7eab": {
-      "source": "Cursor 的 GenerateImage 工具用它出图；清空关闭生图",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/MagpieProvider.tsx",
-          "line": 232,
-          "column": 42
         }
       ]
     },
@@ -6481,18 +6590,6 @@
         }
       ]
     },
-    "d40d74adf103ffee": {
-      "source": "显示在 Cursor 模型标签和说明中，建议不超过 5 个字。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/CursorModelEditor.tsx",
-          "line": 164,
-          "column": 69
-        }
-      ]
-    },
     "d507652243a2151e": {
       "source": "显示敏感内容",
       "kind": "text",
@@ -6502,6 +6599,18 @@
           "file": "shared/ui/FormControls.tsx",
           "line": 15,
           "column": 95
+        }
+      ]
+    },
+    "d579af1094fd6455": {
+      "source": "未检测到 Grok Build 命令行，无法自动安装；可另存 VSIX 后在 Grok Build 里手动安装。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/plugins/WorkspaceSearchEntry.tsx",
+          "line": 79,
+          "column": 7
         }
       ]
     },
@@ -6557,9 +6666,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 114,
-          "column": 45
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 184,
+          "column": 16
         }
       ]
     },
@@ -6572,18 +6681,6 @@
           "file": "features/models/CursorModelEditor.tsx",
           "line": 174,
           "column": 137
-        }
-      ]
-    },
-    "d71b0171c44b668a": {
-      "source": "关闭后将移除 Cursor 本地代理配置。如果你需要登陆官方账号，通常不需要关闭操作，推荐直接登陆你的账号即可(byok模型与官方账号的模型已支持无缝衔接)，是否继续关闭并清理代理？",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 355,
-          "column": 11
         }
       ]
     },
@@ -6644,8 +6741,8 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 75,
-          "column": 54
+          "line": 113,
+          "column": 67
         }
       ]
     },
@@ -6774,6 +6871,18 @@
         }
       ]
     },
+    "db8c27c9180a4dfa": {
+      "source": "显示在 Grok Build 模型标签和说明中，建议不超过 5 个字。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/CursorModelEditor.tsx",
+          "line": 164,
+          "column": 69
+        }
+      ]
+    },
     "dbd3596e4a86f3c2": {
       "source": "配置模型",
       "kind": "text",
@@ -6798,15 +6907,15 @@
         }
       ]
     },
-    "dcccc3378c1fb512": {
-      "source": "中继服务器",
+    "dcf18d1a16fb30ed": {
+      "source": "开启接管 Grok Build",
       "kind": "text",
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 207,
-          "column": 25
+          "file": "features/models/CursorSettingsPage.tsx",
+          "line": 51,
+          "column": 66
         }
       ]
     },
@@ -6927,12 +7036,12 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 327,
+          "line": 325,
           "column": 30
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 53,
+          "line": 90,
           "column": 29
         }
       ]
@@ -7077,9 +7186,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 103,
-          "column": 51
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 149,
+          "column": 57
         }
       ]
     },
@@ -7128,7 +7237,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 50,
+          "line": 87,
           "column": 44
         }
       ]
@@ -7227,7 +7336,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 81,
+          "line": 80,
           "column": 17
         }
       ]
@@ -7296,6 +7405,18 @@
           "file": "features/calls/CallList.tsx",
           "line": 110,
           "column": 109
+        }
+      ]
+    },
+    "e7675a4365e241ec": {
+      "source": "安装完成，重载 Grok Build 窗口后生效",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/plugins/WorkspaceSearchEntry.tsx",
+          "line": 50,
+          "column": 15
         }
       ]
     },
@@ -7371,20 +7492,8 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 167,
+          "line": 166,
           "column": 26
-        }
-      ]
-    },
-    "eb4a3db23661fb52": {
-      "source": "应用于该分组下的全部模型，并作为 Cursor 模型选择器中的徽章标签；清空则恢复显示服务器域名。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 368,
-          "column": 44
         }
       ]
     },
@@ -7409,6 +7518,18 @@
           "file": "features/plugins/PluginManagementPage.tsx",
           "line": 280,
           "column": 20
+        }
+      ]
+    },
+    "ed269d5a696c695f": {
+      "source": "已配对设备",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 158,
+          "column": 26
         }
       ]
     },
@@ -7467,7 +7588,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 226,
+          "line": 225,
           "column": 16
         }
       ]
@@ -7520,9 +7641,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 216,
-          "column": 89
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 363,
+          "column": 35
         }
       ]
     },
@@ -7586,7 +7707,7 @@
       "refs": [
         {
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
-          "line": 122,
+          "line": 156,
           "column": 21
         }
       ]
@@ -7625,6 +7746,30 @@
         }
       ]
     },
+    "f70c0007f30ff739": {
+      "source": "已绑定",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 99,
+          "column": 7
+        }
+      ]
+    },
+    "f7177ee0a994e45c": {
+      "source": "隧道连接中",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 102,
+          "column": 7
+        }
+      ]
+    },
     "f78265089144369a": {
       "source": "插件配置",
       "kind": "text",
@@ -7637,7 +7782,7 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 54,
+          "line": 92,
           "column": 46
         }
       ]
@@ -7651,7 +7796,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 257,
+          "line": 255,
           "column": 21
         }
       ]
@@ -7675,8 +7820,20 @@
       "refs": [
         {
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
-          "line": 102,
+          "line": 136,
           "column": 19
+        }
+      ]
+    },
+    "f94203fac70b54b9": {
+      "source": "请输入 QueryOne 两步验证码完成这台电脑的绑定。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 307,
+          "column": 16
         }
       ]
     },
@@ -7720,18 +7877,6 @@
           "file": "features/home/charts/DailyTokenUsageChart.tsx",
           "line": 53,
           "column": 25
-        }
-      ]
-    },
-    "fa5b4b8a751c7d1b": {
-      "source": "Cursor 使用的本地代理端口；填写 0 时启动时随机选择。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/SettingsPage.tsx",
-          "line": 194,
-          "column": 21
         }
       ]
     },
@@ -7810,28 +7955,6 @@
         }
       ]
     },
-    "fbea18999de8b305": {
-      "source": "浏览器中继账号",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 173,
-          "column": 18
-        },
-        {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 185,
-          "column": 20
-        },
-        {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 202,
-          "column": 18
-        }
-      ]
-    },
     "fc22d1ab9ac73c6f": {
       "source": "正在检查插件运行时",
       "kind": "text",
@@ -7876,6 +7999,18 @@
         }
       ]
     },
+    "fca1649f68f93deb": {
+      "source": "未绑定账号",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 97,
+          "column": 7
+        }
+      ]
+    },
     "fcd311fd8ad42462": {
       "source": "打开模型列表",
       "kind": "text",
@@ -7894,9 +8029,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 275,
-          "column": 72
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 429,
+          "column": 76
         }
       ]
     },
@@ -7926,18 +8061,6 @@
           "file": "features/home/metrics/HomeMetrics.tsx",
           "line": 89,
           "column": 5
-        }
-      ]
-    },
-    "fd50c8857cd48838": {
-      "source": "用手机相机扫码并在浏览器登录同一 QueryOne 账号。10 分钟内有效，只能配对一台手机；拿到它的人可以操作你的 Cursor，不要转发。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 103,
-          "column": 106
         }
       ]
     },
@@ -8018,7 +8141,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 56,
+          "line": 94,
           "column": 48
         }
       ]
@@ -8030,7 +8153,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 318,
+          "line": 316,
           "column": 38
         }
       ]
@@ -8057,7 +8180,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 185,
+          "line": 184,
           "column": 121
         },
         {
@@ -8086,18 +8209,30 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 76,
+          "line": 75,
           "column": 46
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 206,
+          "line": 205,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 221,
+          "line": 220,
           "column": 58
+        }
+      ]
+    },
+    "fff1d31c9bb4f863": {
+      "source": "访问地址已复制",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 251,
+          "column": 15
         }
       ]
     }

@@ -136,6 +136,10 @@ fn router_with_proxy(
             post(account::usage_limit_status),
         )
         .route(
+            "/aiserver.v1.DashboardService/GetPlanInfo",
+            post(account::plan_info),
+        )
+        .route(
             "/aiserver.v1.AiService/KnowledgeBaseAdd",
             post(knowledge::add),
         )

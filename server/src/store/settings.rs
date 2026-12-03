@@ -80,24 +80,11 @@ impl WebTunnelSettings {
     }
 }
 
-/// An open iroh relay anyone may use; it forwards encrypted traffic it cannot read.
-pub const PUBLIC_RELAY_URL: &str = "https://relay-hk1.baocode.dev";
-
 /// The server that connects phones which cannot reach this computer; none when empty.
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 pub struct RelaySettings {
     pub address: String,
     pub token: String,
-}
-
-/// A phone on mobile data reaches a computer that never set a relay up.
-impl Default for RelaySettings {
-    fn default() -> Self {
-        Self {
-            address: PUBLIC_RELAY_URL.into(),
-            token: String::new(),
-        }
-    }
 }
 
 /// What makes this computer the one its phones paired with.
@@ -823,5 +810,18 @@ mod tests {
                 .unwrap(),
             settings
         );
+    }
+
+    #[tokio::test]
+    async fn default_remote_relay_uses_queryone_web_tunnel_and_no_public_iroh_relay() {
+        let directory = tempfile::tempdir().unwrap();
+        let url = format!("sqlite://{}", directory.path().join("test.db").display());
+        let store = Store::connect(&url).await.unwrap();
+        let relay = store.relay_settings().await.unwrap();
+        assert!(relay.address.is_empty());
+        assert!(relay.token.is_empty());
+        let tunnel = store.web_tunnel_settings().await.unwrap();
+        assert_eq!(tunnel.server_url, super::PUBLIC_WEB_TUNNEL_URL);
+        assert!(!tunnel.is_bound());
     }
 }

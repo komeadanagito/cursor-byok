@@ -7,7 +7,9 @@
   display: grid;
   place-items: center;
   padding: var(--window-header-height) 24px 24px;
-  background: rgb(0 0 0 / 52%);
+  background: rgb(0 0 0 / 42%);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
 }
 
 .dragLayer {
@@ -28,10 +30,12 @@
   flex-direction: column;
   overflow: hidden;
   color: var(--vscode-foreground);
-  background: var(--vscode-editorWidget-background);
-  border: 1px solid var(--vscode-editorWidget-border);
+  background: var(--q-glass-bg-strong);
+  border: 1px solid var(--q-glass-border);
   border-radius: var(--oa-overlay-radius);
-  box-shadow: 0 20px 50px rgb(0 0 0 / 45%);
+  box-shadow: var(--q-glass-shadow), var(--q-glass-rim);
+  backdrop-filter: var(--q-glass-blur);
+  -webkit-backdrop-filter: var(--q-glass-blur);
 
   header {
     flex: 0 0 auto;

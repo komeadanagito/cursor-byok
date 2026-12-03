@@ -44,7 +44,7 @@ export function BrowserDevToolsCard() {
       <div className={styles.row}>
         <div className={styles.details}>
           <strong>{t("Chrome 扩展")}</strong>
-          <small>{t("装好扩展就会自动连接，不用配对。Cursor 会自己打开网页，或把你已打开的网页放进蓝色「Cursor」标签组；拖出标签组就收回了。")}</small>
+          <small>{t("装好扩展就会自动连接，不用配对。Grok Build 会自己打开网页，或把你已打开的网页放进蓝色「Grok Build」标签组；拖出标签组就收回了。")}</small>
         </div>
         <span className={styles.value}>{connected === null ? t("加载中…") : connected ? t("已连接") : t("未连接")}</span>
       </div>
