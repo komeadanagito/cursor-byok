@@ -73,7 +73,7 @@ impl AgentKind {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub(crate) struct AgentAvailability {
+pub struct AgentAvailability {
     pub id: &'static str,
     pub available: bool,
 }

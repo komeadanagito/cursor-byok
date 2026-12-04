@@ -252,10 +252,18 @@ export interface WebTunnelLoginResponse {
   status: RemoteStatus;
 }
 
+export type RemoteAgentId = "claude_code" | "codex" | "antigravity";
+
+export interface RemoteAgentAvailability {
+  id: RemoteAgentId;
+  available: boolean;
+}
+
 export interface RemoteStatus {
   enabled: boolean;
   web_tunnel: WebTunnelStatus;
   cursor: boolean;
+  agents: RemoteAgentAvailability[];
   devices: { id: string; name: string; paired_at_ms: number }[];
   error: string | null;
 }

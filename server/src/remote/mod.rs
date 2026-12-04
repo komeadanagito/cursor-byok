@@ -31,6 +31,7 @@ use crate::{
 
 use access::Access;
 pub use access::PairedDevice;
+pub use agents::AgentAvailability;
 use models::Models;
 use relay::Relay;
 use sessions::Sessions;
@@ -85,6 +86,8 @@ pub struct RemoteStatus {
     pub web_tunnel: WebTunnelStatus,
     /// Cursor's Agents Window is connected.
     pub cursor: bool,
+    /// Availability of local CLI agents (Claude Code, Codex, Antigravity).
+    pub agents: Vec<AgentAvailability>,
     pub devices: Vec<PairedDevice>,
     pub error: Option<String>,
 }
@@ -153,6 +156,7 @@ impl RemoteControl {
     pub async fn status(&self) -> Result<RemoteStatus> {
         let web_cfg = self.inner.store.web_tunnel_settings().await?;
         let cursor = self.inner.relay.connected().borrow().is_some();
+        let agents = self.inner.agents.availability();
         let devices = self.inner.store.remote_devices().await?;
         let state = self.inner.state.lock().await;
         let url = state.active.as_ref().and_then(|active| active.url.clone());
@@ -168,6 +172,7 @@ impl RemoteControl {
                 public_url: PUBLIC_WEB_TUNNEL_URL,
             },
             cursor,
+            agents,
             devices: devices.into_iter().map(Into::into).collect(),
             error: state.error.clone(),
         })
@@ -615,5 +620,13 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
         panic!("the closed tunnel went unnoticed");
+    }
+
+    #[tokio::test]
+    async fn status_reports_all_local_cli_agents() {
+        let remote = remote().await;
+        let status = remote.status().await.unwrap();
+        let ids: Vec<&str> = status.agents.iter().map(|agent| agent.id).collect();
+        assert_eq!(ids, vec!["claude_code", "codex", "antigravity"]);
     }
 }
