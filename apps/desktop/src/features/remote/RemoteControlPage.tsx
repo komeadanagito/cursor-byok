@@ -1,7 +1,7 @@
 //! Dedicated page for phone remote control, QueryOne web tunnel sign-in, QR pairing, and device management.
 import { useCallback, useEffect, useState } from "react";
 import { useKeepAliveContext } from "keepalive-for-react";
-import { api, type PairingLink, type PairingQr, type RemoteStatus } from "../../shared/api";
+import { api, type PairingLink, type PairingQr, type RemoteAgentId, type RemoteStatus } from "../../shared/api";
 import { PageActions } from "../../shell/PageActions";
 import { PageContent } from "../../shell/layout/PageContent";
 import { Button } from "../../shared/ui/Button";
@@ -17,6 +17,12 @@ import styles from "./RemoteControlPage.module.scss";
 
 const REFRESH_INTERVAL_MS = 3_000;
 
+const REMOTE_AGENT_NAMES: Record<RemoteAgentId, string> = {
+  claude_code: "Claude Code",
+  codex: "Codex",
+  antigravity: "Antigravity",
+};
+
 export function RemoteControlPage() {
   const { active } = useKeepAliveContext();
   const message = useMessage();
@@ -27,6 +33,8 @@ export function RemoteControlPage() {
   const report = useCallback((cause: unknown) => message(cause instanceof Error ? cause.message : String(cause)), [message]);
   const enabled = status?.enabled ?? false;
   const devices = status?.devices ?? [];
+  const remoteAgents = status?.agents ?? [];
+  const anyAgentReady = Boolean(status?.cursor) || remoteAgents.some((agent) => agent.available);
 
   useEffect(() => {
     if (!active) return;
@@ -124,10 +132,19 @@ export function RemoteControlPage() {
             <span className={styles.dot} aria-hidden="true" />
             {tunnelLabel}
           </span>
-          <span className={styles.statusPill} data-tone={status?.cursor ? "ok" : enabled ? "warn" : "idle"}>
+          <span className={styles.statusPill} data-tone={status?.cursor ? "ok" : enabled && !anyAgentReady ? "warn" : "idle"}>
             <span className={styles.dot} aria-hidden="true" />
             {status?.cursor ? t("Grok Build 已连接") : t("Grok Build 未连接")}
           </span>
+          {remoteAgents.map((agent) => {
+            const name = REMOTE_AGENT_NAMES[agent.id] ?? agent.id;
+            return (
+              <span className={styles.statusPill} key={agent.id} data-tone={agent.available ? "ok" : "idle"}>
+                <span className={styles.dot} aria-hidden="true" />
+                {agent.available ? t("{agent} 已就绪", { agent: name }) : t("{agent} 未安装", { agent: name })}
+              </span>
+            );
+          })}
         </div>
         {status?.error && (
           <div className={styles.callout} data-tone="warn">
@@ -144,7 +161,7 @@ export function RemoteControlPage() {
           <div className={styles.pairingBody}>
             <PairingCode
               qr={pairing.web}
-              hint={t("用手机相机扫码并在浏览器登录同一 QueryOne 账号。10 分钟内有效，只能配对一台手机；拿到它的人可以操作你的 Grok Build，不要转发。")}
+              hint={t("用手机相机扫码并在浏览器登录同一 QueryOne 账号。10 分钟内有效，只能配对一台手机；拿到它的人可以操作你这台电脑上的代理，不要转发。")}
             />
           </div>
         </TitledCard>
@@ -183,7 +200,7 @@ export function RemoteControlPage() {
         onCancel={() => setConfirming(false)}
         onConfirm={() => void turn(true).then(() => setConfirming(false))}
       >
-        {t("配对的手机可以让 Grok Build 在这台电脑上运行命令。QueryOne-Byok 接管 Grok Build 期间，Grok Build 自带的远程控制一直由 QueryOne-Byok 应答。")}
+        {t("配对的手机可以在这台电脑上通过 Grok Build、Claude Code、Codex、Antigravity 运行命令。QueryOne-Byok 接管 Grok Build 期间，Grok Build 自带的远程控制一直由 QueryOne-Byok 应答。")}
       </ConfirmDialog>
     </div>
   );

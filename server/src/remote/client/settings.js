@@ -44,15 +44,34 @@ export class Settings {
   }
 
   #drawComputer({ online, overview }, { list, current }, way) {
-    const reachable = online && Boolean(overview?.reachable);
-    redraw(this.#computer, JSON.stringify([online, reachable, way, this.#confirming, list.map(({ id, name }) => [id, name]), current?.id]), () => [
-      ...(native ? list.map(({ id, name }) => h("button", { type: "button", class: "card-row", "aria-current": id === current?.id ? "true" : undefined, onclick: () => this.#actions.onComputer(id) }, icon("monitor"), h("span", {}, name ?? copy.computer), id === current?.id ? icon("check") : null)) : []),
-      row(copy.connection, online ? copy.connected : copy.offline, online ? "online" : "offline"),
-      way ? row(copy.route, copy.routes[way]) : null,
-      row("Cursor", reachable ? copy.connected : copy.notConnected, reachable ? "online" : "offline"),
-      native ? h("button", { type: "button", class: "card-row", onclick: this.#actions.onPair }, icon("plus"), h("span", {}, copy.addComputer)) : null,
-      h("button", { type: "button", class: "card-row danger", onclick: () => this.#leave() }, icon("cross"), h("span", {}, this.#confirming ? copy.leaveSure : copy.leave)),
-    ]);
+    const cursor = online && Boolean(overview?.cursor ?? overview?.reachable);
+    const agents = (overview?.agents ?? []).map(({ id, available }) => ({
+      id,
+      available: online && Boolean(available),
+    }));
+    redraw(
+      this.#computer,
+      JSON.stringify([
+        online,
+        cursor,
+        agents,
+        way,
+        this.#confirming,
+        list.map(({ id, name }) => [id, name]),
+        current?.id,
+      ]),
+      () => [
+        ...(native ? list.map(({ id, name }) => h("button", { type: "button", class: "card-row", "aria-current": id === current?.id ? "true" : undefined, onclick: () => this.#actions.onComputer(id) }, icon("monitor"), h("span", {}, name ?? copy.computer), id === current?.id ? icon("check") : null)) : []),
+        row(copy.connection, online ? copy.connected : copy.offline, online ? "online" : "offline"),
+        way ? row(copy.route, copy.routes[way]) : null,
+        row(copy.agents?.cursor ?? "Grok Build", cursor ? copy.connected : copy.notConnected, cursor ? "online" : "offline"),
+        ...agents.map(({ id, available }) =>
+          row(copy.agents?.[id] ?? id, available ? copy.agentReady : copy.agentUnavailable, available ? "online" : "offline"),
+        ),
+        native ? h("button", { type: "button", class: "card-row", onclick: this.#actions.onPair }, icon("plus"), h("span", {}, copy.addComputer)) : null,
+        h("button", { type: "button", class: "card-row danger", onclick: () => this.#leave() }, icon("cross"), h("span", {}, this.#confirming ? copy.leaveSure : copy.leave)),
+      ],
+    );
   }
 
   /** Asked twice: pairing again needs the computer. */

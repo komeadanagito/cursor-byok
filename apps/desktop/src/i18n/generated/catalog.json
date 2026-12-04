@@ -294,7 +294,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 191,
+          "line": 208,
           "column": 30
         },
         {
@@ -473,12 +473,12 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 114,
+          "line": 122,
           "column": 22
         },
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 116,
+          "line": 124,
           "column": 26
         }
       ]
@@ -930,7 +930,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 331,
+          "line": 348,
           "column": 31
         }
       ]
@@ -982,18 +982,6 @@
           "file": "features/home/metrics/HomeMetrics.tsx",
           "line": 82,
           "column": 5
-        }
-      ]
-    },
-    "1c777d6bffb141f8": {
-      "source": "配对的手机可以让 Grok Build 在这台电脑上运行命令。QueryOne-Byok 接管 Grok Build 期间，Grok Build 自带的远程控制一直由 QueryOne-Byok 应答。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/remote/RemoteControlPage.tsx",
-          "line": 186,
-          "column": 10
         }
       ]
     },
@@ -1183,7 +1171,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 106,
+          "line": 114,
           "column": 14
         }
       ]
@@ -1454,7 +1442,7 @@
         },
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 181,
+          "line": 198,
           "column": 22
         },
         {
@@ -1564,7 +1552,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 346,
+          "line": 363,
           "column": 30
         }
       ]
@@ -1642,7 +1630,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 270,
+          "line": 287,
           "column": 23
         }
       ]
@@ -1833,11 +1821,6 @@
       "kind": "text",
       "placeholders": [],
       "refs": [
-        {
-          "file": "features/agents/AgentProviderPage.tsx",
-          "line": 873,
-          "column": 43
-        },
         {
           "file": "features/models/CursorModelEditor.tsx",
           "line": 158,
@@ -2159,7 +2142,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 273,
+          "line": 290,
           "column": 66
         }
       ]
@@ -2258,7 +2241,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 141,
+          "line": 158,
           "column": 18
         }
       ]
@@ -2284,7 +2267,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 358,
+          "line": 375,
           "column": 23
         }
       ]
@@ -3071,6 +3054,18 @@
         }
       ]
     },
+    "547ac878fe80c33f": {
+      "source": "配对的手机可以在这台电脑上通过 Grok Build、Claude Code、Codex、Antigravity 运行命令。QueryOne-Byok 接管 Grok Build 期间，Grok Build 自带的远程控制一直由 QueryOne-Byok 应答。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 203,
+          "column": 10
+        }
+      ]
+    },
     "54c53e5fe791d1f3": {
       "source": "初始化 CA",
       "kind": "text",
@@ -3189,7 +3184,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 325,
+          "line": 342,
           "column": 18
         }
       ]
@@ -3331,7 +3326,7 @@
         },
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 255,
+          "line": 272,
           "column": 29
         },
         {
@@ -3372,7 +3367,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 309,
+          "line": 326,
           "column": 31
         }
       ]
@@ -3502,7 +3497,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 169,
+          "line": 186,
           "column": 96
         }
       ]
@@ -3598,7 +3593,7 @@
         },
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 283,
+          "line": 300,
           "column": 36
         }
       ]
@@ -3612,7 +3607,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 134,
+          "line": 151,
           "column": 14
         }
       ]
@@ -3638,7 +3633,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 772,
+          "line": 780,
           "column": 43
         }
       ]
@@ -4184,7 +4179,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 767,
+          "line": 775,
           "column": 43
         }
       ]
@@ -4359,7 +4354,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 322,
+          "line": 339,
           "column": 25
         }
       ]
@@ -4434,7 +4429,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 704,
+          "line": 712,
           "column": 21
         }
       ]
@@ -4587,7 +4582,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 129,
+          "line": 137,
           "column": 31
         }
       ]
@@ -4808,7 +4803,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 182,
+          "line": 199,
           "column": 23
         }
       ]
@@ -4842,7 +4837,7 @@
         },
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 283,
+          "line": 300,
           "column": 25
         }
       ]
@@ -4854,7 +4849,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 256,
+          "line": 273,
           "column": 9
         }
       ]
@@ -5121,18 +5116,6 @@
         }
       ]
     },
-    "96e4bc57e8d12383": {
-      "source": "用手机相机扫码并在浏览器登录同一 QueryOne 账号。10 分钟内有效，只能配对一台手机；拿到它的人可以操作你的 Grok Build，不要转发。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/remote/RemoteControlPage.tsx",
-          "line": 147,
-          "column": 21
-        }
-      ]
-    },
     "97e2b0eb6c7b203b": {
       "source": "首字耗时平均",
       "kind": "text",
@@ -5387,7 +5370,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 121,
+          "line": 129,
           "column": 37
         }
       ]
@@ -5714,7 +5697,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 342,
+          "line": 359,
           "column": 31
         },
         {
@@ -5774,7 +5757,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 98,
+          "line": 106,
           "column": 7
         }
       ]
@@ -5853,7 +5836,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 255,
+          "line": 272,
           "column": 40
         }
       ]
@@ -6095,7 +6078,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 142,
+          "line": 159,
           "column": 74
         }
       ]
@@ -6211,6 +6194,20 @@
         }
       ]
     },
+    "b27f2c328460b609": {
+      "source": "{agent} 已就绪",
+      "kind": "template",
+      "placeholders": [
+        "agent"
+      ],
+      "refs": [
+        {
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 144,
+          "column": 36
+        }
+      ]
+    },
     "b2df9652ccb0bab2": {
       "source": "删除供应商？",
       "kind": "text",
@@ -6316,7 +6313,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 278,
+          "line": 295,
           "column": 50
         }
       ]
@@ -6729,7 +6726,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 121,
+          "line": 129,
           "column": 24
         }
       ]
@@ -6767,7 +6764,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 129,
+          "line": 137,
           "column": 53
         }
       ]
@@ -6934,7 +6931,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 159,
+          "line": 176,
           "column": 22
         }
       ]
@@ -6970,7 +6967,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 322,
+          "line": 339,
           "column": 37
         }
       ]
@@ -7313,7 +7310,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 179,
+          "line": 196,
           "column": 16
         }
       ]
@@ -7900,6 +7897,20 @@
         }
       ]
     },
+    "e2d1bbc78f4c4e4d": {
+      "source": "{agent} 未安装",
+      "kind": "template",
+      "placeholders": [
+        "agent"
+      ],
+      "refs": [
+        {
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 144,
+          "column": 72
+        }
+      ]
+    },
     "e2df822958c64393": {
       "source": "5小时",
       "kind": "text",
@@ -8220,7 +8231,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 155,
+          "line": 172,
           "column": 26
         }
       ]
@@ -8334,7 +8345,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 358,
+          "line": 375,
           "column": 35
         }
       ]
@@ -8426,6 +8437,18 @@
         }
       ]
     },
+    "f6ab588521af0a74": {
+      "source": "用手机相机扫码并在浏览器登录同一 QueryOne 账号。10 分钟内有效，只能配对一台手机；拿到它的人可以操作你这台电脑上的代理，不要转发。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 164,
+          "column": 21
+        }
+      ]
+    },
     "f6dc1b1641600dd0": {
       "source": "正在导入…",
       "kind": "text",
@@ -8450,7 +8473,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 96,
+          "line": 104,
           "column": 7
         }
       ]
@@ -8462,7 +8485,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 99,
+          "line": 107,
           "column": 7
         }
       ]
@@ -8541,7 +8564,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 302,
+          "line": 319,
           "column": 16
         }
       ]
@@ -8749,7 +8772,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 94,
+          "line": 102,
           "column": 7
         }
       ]
@@ -8773,7 +8796,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 371,
+          "line": 388,
           "column": 76
         }
       ]
@@ -8974,7 +8997,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 246,
+          "line": 263,
           "column": 15
         }
       ]
