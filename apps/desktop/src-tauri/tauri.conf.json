@@ -33,7 +33,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDJBNDNDRjhGQkU2QjkwNTgKUldSWWtHdStqODlES3ZyZS9pandZQlZSR2tudm9XdTcxUE9Lc3ZDQ2JvODlYRkFzRlNra21Mc1cK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDUyNUJCRjAzMDlFQ0NFNkYKUldSdnp1d0pBNzliVXExWmNmU1o4MGhIUGVIdUwzNDQ3R1N5YzRjQzNvUGo1RTdHVHo1SjJnZ2IK",
       "endpoints": [
         "https://github.com/komeadanagito/cursor-byok/releases/latest/download/latest.json"
       ],
