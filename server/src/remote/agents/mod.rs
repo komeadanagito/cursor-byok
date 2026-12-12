@@ -112,6 +112,8 @@ pub(crate) struct AgentSessionState {
     pub open: bool,
     pub available_models: Vec<Value>,
     pub available_modes: Vec<Value>,
+    pub available_efforts: Vec<Value>,
+    pub thought_config_id: Option<String>,
     pub pending_responders: HashMap<String, mpsc::UnboundedSender<Verdict>>,
     pub notify: watch::Sender<u64>,
 }
@@ -131,6 +133,8 @@ impl AgentSessionState {
             open: false,
             available_models: Vec::new(),
             available_modes: Vec::new(),
+            available_efforts: Vec::new(),
+            thought_config_id: None,
             pending_responders: HashMap::new(),
             notify: watch::channel(0).0,
         }
@@ -466,6 +470,9 @@ impl AgentHub {
                 "mode" if !guard.available_modes.is_empty() => Some(guard.available_modes.clone()),
                 "model" if !guard.available_models.is_empty() => {
                     Some(guard.available_models.clone())
+                }
+                "effort" if !guard.available_efforts.is_empty() => {
+                    Some(guard.available_efforts.clone())
                 }
                 _ => None,
             }

@@ -2,8 +2,6 @@
 
 .content {
   display: grid;
-  gap: 16px;
-  padding: 16px;
 }
 
 .row {
@@ -12,6 +10,11 @@
   justify-content: space-between;
   gap: 16px;
   min-width: 0;
+  padding: 14px 16px;
+
+  & + & {
+    border-top: 1px solid var(--vscode-sideBar-border);
+  }
 }
 
 .description {

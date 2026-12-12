@@ -85,7 +85,7 @@
   font-size: type.$font-size-xs;
   background: color-mix(in srgb, var(--vscode-foreground) 4%, transparent);
   border: 1px solid transparent;
-  border-radius: 5px;
+  border-radius: var(--q-radius-item);
 
   &::placeholder {
     color: color-mix(in srgb, var(--vscode-descriptionForeground) 70%, transparent);

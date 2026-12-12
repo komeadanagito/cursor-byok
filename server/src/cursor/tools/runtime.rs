@@ -11,7 +11,12 @@ use tokio::sync::{Mutex, OwnedMutexGuard};
 
 use crate::{cursor::protocol::proto::agent::v1 as pb, model::ToolCall, Error, Result};
 
-use super::{edit::EditWrite, semantic_search::SearchStage};
+use super::{
+    edit::EditWrite,
+    semantic_search::{IndexWarmups, SearchStage},
+};
+
+type LocalCommandGrant = String;
 
 #[derive(Clone, Default)]
 pub struct CursorToolRuntime {
@@ -21,6 +26,8 @@ pub struct CursorToolRuntime {
     completed: Arc<Mutex<HashMap<u32, String>>>,
     interrupted: Arc<Mutex<HashSet<u32>>>,
     search_install: Arc<Mutex<()>>,
+    pub(super) index_warmups: IndexWarmups,
+    pub(crate) local_command_grants: Arc<Mutex<HashSet<LocalCommandGrant>>>,
 }
 
 pub(crate) struct PendingExec {
@@ -41,12 +48,25 @@ pub(crate) enum ExecStage {
 }
 
 impl ExecStage {
+    pub(crate) fn is_index_warmup(&self) -> bool {
+        matches!(self, Self::Search(stage) if stage.is_warmup())
+    }
+
     pub(crate) fn into_search(self) -> Option<SearchStage> {
         match self {
             Self::Search(stage) => Some(stage),
             _ => None,
         }
     }
+}
+
+/// Machine named by the current composer's workspace URI in Cursor's desktop state.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum WorkspaceLocation {
+    #[default]
+    Unknown,
+    Local,
+    Ssh(String),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -65,9 +85,13 @@ pub struct ExecContext {
     pub os_version: String,
     pub project_folder: String,
     pub workspace_paths: Vec<String>,
+    pub workspace_location: WorkspaceLocation,
     pub admin_command_denylist: Vec<String>,
-    pub mcp_routes: HashMap<(String, String), McpRoute>,
+    pub mcp_routes: McpRoutes,
+    pub minimal_mode: bool,
 }
+
+pub type McpRoutes = HashMap<(String, String), McpRoute>;
 
 #[derive(Clone, Debug)]
 pub struct McpRoute {
@@ -94,6 +118,34 @@ pub struct SubagentChoice {
 }
 
 impl ExecContext {
+    /// Keep the direct function name in model history, but dispatch descriptor-only
+    /// tools via the existing MCP RPC and browser cards.
+    pub(super) fn route_minimal_mcp(
+        &self,
+        call: &ToolCall,
+        definition: &pb::McpToolDefinition,
+    ) -> Option<ToolCall> {
+        if !self.minimal_mode {
+            return None;
+        }
+        let ((server, tool), _) = self.mcp_routes.iter().find(|(_, route)| {
+            route.name == definition.name
+                && route.provider_identifier == definition.provider_identifier
+                && route.tool_name == definition.tool_name
+        })?;
+        let arguments = serde_json::json!({
+            "server": server,
+            "toolName": tool,
+            "arguments": call.arguments,
+        });
+        Some(ToolCall {
+            name: "CallMcpTool".into(),
+            arguments_text: arguments.to_string(),
+            arguments,
+            ..call.clone()
+        })
+    }
+
     pub fn task_disabled(&self, call: &ToolCall) -> bool {
         if !call.name.eq_ignore_ascii_case("Task") {
             return false;
@@ -154,19 +206,34 @@ impl ExecContext {
         {
             return Ok(exact.id.clone());
         }
-        let matches = self
+        let named = |choice: &&SubagentChoice| {
+            choice.display_name.eq_ignore_ascii_case(requested)
+                || choice.model_id.eq_ignore_ascii_case(requested)
+                || choice
+                    .model_id
+                    .rsplit('/')
+                    .next()
+                    .is_some_and(|tail| tail.eq_ignore_ascii_case(requested))
+        };
+        let mut matches = self
             .subagent_choices
             .iter()
-            .filter(|choice| {
-                choice.display_name.eq_ignore_ascii_case(requested)
-                    || choice.model_id.eq_ignore_ascii_case(requested)
-                    || choice
-                        .model_id
-                        .rsplit('/')
-                        .next()
-                        .is_some_and(|tail| tail.eq_ignore_ascii_case(requested))
-            })
+            .filter(named)
             .collect::<Vec<_>>();
+        // A shorthand like "swe" names no model exactly; fall back to a
+        // case-insensitive substring so it resolves (or lists candidates)
+        // instead of reaching the upstream as an unknown id.
+        if matches.is_empty() {
+            let needle = requested.to_lowercase();
+            matches = self
+                .subagent_choices
+                .iter()
+                .filter(|choice| {
+                    choice.display_name.to_lowercase().contains(&needle)
+                        || choice.model_id.to_lowercase().contains(&needle)
+                })
+                .collect();
+        }
         match matches.as_slice() {
             [] => Ok(requested.to_string()),
             [choice] => Ok(choice.id.clone()),
@@ -189,6 +256,7 @@ pub(crate) struct PendingInteraction {
     pub started_at_ms: u64,
     /// Where files the interaction writes go; empty where no context was there.
     pub project_folder: String,
+    pub local_command_scope: Option<String>,
 }
 
 impl CursorToolRuntime {
@@ -200,6 +268,8 @@ impl CursorToolRuntime {
             completed: Arc::new(Mutex::new(HashMap::new())),
             interrupted: self.interrupted.clone(),
             search_install: self.search_install.clone(),
+            index_warmups: IndexWarmups::default(),
+            local_command_grants: self.local_command_grants.clone(),
         }
     }
 
@@ -298,6 +368,16 @@ impl CursorToolRuntime {
     }
 
     pub async fn reserve_interaction(&self, call: &ToolCall, project_folder: &str) -> Result<u32> {
+        self.reserve_scoped_interaction(call, project_folder, None)
+            .await
+    }
+
+    pub(crate) async fn reserve_scoped_interaction(
+        &self,
+        call: &ToolCall,
+        project_folder: &str,
+        local_command_scope: Option<String>,
+    ) -> Result<u32> {
         let id = self.next_id()?;
         self.interactions.lock().await.insert(
             id,
@@ -305,6 +385,7 @@ impl CursorToolRuntime {
                 call: call.clone(),
                 started_at_ms: now_ms(),
                 project_folder: project_folder.to_owned(),
+                local_command_scope,
             },
         );
         Ok(id)
@@ -497,6 +578,9 @@ mod tests {
                     "GPT 6.2 Sol Ultrafast",
                 ),
                 choice("byok-0123456789abcdef", "opus-5-5", "My Opus"),
+                choice("byok-swe2", "devin/swe-2", "SWE-2"),
+                choice("byok-swe21", "devin/swe-2-1", "SWE-2.1"),
+                choice("byok-sweflash", "devin/swe-flash", "SWE Flash"),
             ],
             ..Default::default()
         }
@@ -581,6 +665,39 @@ mod tests {
         assert!(
             message.contains("gpt-6.2-sol"),
             "names the request: {message}"
+        );
+    }
+
+    #[test]
+    fn a_shorthand_subagent_model_matches_by_substring() {
+        // "swe" is contained in three models, so the error must list them all
+        // for the model to retry with an exact one (never an upstream "unknown
+        // model id").
+        let error = context()
+            .prepare_call(&task_call("swe"))
+            .expect_err("a shorthand shared by several models cannot pick one silently");
+        let Error::Protocol(message) = error else {
+            panic!("an ambiguous shorthand must fail as a tool validation error")
+        };
+        for candidate in [
+            "SWE-2 (devin/swe-2)",
+            "SWE-2.1 (devin/swe-2-1)",
+            "SWE Flash (devin/swe-flash)",
+        ] {
+            assert!(
+                message.contains(candidate),
+                "missing {candidate} in: {message}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_unique_substring_subagent_model_resolves() {
+        let prepared = context().prepare_call(&task_call("flash")).unwrap();
+        assert_eq!(
+            prepared_model(&prepared),
+            "byok-sweflash",
+            "only SWE Flash contains 'flash'"
         );
     }
 

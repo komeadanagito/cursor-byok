@@ -405,23 +405,26 @@ async fn buffered(request: Request<Body>) -> Result<(axum::http::request::Parts,
 fn parent_headers(headers: &HeaderMap) -> Result<Option<TransportParent>> {
     let request_id = header_text(headers, "x-parent-request-id")?;
     let tool_call_id = header_text(headers, "x-parent-agent-tool-call-id")?;
-    match (request_id, tool_call_id) {
-        (None, None) => Ok(None),
-        (Some(request_id), Some(tool_call_id)) => Ok(Some(TransportParent {
-            request_id: request_id.into(),
-            tool_call_id: tool_call_id.into(),
-        })),
+    let parent = match (request_id, tool_call_id) {
+        (None, None) => None,
         (request_id, tool_call_id) => {
-            // Cursor emits these headers independently. Accept the request and
-            // run without a parent link instead of failing the whole subagent.
-            tracing::warn!(
-                parent_request_id = request_id.is_some(),
-                parent_agent_tool_call_id = tool_call_id.is_some(),
-                "Cursor subagent request is missing one of the parent headers"
-            );
-            Ok(None)
+            if request_id.is_none() || tool_call_id.is_none() {
+                // Cursor emits these headers independently. A partial link is
+                // still the subagent identity, so it must be kept rather than
+                // dropping the whole parent link.
+                tracing::warn!(
+                    parent_request_id = request_id.is_some(),
+                    parent_agent_tool_call_id = tool_call_id.is_some(),
+                    "Cursor subagent request is missing one of the parent headers"
+                );
+            }
+            Some(TransportParent {
+                request_id: request_id.map(str::to_owned),
+                tool_call_id: tool_call_id.map(str::to_owned),
+            })
         }
-    }
+    };
+    Ok(parent)
 }
 
 fn header_text<'a>(headers: &'a HeaderMap, name: &str) -> Result<Option<&'a str>> {

@@ -15,7 +15,8 @@ program="$home/semantic/$1/byok-semantic"
 cache="$home/cache/semble"
 model="$cache/models/potion-code-16M-v2"
 request="$2"
-parts="$3"
+operation="$3"
+parts="$4"
 missing() {
   [ -x "$program" ] || echo program
   [ -f "$model/model.safetensors" ] || echo model.safetensors
@@ -37,7 +38,7 @@ put() {
   mv -f "$target.$$" "$target" || exit 98
 }
 if [ -n "$parts" ]; then
-  shift 3
+  shift 4
   while [ $# -gt 1 ]; do
     put "$1" "$2"
     shift 2
@@ -50,7 +51,7 @@ if [ -n "$absent" ]; then
   echo $(uname -s) $(uname -m) $absent
   exit 97
 fi
-SEMBLE_CACHE_LOCATION="$cache" exec "$program" search "$request"
+SEMBLE_CACHE_LOCATION="$cache" exec "$program" "$operation" "$request"
 "#;
 
 /// One file the install step rebuilds from its delivered parts.
@@ -64,17 +65,22 @@ pub(super) fn request(query: &str, root: &str, top_k: u64) -> String {
     STANDARD.encode(json!({"query": query, "root": root, "top_k": top_k}).to_string())
 }
 
-pub(super) fn search(version: &str, request: &str) -> Result<String, String> {
-    quoted(&[version, request, ""])
+pub(super) fn index_request(root: &std::path::Path) -> String {
+    STANDARD.encode(json!(root).to_string())
 }
 
-pub(super) fn install_and_search(
+pub(super) fn run(version: &str, request: &str, operation: &str) -> Result<String, String> {
+    quoted(&[version, request, operation, ""])
+}
+
+pub(super) fn install_and_run(
     version: &str,
     request: &str,
+    operation: &str,
     parts: &str,
     files: &[Installed],
 ) -> Result<String, String> {
-    let mut arguments = vec![version, request, parts];
+    let mut arguments = vec![version, request, operation, parts];
     for file in files {
         arguments.extend([file.name.as_str(), file.sha256.as_str()]);
     }
@@ -135,14 +141,14 @@ mod tests {
     #[test]
     fn a_query_never_reaches_the_shell_as_text() {
         let hostile = "'; touch /tmp/owned; echo $(id) `id` \\";
-        let command = search("1.2.0", &request(hostile, "/repo", 5)).unwrap();
+        let command = run("1.2.0", &request(hostile, "/repo", 5), "search").unwrap();
         assert!(!command.contains("touch"));
         assert!(!command.contains("$(id)"));
     }
 
     #[test]
     fn a_path_that_could_leave_its_quotes_is_refused() {
-        let error = install_and_search("1.2.0", "e30=", "/home/o'brien", &[]).unwrap_err();
+        let error = install_and_run("1.2.0", "e30=", "search", "/home/o'brien", &[]).unwrap_err();
         assert!(error.contains("o'brien"), "{error}");
     }
 
@@ -211,7 +217,11 @@ mod tests {
         #[test]
         fn a_machine_without_the_program_says_what_it_lacks() {
             let home = tempfile::tempdir().unwrap();
-            let output = run("sh", home.path(), &search("1.2.0", "e30=").unwrap());
+            let output = run(
+                "sh",
+                home.path(),
+                &super::run("1.2.0", "e30=", "search").unwrap(),
+            );
             assert_eq!(output.status.code(), Some(MISSING as i32));
             let report = String::from_utf8(output.stdout).unwrap();
             assert!(
@@ -229,7 +239,8 @@ mod tests {
             let parts = home.path().join("my project/assets/byok-semantic");
             let files = deliver_everything(&parts);
             let command =
-                install_and_search("1.2.0", "e30=", parts.to_str().unwrap(), &files).unwrap();
+                install_and_run("1.2.0", "e30=", "search", parts.to_str().unwrap(), &files)
+                    .unwrap();
             let output = run("sh", home.path(), &command);
             assert!(output.status.success(), "{output:?}");
             let cache = home.path().join(".cursor-byok-v3/cache/semble");
@@ -237,7 +248,11 @@ mod tests {
             assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
             assert!(!parts.exists());
 
-            let again = run("sh", home.path(), &search("1.2.0", "e30=").unwrap());
+            let again = run(
+                "sh",
+                home.path(),
+                &super::run("1.2.0", "e30=", "search").unwrap(),
+            );
             assert!(again.status.success(), "{again:?}");
         }
 
@@ -257,7 +272,8 @@ mod tests {
             }
             files[0].sha256 = wrong;
             let command =
-                install_and_search("1.2.0", "e30=", parts.to_str().unwrap(), &files).unwrap();
+                install_and_run("1.2.0", "e30=", "search", parts.to_str().unwrap(), &files)
+                    .unwrap();
             let output = run("sh", home.path(), &command);
             assert_eq!(output.status.code(), Some(98));
             assert!(String::from_utf8_lossy(&output.stderr).contains("checksum mismatch"));
@@ -272,7 +288,11 @@ mod tests {
                     continue;
                 }
                 let home = tempfile::tempdir().unwrap();
-                let output = run(shell, home.path(), &search("1.2.0", "e30=").unwrap());
+                let output = run(
+                    shell,
+                    home.path(),
+                    &super::run("1.2.0", "e30=", "search").unwrap(),
+                );
                 assert_eq!(output.status.code(), Some(MISSING as i32), "{shell}");
             }
         }

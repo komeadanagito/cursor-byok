@@ -37,7 +37,7 @@ export function TabSettingsCard({
       <Button variant="primary" size="small" disabled={saving} onClick={onSave}>{saving ? t("保存中…") : t("保存")}</Button>
     </div>
   ) : (
-    <button type="button" className={styles.headerAction} disabled={!settings} onClick={onEdit}>{t("编辑")}</button>
+    <Button size="small" disabled={!settings} onClick={onEdit}>{t("编辑")}</Button>
   );
 
   return <TitledCard

@@ -45,8 +45,22 @@
       "refs": [
         {
           "file": "features/calls/CallsPage.tsx",
-          "line": 53,
+          "line": 100,
           "column": 101
+        }
+      ]
+    },
+    "01962bdfc90eef22": {
+      "source": "可更新 v{version}",
+      "kind": "template",
+      "placeholders": [
+        "version"
+      ],
+      "refs": [
+        {
+          "file": "features/agents/CliStatusBar.tsx",
+          "line": 116,
+          "column": 18
         }
       ]
     },
@@ -59,6 +73,20 @@
           "file": "features/models/CursorModelEditor.tsx",
           "line": 158,
           "column": 40
+        }
+      ]
+    },
+    "01f8ce0631b1f31f": {
+      "source": "详细记录已清理，释放 {size}",
+      "kind": "template",
+      "placeholders": [
+        "size"
+      ],
+      "refs": [
+        {
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 100,
+          "column": 17
         }
       ]
     },
@@ -100,7 +128,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 678,
+          "line": 870,
           "column": 38
         }
       ]
@@ -112,8 +140,18 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 787,
-          "column": 26
+          "line": 1010,
+          "column": 24
+        },
+        {
+          "file": "features/agents/AntigravityPage.tsx",
+          "line": 353,
+          "column": 79
+        },
+        {
+          "file": "features/agents/AntigravityPage.tsx",
+          "line": 357,
+          "column": 72
         },
         {
           "file": "features/models/CursorModelCards.tsx",
@@ -127,7 +165,7 @@
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 180,
+          "line": 169,
           "column": 10
         },
         {
@@ -137,18 +175,18 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 187,
-          "column": 82
+          "line": 236,
+          "column": 51
         },
         {
           "file": "features/settings/TabSettingsCard.tsx",
           "line": 40,
-          "column": 98
+          "column": 65
         },
         {
           "file": "features/settings/VisionSettingsCard.tsx",
           "line": 59,
-          "column": 101
+          "column": 84
         }
       ]
     },
@@ -159,7 +197,7 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 227,
+          "line": 216,
           "column": 23
         }
       ]
@@ -174,8 +212,20 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 186,
+          "line": 187,
           "column": 27
+        }
+      ]
+    },
+    "05da00ef32c3960a": {
+      "source": "写入本地 Antigravity CLI 配置",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/agents/AntigravityPage.tsx",
+          "line": 326,
+          "column": 75
         }
       ]
     },
@@ -186,8 +236,20 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 856,
+          "line": 1100,
           "column": 32
+        }
+      ]
+    },
+    "0647d23f1ae8b08a": {
+      "source": "对话与上下文",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 262,
+          "column": 28
         }
       ]
     },
@@ -243,7 +305,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 425,
+          "line": 427,
           "column": 73
         }
       ]
@@ -282,7 +344,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 436,
+          "line": 438,
           "column": 89
         }
       ]
@@ -301,6 +363,21 @@
           "file": "shell/AppLayout.tsx",
           "line": 95,
           "column": 45
+        }
+      ]
+    },
+    "0b494fa77dac2a23": {
+      "source": "{accounts} 个账号 · {models} 个可用模型 · 首次使用请先配置模型",
+      "kind": "template",
+      "placeholders": [
+        "accounts",
+        "models"
+      ],
+      "refs": [
+        {
+          "file": "features/agents/AgentProviderPage.tsx",
+          "line": 926,
+          "column": 29
         }
       ]
     },
@@ -345,6 +422,28 @@
         }
       ]
     },
+    "0be509af16a82c81": {
+      "source": "添加配置方案",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/agents/AntigravityPage.tsx",
+          "line": 279,
+          "column": 32
+        },
+        {
+          "file": "features/agents/AntigravityPage.tsx",
+          "line": 283,
+          "column": 25
+        },
+        {
+          "file": "features/agents/AntigravityPage.tsx",
+          "line": 436,
+          "column": 42
+        }
+      ]
+    },
     "0c72229b7db0e1a9": {
       "source": "模型输出",
       "kind": "text",
@@ -367,15 +466,15 @@
         }
       ]
     },
-    "0d2dab3d62eb73d6": {
-      "source": "全部统计数据已清理",
+    "0c72a26690d4af81": {
+      "source": "数据库已处于紧凑状态，无需额外释放空间",
       "kind": "text",
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/SettingsPage.tsx",
-          "line": 104,
-          "column": 38
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 76,
+          "column": 13
         }
       ]
     },
@@ -386,7 +485,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 927,
+          "line": 1183,
           "column": 30
         }
       ]
@@ -398,7 +497,7 @@
       "refs": [
         {
           "file": "features/calls/CallsPage.tsx",
-          "line": 54,
+          "line": 101,
           "column": 47
         }
       ]
@@ -433,8 +532,8 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/SettingsPage.tsx",
-          "line": 286,
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 182,
           "column": 26
         }
       ]
@@ -529,6 +628,20 @@
         }
       ]
     },
+    "104ba630b29b16fe": {
+      "source": "空闲页 {size}",
+      "kind": "template",
+      "placeholders": [
+        "size"
+      ],
+      "refs": [
+        {
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 190,
+          "column": 22
+        }
+      ]
+    },
     "105a9082c346f958": {
       "source": "测试中…",
       "kind": "text",
@@ -584,7 +697,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 435,
+          "line": 437,
           "column": 36
         }
       ]
@@ -596,7 +709,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 356,
+          "line": 358,
           "column": 213
         }
       ]
@@ -649,18 +762,30 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 941,
-          "column": 40
+          "line": 1194,
+          "column": 42
         },
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1071,
-          "column": 40
+          "line": 1373,
+          "column": 42
         },
         {
           "file": "features/models/CursorModelEditor.tsx",
           "line": 160,
           "column": 322
+        }
+      ]
+    },
+    "148d195e21b05db5": {
+      "source": "配置",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/agents/AgentProviderPage.tsx",
+          "line": 990,
+          "column": 24
         }
       ]
     },
@@ -671,7 +796,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1033,
+          "line": 1329,
           "column": 30
         }
       ]
@@ -683,7 +808,12 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 569,
+          "line": 737,
+          "column": 15
+        },
+        {
+          "file": "features/agents/AntigravityPage.tsx",
+          "line": 235,
           "column": 15
         }
       ]
@@ -693,6 +823,11 @@
       "kind": "text",
       "placeholders": [],
       "refs": [
+        {
+          "file": "features/agents/CliStatusBar.tsx",
+          "line": 124,
+          "column": 65
+        },
         {
           "file": "features/plugins/WorkspaceSearchEntry.tsx",
           "line": 75,
@@ -717,6 +852,18 @@
         }
       ]
     },
+    "161a458474ac0959": {
+      "source": "自动清理超过保留期的调用记录，对话与模型配置不受影响。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 348,
+          "column": 21
+        }
+      ]
+    },
     "1625179badc027f0": {
       "source": "月",
       "kind": "text",
@@ -724,8 +871,22 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 670,
+          "line": 862,
           "column": 47
+        }
+      ]
+    },
+    "16296d155882cce0": {
+      "source": "已配置并切换到 {name}",
+      "kind": "template",
+      "placeholders": [
+        "name"
+      ],
+      "refs": [
+        {
+          "file": "features/agents/AgentProviderPage.tsx",
+          "line": 717,
+          "column": 17
         }
       ]
     },
@@ -746,17 +907,17 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 361,
+          "line": 363,
           "column": 51
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 361,
+          "line": 363,
           "column": 130
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 376,
+          "line": 378,
           "column": 74
         }
       ]
@@ -775,6 +936,18 @@
         }
       ]
     },
+    "17392dc80f3812c5": {
+      "source": "兜底模型",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/agents/AgentProviderPage.tsx",
+          "line": 1283,
+          "column": 34
+        }
+      ]
+    },
     "1813d362a82fd437": {
       "source": "最大化窗口",
       "kind": "text",
@@ -784,6 +957,20 @@
           "file": "shell/WindowControls.tsx",
           "line": 38,
           "column": 49
+        }
+      ]
+    },
+    "18e6a89f6583794e": {
+      "source": "数据库压缩完成，释放 {size}",
+      "kind": "template",
+      "placeholders": [
+        "size"
+      ],
+      "refs": [
+        {
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 75,
+          "column": 13
         }
       ]
     },
@@ -835,12 +1022,12 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 177,
+          "line": 166,
           "column": 10
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 209,
+          "line": 198,
           "column": 16
         }
       ]
@@ -852,7 +1039,7 @@
       "refs": [
         {
           "file": "features/calls/CallsPage.tsx",
-          "line": 54,
+          "line": 101,
           "column": 115
         }
       ]
@@ -942,7 +1129,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 398,
+          "line": 400,
           "column": 52
         }
       ]
@@ -953,9 +1140,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/SettingsPage.tsx",
-          "line": 290,
-          "column": 131
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 196,
+          "column": 63
         }
       ]
     },
@@ -992,17 +1179,17 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 74,
+          "line": 82,
           "column": 42
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 192,
+          "line": 241,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 219,
+          "line": 268,
           "column": 58
         }
       ]
@@ -1067,13 +1254,23 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1058,
+          "line": 1354,
           "column": 37
         },
         {
+          "file": "features/agents/AgentProviderPage.tsx",
+          "line": 1358,
+          "column": 32
+        },
+        {
           "file": "features/agents/AntigravityPage.tsx",
-          "line": 105,
-          "column": 18
+          "line": 398,
+          "column": 29
+        },
+        {
+          "file": "features/agents/AntigravityPage.tsx",
+          "line": 453,
+          "column": 31
         }
       ]
     },
@@ -1114,6 +1311,18 @@
         }
       ]
     },
+    "2037de889f91d527": {
+      "source": "详细报文与追踪",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 246,
+          "column": 28
+        }
+      ]
+    },
     "2087c777c06fefe5": {
       "source": "输入",
       "kind": "text",
@@ -1135,7 +1344,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 429,
+          "line": 431,
           "column": 89
         }
       ]
@@ -1147,7 +1356,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 262,
+          "line": 334,
           "column": 43
         }
       ]
@@ -1183,7 +1392,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 129,
+          "line": 151,
           "column": 15
         }
       ]
@@ -1195,7 +1404,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 354,
+          "line": 356,
           "column": 136
         }
       ]
@@ -1206,9 +1415,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/SettingsPage.tsx",
-          "line": 313,
-          "column": 24
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 409,
+          "column": 73
         }
       ]
     },
@@ -1237,6 +1446,35 @@
           "file": "features/plugins/PluginManagementPage.tsx",
           "line": 338,
           "column": 122
+        }
+      ]
+    },
+    "240e198680558642": {
+      "source": "数据保留",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 347,
+          "column": 22
+        },
+        {
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 354,
+          "column": 28
+        }
+      ]
+    },
+    "248e8cfc2116b7d6": {
+      "source": "清理中…",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 405,
+          "column": 34
         }
       ]
     },
@@ -1271,7 +1509,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 959,
+          "line": 1214,
           "column": 67
         }
       ]
@@ -1295,8 +1533,27 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 537,
+          "line": 680,
           "column": 15
+        },
+        {
+          "file": "features/agents/AntigravityPage.tsx",
+          "line": 203,
+          "column": 15
+        }
+      ]
+    },
+    "26624a8f4ec5261d": {
+      "source": "历史详细报文与追踪附件占用 {size}；清理后不影响对话上下文与用量汇总。",
+      "kind": "template",
+      "placeholders": [
+        "size"
+      ],
+      "refs": [
+        {
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 327,
+          "column": 21
         }
       ]
     },
@@ -1307,7 +1564,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 948,
+          "line": 1202,
           "column": 30
         }
       ]
@@ -1321,6 +1578,18 @@
           "file": "features/calls/CallList.tsx",
           "line": 130,
           "column": 99
+        }
+      ]
+    },
+    "291ba636b237b7a5": {
+      "source": "压缩中…",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 214,
+          "column": 31
         }
       ]
     },
@@ -1347,8 +1616,32 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 113,
+          "line": 123,
           "column": 7
+        }
+      ]
+    },
+    "298840ea9c087171": {
+      "source": "例如：Gemini 3 Pro 日常",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/agents/AntigravityPage.tsx",
+          "line": 449,
+          "column": 30
+        }
+      ]
+    },
+    "29edc1452effafa6": {
+      "source": "暗色",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 319,
+          "column": 42
         }
       ]
     },
@@ -1376,6 +1669,20 @@
         }
       ]
     },
+    "2c70c67f92d400c1": {
+      "source": "{conversations} 个会话（清理统计时保留）",
+      "kind": "template",
+      "placeholders": [
+        "conversations"
+      ],
+      "refs": [
+        {
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 267,
+          "column": 20
+        }
+      ]
+    },
     "2caeaec539e78898": {
       "source": "思考预算 Token",
       "kind": "text",
@@ -1388,7 +1695,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 428,
+          "line": 430,
           "column": 186
         }
       ]
@@ -1412,7 +1719,22 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1124,
+          "line": 1427,
+          "column": 22
+        },
+        {
+          "file": "features/agents/AntigravityPage.tsx",
+          "line": 389,
+          "column": 21
+        },
+        {
+          "file": "features/agents/AntigravityPage.tsx",
+          "line": 439,
+          "column": 21
+        },
+        {
+          "file": "features/agents/AntigravityPage.tsx",
+          "line": 487,
           "column": 22
         },
         {
@@ -1422,12 +1744,12 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 366,
+          "line": 368,
           "column": 20
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 398,
+          "line": 400,
           "column": 76
         },
         {
@@ -1447,12 +1769,12 @@
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 169,
+          "line": 158,
           "column": 78
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 216,
+          "line": 205,
           "column": 21
         },
         {
@@ -1467,12 +1789,12 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 183,
+          "line": 232,
           "column": 81
         },
         {
-          "file": "features/settings/SettingsPage.tsx",
-          "line": 305,
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 404,
           "column": 22
         },
         {
@@ -1569,6 +1891,18 @@
         }
       ]
     },
+    "2e3fc00d51660c1c": {
+      "source": "确定要删除这个配置方案吗？",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/agents/AntigravityPage.tsx",
+          "line": 485,
+          "column": 16
+        }
+      ]
+    },
     "2e429deb24d4b3be": {
       "source": "{count} 个分块",
       "kind": "template",
@@ -1578,7 +1912,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 112,
+          "line": 122,
           "column": 56
         }
       ]
@@ -1604,7 +1938,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 442,
+          "line": 444,
           "column": 70
         }
       ]
@@ -1616,7 +1950,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 153,
+          "line": 178,
           "column": 15
         }
       ]
@@ -1658,6 +1992,11 @@
       "placeholders": [],
       "refs": [
         {
+          "file": "features/agents/AgentProviderPage.tsx",
+          "line": 403,
+          "column": 33
+        },
+        {
           "file": "features/settings/ProxySettingsCard.tsx",
           "line": 75,
           "column": 134
@@ -1683,12 +2022,27 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 792,
-          "column": 37
+          "line": 1017,
+          "column": 35
         },
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1125,
+          "line": 1428,
+          "column": 23
+        },
+        {
+          "file": "features/agents/AntigravityPage.tsx",
+          "line": 365,
+          "column": 44
+        },
+        {
+          "file": "features/agents/AntigravityPage.tsx",
+          "line": 369,
+          "column": 37
+        },
+        {
+          "file": "features/agents/AntigravityPage.tsx",
+          "line": 488,
           "column": 23
         },
         {
@@ -1703,7 +2057,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 398,
+          "line": 400,
           "column": 99
         },
         {
@@ -1737,6 +2091,18 @@
         }
       ]
     },
+    "300cb577254eaa90": {
+      "source": "亮色",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 319,
+          "column": 52
+        }
+      ]
+    },
     "303c30f301514250": {
       "source": "搜索资源",
       "kind": "text",
@@ -1759,6 +2125,11 @@
       "kind": "text",
       "placeholders": [],
       "refs": [
+        {
+          "file": "features/agents/CliStatusBar.tsx",
+          "line": 151,
+          "column": 17
+        },
         {
           "file": "features/plugins/WorkspaceSearchEntry.tsx",
           "line": 124,
@@ -1787,7 +2158,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 710,
+          "line": 907,
           "column": 62
         }
       ]
@@ -1828,12 +2199,12 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 391,
+          "line": 393,
           "column": 35
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 394,
+          "line": 396,
           "column": 41
         }
       ]
@@ -1867,7 +2238,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 247,
+          "line": 299,
           "column": 27
         }
       ]
@@ -1879,7 +2250,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 137,
+          "line": 147,
           "column": 27
         }
       ]
@@ -1891,7 +2262,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 82,
+          "line": 92,
           "column": 43
         }
       ]
@@ -1903,8 +2274,13 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 603,
+          "line": 799,
           "column": 76
+        },
+        {
+          "file": "features/agents/AntigravityPage.tsx",
+          "line": 272,
+          "column": 71
         }
       ]
     },
@@ -1927,13 +2303,13 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 941,
-          "column": 52
+          "line": 1194,
+          "column": 54
         },
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1071,
-          "column": 52
+          "line": 1373,
+          "column": 54
         }
       ]
     },
@@ -1944,7 +2320,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 427,
+          "line": 429,
           "column": 137
         }
       ]
@@ -1968,8 +2344,8 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 811,
-          "column": 28
+          "line": 777,
+          "column": 9
         }
       ]
     },
@@ -2005,15 +2381,42 @@
         }
       ]
     },
+    "3812c90189662a1e": {
+      "source": "调用 {calls} 条 · 对话 {conversations} 个",
+      "kind": "template",
+      "placeholders": [
+        "calls",
+        "conversations"
+      ],
+      "refs": [
+        {
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 200,
+          "column": 22
+        }
+      ]
+    },
     "382f2e3419a02fef": {
       "source": "仅清理详细记录",
       "kind": "text",
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/SettingsPage.tsx",
-          "line": 315,
-          "column": 42
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 153,
+          "column": 14
+        }
+      ]
+    },
+    "384b3b6194c6617f": {
+      "source": "切换启用时会合并到本机 ~/.gemini/config/config.json，不写入第三方网关",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/agents/AntigravityPage.tsx",
+          "line": 470,
+          "column": 21
         }
       ]
     },
@@ -2063,6 +2466,18 @@
         }
       ]
     },
+    "3a1abf3422d22d7d": {
+      "source": "检测中…",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/agents/CliStatusBar.tsx",
+          "line": 107,
+          "column": 45
+        }
+      ]
+    },
     "3a237b991f7e9656": {
       "source": "{count} 个工件",
       "kind": "template",
@@ -2072,20 +2487,8 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 114,
+          "line": 124,
           "column": 49
-        }
-      ]
-    },
-    "3a3f595df70ec8ff": {
-      "source": "清理存储空间",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/SettingsPage.tsx",
-          "line": 297,
-          "column": 14
         }
       ]
     },
@@ -2118,7 +2521,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 247,
+          "line": 299,
           "column": 39
         }
       ]
@@ -2195,12 +2598,12 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 254,
+          "line": 326,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 260,
+          "line": 332,
           "column": 26
         }
       ]
@@ -2229,7 +2632,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 934,
+          "line": 1186,
           "column": 26
         }
       ]
@@ -2284,6 +2687,18 @@
         }
       ]
     },
+    "3f5f469ef28795a7": {
+      "source": "本地数据总占用",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 187,
+          "column": 51
+        }
+      ]
+    },
     "3f6c25aa329163a4": {
       "source": "原接口路径会追加到此服务地址。",
       "kind": "text",
@@ -2303,7 +2718,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 356,
+          "line": 358,
           "column": 199
         }
       ]
@@ -2315,7 +2730,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 382,
+          "line": 384,
           "column": 80
         },
         {
@@ -2342,27 +2757,15 @@
         }
       ]
     },
-    "40a08e7cf320ae07": {
-      "source": "确定要清理详细记录吗？",
+    "4174822c7618709d": {
+      "source": "SSH 远端工作区中的对话触发 local_run 时，已勾选的主机可直接执行而无需逐次确认。",
       "kind": "text",
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/SettingsPage.tsx",
-          "line": 160,
-          "column": 66
-        }
-      ]
-    },
-    "4125fc7ba333524c": {
-      "source": "默认亮色",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/SettingsPage.tsx",
-          "line": 280,
-          "column": 52
+          "file": "features/settings/LocalRunSettingsCard.tsx",
+          "line": 57,
+          "column": 12
         }
       ]
     },
@@ -2373,7 +2776,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 821,
+          "line": 1062,
           "column": 55
         },
         {
@@ -2392,8 +2795,25 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 325,
+          "line": 439,
           "column": 17
+        },
+        {
+          "file": "features/agents/AntigravityPage.tsx",
+          "line": 139,
+          "column": 17
+        }
+      ]
+    },
+    "4219a7449e2607bf": {
+      "source": "已是最新",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/agents/CliStatusBar.tsx",
+          "line": 119,
+          "column": 47
         }
       ]
     },
@@ -2426,7 +2846,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1023,
+          "line": 1319,
           "column": 30
         }
       ]
@@ -2455,6 +2875,18 @@
         }
       ]
     },
+    "43b8f71cbda4eb7a": {
+      "source": "编辑配置方案",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/agents/AntigravityPage.tsx",
+          "line": 436,
+          "column": 28
+        }
+      ]
+    },
     "43cb41d62de2d179": {
       "source": "代理需要认证",
       "kind": "text",
@@ -2467,6 +2899,23 @@
         }
       ]
     },
+    "44fb814b166ed6ae": {
+      "source": "主题模式",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 307,
+          "column": 22
+        },
+        {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 310,
+          "column": 73
+        }
+      ]
+    },
     "461d6a57900c2ed7": {
       "source": "连通性测试失败：{error}",
       "kind": "template",
@@ -2476,7 +2925,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 195,
+          "line": 196,
           "column": 27
         }
       ]
@@ -2576,7 +3025,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 721,
+          "line": 932,
           "column": 66
         }
       ]
@@ -2601,13 +3050,18 @@
       "placeholders": [],
       "refs": [
         {
+          "file": "features/calls/CallsPage.tsx",
+          "line": 114,
+          "column": 32
+        },
+        {
           "file": "features/settings/BrowserDevToolsCard.tsx",
           "line": 49,
           "column": 62
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 166,
+          "line": 155,
           "column": 8
         },
         {
@@ -2666,7 +3120,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 428,
+          "line": 430,
           "column": 34
         }
       ]
@@ -2693,7 +3147,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 376,
+          "line": 378,
           "column": 703
         }
       ]
@@ -2715,6 +3169,18 @@
           "file": "features/plugins/MagpieEntry.tsx",
           "line": 40,
           "column": 9
+        }
+      ]
+    },
+    "4a39e26d0cdca8f3": {
+      "source": "搜索模型 / 会话 / 错误",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallsPage.tsx",
+          "line": 96,
+          "column": 22
         }
       ]
     },
@@ -2876,7 +3342,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 417,
+          "line": 551,
           "column": 17
         }
       ]
@@ -2922,7 +3388,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1129,
+          "line": 1432,
           "column": 10
         }
       ]
@@ -2934,20 +3400,8 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1038,
+          "line": 1334,
           "column": 30
-        }
-      ]
-    },
-    "509c099a2b5d07cf": {
-      "source": "已检测到",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/agents/AntigravityPage.tsx",
-          "line": 90,
-          "column": 38
         }
       ]
     },
@@ -2972,7 +3426,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 232,
+          "line": 233,
           "column": 13
         }
       ]
@@ -2996,7 +3450,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 340,
+          "line": 342,
           "column": 68
         },
         {
@@ -3006,15 +3460,17 @@
         }
       ]
     },
-    "5357181c9f091e42": {
-      "source": "Antigravity 使用 Google OAuth 个人账号登录，无需配置第三方 API Key 供应商",
-      "kind": "text",
-      "placeholders": [],
+    "538da93ee0eb0d7d": {
+      "source": "预计释放 {size}",
+      "kind": "template",
+      "placeholders": [
+        "size"
+      ],
       "refs": [
         {
-          "file": "features/agents/AntigravityPage.tsx",
-          "line": 83,
-          "column": 18
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 422,
+          "column": 20
         }
       ]
     },
@@ -3025,7 +3481,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1028,
+          "line": 1324,
           "column": 30
         }
       ]
@@ -3049,7 +3505,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 181,
+          "line": 230,
           "column": 26
         }
       ]
@@ -3063,6 +3519,18 @@
           "file": "features/remote/RemoteControlPage.tsx",
           "line": 203,
           "column": 10
+        }
+      ]
+    },
+    "54b30dc467d16cb2": {
+      "source": "可选，用于区分不同 CLI 参数预设",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/agents/AntigravityPage.tsx",
+          "line": 464,
+          "column": 30
         }
       ]
     },
@@ -3085,7 +3553,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 290,
+          "line": 291,
           "column": 47
         }
       ]
@@ -3097,7 +3565,7 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 187,
+          "line": 176,
           "column": 26
         }
       ]
@@ -3126,8 +3594,20 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1084,
+          "line": 1387,
           "column": 30
+        }
+      ]
+    },
+    "55c561dc55460132": {
+      "source": "前往下载",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/agents/CliStatusBar.tsx",
+          "line": 161,
+          "column": 46
         }
       ]
     },
@@ -3138,7 +3618,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 361,
+          "line": 363,
           "column": 63
         }
       ]
@@ -3160,7 +3640,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 428,
+          "line": 430,
           "column": 83
         }
       ]
@@ -3172,7 +3652,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 994,
+          "line": 1278,
           "column": 37
         }
       ]
@@ -3206,8 +3686,35 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 240,
+          "line": 292,
           "column": 78
+        }
+      ]
+    },
+    "578b202b4a02f917": {
+      "source": "请至少选择一个插件模型",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/agents/AgentProviderPage.tsx",
+          "line": 691,
+          "column": 17
+        }
+      ]
+    },
+    "5803883ae96efe6f": {
+      "source": "{tool} 已更新至 v{version}",
+      "kind": "template",
+      "placeholders": [
+        "tool",
+        "version"
+      ],
+      "refs": [
+        {
+          "file": "features/agents/CliStatusBar.tsx",
+          "line": 63,
+          "column": 13
         }
       ]
     },
@@ -3254,7 +3761,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 244,
+          "line": 296,
           "column": 21
         }
       ]
@@ -3273,6 +3780,18 @@
           "file": "features/settings/TabSettingsCard.tsx",
           "line": 58,
           "column": 41
+        }
+      ]
+    },
+    "5a7c0ec262d15ccf": {
+      "source": "清理全部统计与缓存",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 165,
+          "column": 14
         }
       ]
     },
@@ -3309,7 +3828,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 355,
+          "line": 357,
           "column": 124
         }
       ]
@@ -3343,7 +3862,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 668,
+          "line": 860,
           "column": 46
         }
       ]
@@ -3396,6 +3915,32 @@
         }
       ]
     },
+    "5f28be6eb12f3138": {
+      "source": "释放详细记录",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 339,
+          "column": 18
+        }
+      ]
+    },
+    "5f5d2493c064d679": {
+      "source": "详细模式已开启，请求报文与追踪附件已占用 {size}；清理后不影响对话上下文与用量汇总。",
+      "kind": "template",
+      "placeholders": [
+        "size"
+      ],
+      "refs": [
+        {
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 324,
+          "column": 21
+        }
+      ]
+    },
     "5f600b307b4eb0fb": {
       "source": "API 密钥",
       "kind": "text",
@@ -3441,7 +3986,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 97,
+          "line": 107,
           "column": 56
         }
       ]
@@ -3563,6 +4108,11 @@
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
           "line": 160,
           "column": 109
+        },
+        {
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 392,
+          "column": 20
         }
       ]
     },
@@ -3573,7 +4123,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 140,
+          "line": 150,
           "column": 45
         },
         {
@@ -3633,7 +4183,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 780,
+          "line": 855,
           "column": 43
         }
       ]
@@ -3688,7 +4238,7 @@
       "refs": [
         {
           "file": "features/calls/CallsPage.tsx",
-          "line": 58,
+          "line": 105,
           "column": 25
         }
       ]
@@ -3712,8 +4262,8 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 861,
-          "column": 33
+          "line": 1107,
+          "column": 37
         }
       ]
     },
@@ -3772,18 +4322,6 @@
         }
       ]
     },
-    "68102220092c1f0f": {
-      "source": "详细记录已清理",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/SettingsPage.tsx",
-          "line": 104,
-          "column": 55
-        }
-      ]
-    },
     "6817123d40b3e00e": {
       "source": "代码检索优化",
       "kind": "text",
@@ -3798,6 +4336,20 @@
           "file": "features/plugins/WorkspaceSearchEntry.tsx",
           "line": 103,
           "column": 22
+        }
+      ]
+    },
+    "685e1b05195b9214": {
+      "source": "{calls} 条调用汇总与数据库索引",
+      "kind": "template",
+      "placeholders": [
+        "calls"
+      ],
+      "refs": [
+        {
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 287,
+          "column": 23
         }
       ]
     },
@@ -3907,7 +4459,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1018,
+          "line": 1314,
           "column": 30
         }
       ]
@@ -3934,6 +4486,23 @@
         }
       ]
     },
+    "6e383368dc130357": {
+      "source": "空闲缓存预热",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 217,
+          "column": 22
+        },
+        {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 223,
+          "column": 20
+        }
+      ]
+    },
     "6e584e3d5ce64aa0": {
       "source": "保存配置",
       "kind": "text",
@@ -3941,8 +4510,8 @@
       "refs": [
         {
           "file": "features/agents/AntigravityPage.tsx",
-          "line": 68,
-          "column": 12
+          "line": 390,
+          "column": 22
         }
       ]
     },
@@ -3994,20 +4563,8 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 353,
+          "line": 355,
           "column": 105
-        }
-      ]
-    },
-    "726c9ae3418779d3": {
-      "source": "官方登录",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/agents/AntigravityPage.tsx",
-          "line": 90,
-          "column": 50
         }
       ]
     },
@@ -4035,7 +4592,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 171,
+          "line": 193,
           "column": 16
         }
       ]
@@ -4064,6 +4621,30 @@
         }
       ]
     },
+    "753c412e1d2158ba": {
+      "source": "订阅插件",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/agents/AgentProviderPage.tsx",
+          "line": 902,
+          "column": 74
+        }
+      ]
+    },
+    "7599b76e6e5845b5": {
+      "source": "保留 180 天",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 357,
+          "column": 47
+        }
+      ]
+    },
     "75b269496f698fae": {
       "source": "运行",
       "kind": "text",
@@ -4084,7 +4665,7 @@
         {
           "file": "features/settings/MigrationSettingsCard.tsx",
           "line": 70,
-          "column": 72
+          "column": 85
         }
       ]
     },
@@ -4095,8 +4676,20 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 365,
+          "line": 367,
           "column": 14
+        }
+      ]
+    },
+    "776beecffd52a339": {
+      "source": "清理空间",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 225,
+          "column": 18
         }
       ]
     },
@@ -4124,15 +4717,15 @@
         }
       ]
     },
-    "788db1cfec2a3db5": {
-      "source": "主题",
+    "78e2eb88ef3c540b": {
+      "source": "本机命令自动放行",
       "kind": "text",
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/SettingsPage.tsx",
-          "line": 272,
-          "column": 26
+          "file": "features/settings/LocalRunSettingsCard.tsx",
+          "line": 54,
+          "column": 24
         }
       ]
     },
@@ -4179,7 +4772,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 775,
+          "line": 850,
           "column": 43
         }
       ]
@@ -4196,15 +4789,51 @@
         }
       ]
     },
+    "7a8a11ead50742a2": {
+      "source": "添加",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/LocalRunSettingsCard.tsx",
+          "line": 73,
+          "column": 14
+        }
+      ]
+    },
+    "7a8d7228308c0f36": {
+      "source": "订阅插件始终通过本地网关路由",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/agents/AgentProviderPage.tsx",
+          "line": 801,
+          "column": 36
+        }
+      ]
+    },
+    "7afcc7b0895903d1": {
+      "source": "数据保留策略已保存",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 116,
+          "column": 15
+        }
+      ]
+    },
     "7ba2d6728fe2531b": {
       "source": "确认清理",
       "kind": "text",
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/SettingsPage.tsx",
-          "line": 306,
-          "column": 23
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 405,
+          "column": 46
         }
       ]
     },
@@ -4268,7 +4897,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 423,
+          "line": 425,
           "column": 67
         }
       ]
@@ -4282,6 +4911,18 @@
           "file": "features/settings/MigrationSettingsCard.tsx",
           "line": 63,
           "column": 29
+        }
+      ]
+    },
+    "7d0d5850515d9421": {
+      "source": "打开目录",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 175,
+          "column": 16
         }
       ]
     },
@@ -4318,7 +4959,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 147,
+          "line": 172,
           "column": 83
         }
       ]
@@ -4377,9 +5018,26 @@
       "placeholders": [],
       "refs": [
         {
+          "file": "features/agents/CliStatusBar.tsx",
+          "line": 138,
+          "column": 35
+        },
+        {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
           "line": 162,
           "column": 37
+        }
+      ]
+    },
+    "80027a0f4d9ef612": {
+      "source": "收拢为单 Shell、代码搜索与浏览器工具，减少提示词体积并提升强模型稳定性。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 206,
+          "column": 16
         }
       ]
     },
@@ -4405,7 +5063,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 951,
+          "line": 1205,
           "column": 30
         }
       ]
@@ -4429,8 +5087,22 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 712,
+          "line": 787,
           "column": 21
+        }
+      ]
+    },
+    "81ec9fb154121931": {
+      "source": "本地缓存已清理，释放 {size}",
+      "kind": "template",
+      "placeholders": [
+        "size"
+      ],
+      "refs": [
+        {
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 96,
+          "column": 17
         }
       ]
     },
@@ -4453,7 +5125,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 374,
+          "line": 376,
           "column": 11
         }
       ]
@@ -4468,7 +5140,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 230,
+          "line": 231,
           "column": 11
         }
       ]
@@ -4536,7 +5208,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 910,
+          "line": 1166,
           "column": 45
         },
         {
@@ -4558,7 +5230,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 669,
+          "line": 861,
           "column": 45
         }
       ]
@@ -4635,6 +5307,20 @@
         }
       ]
     },
+    "87a97cd2b5c050f9": {
+      "source": "编辑 {name}",
+      "kind": "template",
+      "placeholders": [
+        "name"
+      ],
+      "refs": [
+        {
+          "file": "features/agents/AgentProviderPage.tsx",
+          "line": 774,
+          "column": 11
+        }
+      ]
+    },
     "87b3056583c36c45": {
       "source": "自动压缩阈值",
       "kind": "text",
@@ -4642,7 +5328,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1088,
+          "line": 1391,
           "column": 30
         }
       ]
@@ -4695,6 +5381,23 @@
         }
       ]
     },
+    "8a3fe548e8a24b3f": {
+      "source": "编辑本地配置",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/agents/AntigravityPage.tsx",
+          "line": 353,
+          "column": 65
+        },
+        {
+          "file": "features/agents/AntigravityPage.tsx",
+          "line": 357,
+          "column": 58
+        }
+      ]
+    },
     "8a5237610a7750b7": {
       "source": "{h}小时后重置",
       "kind": "template",
@@ -4704,7 +5407,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 680,
+          "line": 872,
           "column": 36
         }
       ]
@@ -4728,6 +5431,18 @@
           "file": "shared/ui/Pagination.tsx",
           "line": 26,
           "column": 92
+        }
+      ]
+    },
+    "8acf6c36c03686fa": {
+      "source": "额度加载中…",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/agents/AgentProviderPage.tsx",
+          "line": 965,
+          "column": 33
         }
       ]
     },
@@ -4755,7 +5470,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 193,
+          "line": 242,
           "column": 21
         }
       ]
@@ -4791,7 +5506,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 243,
+          "line": 295,
           "column": 22
         }
       ]
@@ -4820,6 +5535,30 @@
         }
       ]
     },
+    "8e3f6f8772438f92": {
+      "source": "保存并启用",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/agents/AgentProviderPage.tsx",
+          "line": 1053,
+          "column": 16
+        }
+      ]
+    },
+    "8f6e058c06254dac": {
+      "source": "下载脱敏诊断 JSON",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallDetails.tsx",
+          "line": 87,
+          "column": 12
+        }
+      ]
+    },
     "8f6f8d979c981ced": {
       "source": "已复制",
       "kind": "text",
@@ -4827,7 +5566,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 122,
+          "line": 132,
           "column": 19
         },
         {
@@ -4863,7 +5602,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 443,
+          "line": 445,
           "column": 87
         }
       ]
@@ -4904,18 +5643,6 @@
         }
       ]
     },
-    "92156a483d4ba248": {
-      "source": "仅删除请求、响应和追踪附件等详细内容，保留调用汇总、统计指标和配置。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/SettingsPage.tsx",
-          "line": 163,
-          "column": 7
-        }
-      ]
-    },
     "92e26b27d5ea8f0e": {
       "source": "检查更新失败：{error}",
       "kind": "template",
@@ -4937,7 +5664,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 340,
+          "line": 342,
           "column": 79
         },
         {
@@ -4954,13 +5681,13 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 893,
-          "column": 37
+          "line": 1144,
+          "column": 39
         },
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 895,
-          "column": 34
+          "line": 1146,
+          "column": 36
         }
       ]
     },
@@ -4971,7 +5698,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 387,
+          "line": 389,
           "column": 44
         }
       ]
@@ -5007,7 +5734,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 398,
+          "line": 400,
           "column": 250
         }
       ]
@@ -5019,7 +5746,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 103,
+          "line": 145,
           "column": 7
         }
       ]
@@ -5045,6 +5772,18 @@
           "file": "features/models/MagpieProvider.tsx",
           "line": 259,
           "column": 98
+        }
+      ]
+    },
+    "956935147ef6ffa3": {
+      "source": "插件与运行时",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 295,
+          "column": 28
         }
       ]
     },
@@ -5087,6 +5826,18 @@
         }
       ]
     },
+    "966917427423dd8a": {
+      "source": "下载新版",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/agents/CliStatusBar.tsx",
+          "line": 161,
+          "column": 34
+        }
+      ]
+    },
     "9677f386bdcdd9c4": {
       "source": "币种",
       "kind": "text",
@@ -5111,8 +5862,20 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 79,
-          "column": 12
+          "line": 80,
+          "column": 14
+        }
+      ]
+    },
+    "96ba3798077048e4": {
+      "source": "暂无官方额度数据",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/agents/AgentProviderPage.tsx",
+          "line": 968,
+          "column": 33
         }
       ]
     },
@@ -5223,6 +5986,18 @@
           "file": "shell/AppLayout.tsx",
           "line": 179,
           "column": 11
+        }
+      ]
+    },
+    "9b33d12fde751d6b": {
+      "source": "删除完整请求报文、流响应分片和追踪附件，保留所有对话上下文、调用汇总与配置。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 154,
+          "column": 20
         }
       ]
     },
@@ -5337,6 +6112,20 @@
         }
       ]
     },
+    "9e5a08b2702c248c": {
+      "source": "配置 {name}",
+      "kind": "template",
+      "placeholders": [
+        "name"
+      ],
+      "refs": [
+        {
+          "file": "features/agents/AgentProviderPage.tsx",
+          "line": 775,
+          "column": 11
+        }
+      ]
+    },
     "9ebeab8c4532d671": {
       "source": "{name} 账号管理",
       "kind": "template",
@@ -5360,6 +6149,18 @@
           "file": "features/plugins/PluginManagementPage.tsx",
           "line": 351,
           "column": 30
+        }
+      ]
+    },
+    "9ee3c076a148a297": {
+      "source": "无限制",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 359,
+          "column": 48
         }
       ]
     },
@@ -5406,20 +6207,8 @@
       "refs": [
         {
           "file": "features/agents/AntigravityPage.tsx",
-          "line": 118,
-          "column": 17
-        }
-      ]
-    },
-    "9f6fee1aba17a565": {
-      "source": "语言",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/SettingsPage.tsx",
-          "line": 251,
-          "column": 26
+          "line": 412,
+          "column": 19
         }
       ]
     },
@@ -5454,8 +6243,20 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 66,
+          "line": 73,
           "column": 34
+        }
+      ]
+    },
+    "a0bacec44f47968a": {
+      "source": "更新中…",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/agents/CliStatusBar.tsx",
+          "line": 148,
+          "column": 17
         }
       ]
     },
@@ -5468,7 +6269,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 241,
+          "line": 242,
           "column": 22
         }
       ]
@@ -5492,7 +6293,7 @@
       "refs": [
         {
           "file": "features/agents/AntigravityPage.tsx",
-          "line": 52,
+          "line": 193,
           "column": 15
         }
       ]
@@ -5533,27 +6334,32 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 815,
+          "line": 1044,
+          "column": 22
+        },
+        {
+          "file": "features/agents/AntigravityPage.tsx",
+          "line": 440,
           "column": 22
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 376,
+          "line": 378,
           "column": 432
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 385,
+          "line": 387,
           "column": 193
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 171,
+          "line": 160,
           "column": 36
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 215,
+          "line": 204,
           "column": 22
         },
         {
@@ -5568,7 +6374,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 184,
+          "line": 233,
           "column": 133
         },
         {
@@ -5597,7 +6403,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 415,
+          "line": 549,
           "column": 17
         }
       ]
@@ -5673,7 +6479,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 169,
+          "line": 170,
           "column": 15
         }
       ]
@@ -5745,7 +6551,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 376,
+          "line": 378,
           "column": 715
         }
       ]
@@ -5824,7 +6630,7 @@
       "refs": [
         {
           "file": "features/calls/CallsPage.tsx",
-          "line": 55,
+          "line": 102,
           "column": 40
         }
       ]
@@ -5841,6 +6647,18 @@
         }
       ]
     },
+    "a8b6c39dcabfc14b": {
+      "source": "已安装",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/agents/CliStatusBar.tsx",
+          "line": 110,
+          "column": 60
+        }
+      ]
+    },
     "a98585871c5313ff": {
       "source": "显示名称",
       "kind": "text",
@@ -5848,7 +6666,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 949,
+          "line": 1203,
           "column": 30
         },
         {
@@ -5894,7 +6712,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 51,
+          "line": 52,
           "column": 43
         }
       ]
@@ -6005,6 +6823,18 @@
         }
       ]
     },
+    "ae0cde5591c1bee6": {
+      "source": "调用统计与索引",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 277,
+          "column": 28
+        }
+      ]
+    },
     "ae6b345e7ca2e5aa": {
       "source": "留空恢复网关原本的名称",
       "kind": "text",
@@ -6014,6 +6844,18 @@
           "file": "features/models/MagpieProvider.tsx",
           "line": 256,
           "column": 40
+        }
+      ]
+    },
+    "ae79d0ed73774db7": {
+      "source": "压缩数据库",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 214,
+          "column": 43
         }
       ]
     },
@@ -6036,12 +6878,22 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 753,
+          "line": 977,
           "column": 42
         },
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 757,
+          "line": 981,
+          "column": 35
+        },
+        {
+          "file": "features/agents/AntigravityPage.tsx",
+          "line": 332,
+          "column": 42
+        },
+        {
+          "file": "features/agents/AntigravityPage.tsx",
+          "line": 336,
           "column": 35
         },
         {
@@ -6071,6 +6923,32 @@
         }
       ]
     },
+    "af56dcce1b0acff1": {
+      "source": "{tool} 更新完成",
+      "kind": "template",
+      "placeholders": [
+        "tool"
+      ],
+      "refs": [
+        {
+          "file": "features/agents/CliStatusBar.tsx",
+          "line": 64,
+          "column": 13
+        }
+      ]
+    },
+    "af90a08fec8ee28d": {
+      "source": "加载更多",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallsPage.tsx",
+          "line": 114,
+          "column": 44
+        }
+      ]
+    },
     "afd4b783536b8297": {
       "source": "收起",
       "kind": "text",
@@ -6097,6 +6975,18 @@
         }
       ]
     },
+    "b04060d5b3cdc460": {
+      "source": "保留 90 天",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 356,
+          "column": 46
+        }
+      ]
+    },
     "b06325c5660f0c29": {
       "source": "直连",
       "kind": "text",
@@ -6104,12 +6994,12 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 612,
-          "column": 14
+          "line": 792,
+          "column": 8
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 60,
+          "line": 61,
           "column": 63
         },
         {
@@ -6131,7 +7021,12 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 554,
+          "line": 721,
+          "column": 42
+        },
+        {
+          "file": "features/agents/AntigravityPage.tsx",
+          "line": 220,
           "column": 40
         }
       ]
@@ -6189,7 +7084,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 385,
+          "line": 387,
           "column": 49
         }
       ]
@@ -6215,7 +7110,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1122,
+          "line": 1425,
           "column": 16
         }
       ]
@@ -6229,6 +7124,18 @@
           "file": "features/plugins/MagpieEntry.tsx",
           "line": 39,
           "column": 9
+        }
+      ]
+    },
+    "b361866c3d2e0043": {
+      "source": "长对话空闲 15 分钟后自动重放 1 次保活前缀缓存，可能产生少量额外费用，默认关闭。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 219,
+          "column": 16
         }
       ]
     },
@@ -6263,7 +7170,7 @@
       "refs": [
         {
           "file": "features/calls/CallsPage.tsx",
-          "line": 55,
+          "line": 102,
           "column": 101
         }
       ]
@@ -6282,6 +7189,18 @@
         }
       ]
     },
+    "b61e40aa8e9a0523": {
+      "source": "账号随 Antigravity CLI 当前 OAuth 登录变化",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/agents/AntigravityPage.tsx",
+          "line": 325,
+          "column": 57
+        }
+      ]
+    },
     "b6725f218ebaef26": {
       "source": "已显示 Dock 栏图标",
       "kind": "text",
@@ -6294,18 +7213,6 @@
         }
       ]
     },
-    "b67e408132f4dbd7": {
-      "source": "确定要清理全部统计数据吗？",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/SettingsPage.tsx",
-          "line": 160,
-          "column": 45
-        }
-      ]
-    },
     "b68ad678a55b7918": {
       "source": "固定访问地址",
       "kind": "text",
@@ -6315,6 +7222,18 @@
           "file": "features/remote/RemoteControlPage.tsx",
           "line": 295,
           "column": 50
+        }
+      ]
+    },
+    "b6b2c33a95f380e6": {
+      "source": "输入 SSH 主机别名（如 prod-box）",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/LocalRunSettingsCard.tsx",
+          "line": 62,
+          "column": 26
         }
       ]
     },
@@ -6341,18 +7260,6 @@
           "file": "features/calls/ModelPricesCard.tsx",
           "line": 111,
           "column": 72
-        }
-      ]
-    },
-    "b79354009c614ae9": {
-      "source": "统计数据",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/SettingsPage.tsx",
-          "line": 289,
-          "column": 22
         }
       ]
     },
@@ -6387,7 +7294,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 382,
+          "line": 384,
           "column": 103
         }
       ]
@@ -6411,7 +7318,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 622,
+          "line": 813,
           "column": 14
         },
         {
@@ -6428,8 +7335,8 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 898,
-          "column": 54
+          "line": 1149,
+          "column": 56
         }
       ]
     },
@@ -6457,7 +7364,7 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 219,
+          "line": 208,
           "column": 14
         }
       ]
@@ -6486,6 +7393,18 @@
         }
       ]
     },
+    "ba6745ee22a764e4": {
+      "source": "方案名称",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/agents/AntigravityPage.tsx",
+          "line": 446,
+          "column": 31
+        }
+      ]
+    },
     "baff6c144180b185": {
       "source": "连通性测试完成：成功 {successful}，失败 {failed}",
       "kind": "template",
@@ -6496,7 +7415,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 233,
+          "line": 234,
           "column": 13
         }
       ]
@@ -6510,33 +7429,6 @@
           "file": "features/models/MagpieProvider.tsx",
           "line": 143,
           "column": 84
-        }
-      ]
-    },
-    "bb4e1ee4a6ae46df": {
-      "source": "调用记录 {calls} 条 · 追踪记录 {traces} 条",
-      "kind": "template",
-      "placeholders": [
-        "calls",
-        "traces"
-      ],
-      "refs": [
-        {
-          "file": "features/settings/SettingsPage.tsx",
-          "line": 290,
-          "column": 31
-        }
-      ]
-    },
-    "bb7efdcb6af6e805": {
-      "source": "默认暗色",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/SettingsPage.tsx",
-          "line": 280,
-          "column": 40
         }
       ]
     },
@@ -6571,12 +7463,12 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 390,
+          "line": 392,
           "column": 45
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 393,
+          "line": 395,
           "column": 42
         }
       ]
@@ -6614,7 +7506,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 102,
+          "line": 144,
           "column": 7
         }
       ]
@@ -6636,6 +7528,18 @@
         }
       ]
     },
+    "c0df12f3135a5533": {
+      "source": "选择要清理的存储内容",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 402,
+          "column": 16
+        }
+      ]
+    },
     "c0e44fc65bf5b18b": {
       "source": "Grok Build 追踪",
       "kind": "text",
@@ -6643,25 +7547,8 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 99,
+          "line": 109,
           "column": 52
-        }
-      ]
-    },
-    "c19d0d728a8d6eec": {
-      "source": "刷新余额与用量",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/agents/AgentProviderPage.tsx",
-          "line": 627,
-          "column": 32
-        },
-        {
-          "file": "features/agents/AgentProviderPage.tsx",
-          "line": 631,
-          "column": 25
         }
       ]
     },
@@ -6698,8 +7585,20 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 97,
+          "line": 107,
           "column": 136
+        }
+      ]
+    },
+    "c39fd2a7ab4ea919": {
+      "source": "自定义保留天数需在 1–3650 之间",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 386,
+          "column": 31
         }
       ]
     },
@@ -6740,7 +7639,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 682,
+          "line": 874,
           "column": 20
         }
       ]
@@ -6766,6 +7665,30 @@
           "file": "features/remote/RemoteControlPage.tsx",
           "line": 137,
           "column": 53
+        }
+      ]
+    },
+    "c5a01527da364abf": {
+      "source": "一键安装",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/agents/CliStatusBar.tsx",
+          "line": 150,
+          "column": 17
+        }
+      ]
+    },
+    "c6970362401b627f": {
+      "source": "未在 ~/.ssh/config 中发现可用主机别名，可手动添加。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/LocalRunSettingsCard.tsx",
+          "line": 90,
+          "column": 44
         }
       ]
     },
@@ -6800,8 +7723,25 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 376,
+          "line": 378,
           "column": 62
+        }
+      ]
+    },
+    "c89246ea218fd87f": {
+      "source": "极简模式",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 204,
+          "column": 22
+        },
+        {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 210,
+          "column": 20
         }
       ]
     },
@@ -6812,12 +7752,12 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 905,
-          "column": 37
+          "line": 1158,
+          "column": 28
         },
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 907,
+          "line": 1163,
           "column": 34
         },
         {
@@ -6839,7 +7779,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 399,
+          "line": 533,
           "column": 15
         }
       ]
@@ -6863,8 +7803,25 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 554,
+          "line": 721,
+          "column": 28
+        },
+        {
+          "file": "features/agents/AntigravityPage.tsx",
+          "line": 220,
           "column": 26
+        }
+      ]
+    },
+    "c96e6572def2554d": {
+      "source": "清空网页抓取与语义检索缓存文件，保留全部数据库统计记录、对话与配置。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 160,
+          "column": 20
         }
       ]
     },
@@ -6874,6 +7831,11 @@
       "placeholders": [],
       "refs": [
         {
+          "file": "features/agents/AgentProviderPage.tsx",
+          "line": 1229,
+          "column": 38
+        },
+        {
           "file": "features/calls/CallDetails.tsx",
           "line": 37,
           "column": 6
@@ -6882,6 +7844,18 @@
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
           "line": 157,
           "column": 77
+        }
+      ]
+    },
+    "c9a2390ade179e44": {
+      "source": "缓存与日志",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 306,
+          "column": 28
         }
       ]
     },
@@ -6904,6 +7878,18 @@
           "file": "shared/ui/Pagination.tsx",
           "line": 25,
           "column": 92
+        }
+      ]
+    },
+    "ca2593124f12e7ed": {
+      "source": "自定义天数",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 358,
+          "column": 45
         }
       ]
     },
@@ -6955,7 +7941,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 845,
+          "line": 1088,
           "column": 33
         }
       ]
@@ -6991,7 +7977,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1043,
+          "line": 1339,
           "column": 30
         }
       ]
@@ -7003,12 +7989,12 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 169,
+          "line": 191,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 175,
+          "line": 197,
           "column": 20
         }
       ]
@@ -7020,8 +8006,20 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 206,
+          "line": 255,
           "column": 21
+        }
+      ]
+    },
+    "cff9fb72862fc53d": {
+      "source": "删除所有调用汇总、详细报文、追踪记录与本地缓存。对话上下文、模型配置、插件凭证与 CA 不会受影响。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 166,
+          "column": 20
         }
       ]
     },
@@ -7032,13 +8030,13 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 880,
-          "column": 35
+          "line": 1129,
+          "column": 37
         },
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 882,
-          "column": 32
+          "line": 1131,
+          "column": 34
         }
       ]
     },
@@ -7064,7 +8062,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 950,
+          "line": 1204,
           "column": 30
         }
       ]
@@ -7129,18 +8127,6 @@
         }
       ]
     },
-    "d1a3d72618d1ed27": {
-      "source": "所有调用汇总、详细内容和追踪记录都会被删除。模型配置、CA 和应用设置不会受到影响，此操作无法撤销。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/SettingsPage.tsx",
-          "line": 162,
-          "column": 7
-        }
-      ]
-    },
     "d2909f1647e7c891": {
       "source": "其他",
       "kind": "text",
@@ -7160,7 +8146,17 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 544,
+          "line": 699,
+          "column": 17
+        },
+        {
+          "file": "features/agents/AntigravityPage.tsx",
+          "line": 181,
+          "column": 15
+        },
+        {
+          "file": "features/agents/AntigravityPage.tsx",
+          "line": 210,
           "column": 17
         }
       ]
@@ -7206,7 +8202,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 390,
+          "line": 392,
           "column": 27
         }
       ]
@@ -7218,7 +8214,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 376,
+          "line": 378,
           "column": 675
         },
         {
@@ -7315,6 +8311,18 @@
         }
       ]
     },
+    "d672315b194235f5": {
+      "source": "外观与语言",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 304,
+          "column": 26
+        }
+      ]
+    },
     "d6b1f203680f5496": {
       "source": "留空使用 adaptive thinking",
       "kind": "text",
@@ -7348,8 +8356,23 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 387,
+          "line": 389,
           "column": 27
+        }
+      ]
+    },
+    "d82547cf7fbe0369": {
+      "source": "{calls} 条调用汇总 · 可压缩 {free}",
+      "kind": "template",
+      "placeholders": [
+        "calls",
+        "free"
+      ],
+      "refs": [
+        {
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 283,
+          "column": 23
         }
       ]
     },
@@ -7396,7 +8419,7 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 151,
+          "line": 140,
           "column": 15
         }
       ]
@@ -7408,7 +8431,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 465,
+          "line": 600,
           "column": 13
         }
       ]
@@ -7451,7 +8474,7 @@
       "refs": [
         {
           "file": "features/calls/CallsPage.tsx",
-          "line": 53,
+          "line": 100,
           "column": 40
         }
       ]
@@ -7475,7 +8498,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 383,
+          "line": 385,
           "column": 47
         }
       ]
@@ -7499,8 +8522,13 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 853,
+          "line": 1097,
           "column": 33
+        },
+        {
+          "file": "features/agents/AntigravityPage.tsx",
+          "line": 461,
+          "column": 31
         },
         {
           "file": "features/models/CursorModelEditor.tsx",
@@ -7562,6 +8590,18 @@
         }
       ]
     },
+    "dc0e49a8fa983c17": {
+      "source": "Deno 运行时与订阅凭证",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 299,
+          "column": 52
+        }
+      ]
+    },
     "dcf18d1a16fb30ed": {
       "source": "开启接管 Grok Build",
       "kind": "text",
@@ -7569,7 +8609,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 51,
+          "line": 52,
           "column": 66
         }
       ]
@@ -7645,7 +8685,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 143,
+          "line": 153,
           "column": 49
         }
       ]
@@ -7691,7 +8731,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 325,
+          "line": 349,
           "column": 30
         },
         {
@@ -7708,7 +8748,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 98,
+          "line": 108,
           "column": 33
         }
       ]
@@ -7768,8 +8808,8 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 870,
-          "column": 59
+          "line": 1116,
+          "column": 63
         }
       ]
     },
@@ -7830,7 +8870,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 253,
+          "line": 254,
           "column": 26
         }
       ]
@@ -7844,6 +8884,18 @@
           "file": "features/home/charts/DailyTokenUsageChart.tsx",
           "line": 141,
           "column": 15
+        }
+      ]
+    },
+    "e1bcfa86cb93f44b": {
+      "source": "支持安静中性亮色与纯碳黑暗色界面。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 308,
+          "column": 21
         }
       ]
     },
@@ -7918,7 +8970,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 667,
+          "line": 859,
           "column": 42
         }
       ]
@@ -7930,13 +8982,28 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 191,
+          "line": 180,
           "column": 24
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 199,
+          "line": 188,
           "column": 24
+        }
+      ]
+    },
+    "e33663d7bbe3e125": {
+      "source": "缓存 {cache} · 日志 {logs}",
+      "kind": "template",
+      "placeholders": [
+        "cache",
+        "logs"
+      ],
+      "refs": [
+        {
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 311,
+          "column": 20
         }
       ]
     },
@@ -7961,6 +9028,18 @@
           "file": "features/models/CursorModelEditor.tsx",
           "line": 155,
           "column": 54
+        }
+      ]
+    },
+    "e4f8e6c95d5666d9": {
+      "source": "仅清理本地缓存",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 159,
+          "column": 14
         }
       ]
     },
@@ -8017,7 +9096,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 80,
+          "line": 88,
           "column": 17
         }
       ]
@@ -8041,7 +9120,7 @@
       "refs": [
         {
           "file": "features/calls/CallsPage.tsx",
-          "line": 56,
+          "line": 103,
           "column": 66
         }
       ]
@@ -8084,13 +9163,13 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 705,
+          "line": 901,
           "column": 86
         },
         {
           "file": "features/agents/AntigravityPage.tsx",
-          "line": 79,
-          "column": 55
+          "line": 315,
+          "column": 86
         },
         {
           "file": "features/calls/CallList.tsx",
@@ -8183,7 +9262,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 166,
+          "line": 188,
           "column": 26
         }
       ]
@@ -8195,7 +9274,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 383,
+          "line": 385,
           "column": 77
         }
       ]
@@ -8219,8 +9298,8 @@
       "refs": [
         {
           "file": "features/agents/AntigravityPage.tsx",
-          "line": 99,
-          "column": 22
+          "line": 386,
+          "column": 16
         }
       ]
     },
@@ -8243,7 +9322,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 352,
+          "line": 354,
           "column": 98
         }
       ]
@@ -8267,7 +9346,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 382,
+          "line": 384,
           "column": 53
         }
       ]
@@ -8291,7 +9370,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 225,
+          "line": 274,
           "column": 16
         }
       ]
@@ -8364,6 +9443,20 @@
         }
       ]
     },
+    "f4c6769b2fbc1540": {
+      "source": "全部统计与缓存已清理，释放 {size}",
+      "kind": "template",
+      "placeholders": [
+        "size"
+      ],
+      "refs": [
+        {
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 98,
+          "column": 17
+        }
+      ]
+    },
     "f4dcb6a3ceb32247": {
       "source": "第 {page} / {count} 页",
       "kind": "template",
@@ -8386,7 +9479,12 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 775,
+          "line": 999,
+          "column": 24
+        },
+        {
+          "file": "features/agents/AntigravityPage.tsx",
+          "line": 350,
           "column": 24
         },
         {
@@ -8427,7 +9525,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 137,
+          "line": 147,
           "column": 16
         },
         {
@@ -8516,7 +9614,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 255,
+          "line": 327,
           "column": 21
         }
       ]
@@ -8619,7 +9717,12 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 767,
+          "line": 995,
+          "column": 24
+        },
+        {
+          "file": "features/agents/AntigravityPage.tsx",
+          "line": 346,
           "column": 24
         }
       ]
@@ -8676,6 +9779,11 @@
       "placeholders": [],
       "refs": [
         {
+          "file": "features/agents/CliStatusBar.tsx",
+          "line": 138,
+          "column": 23
+        },
+        {
           "file": "features/plugins/PluginManagementPage.tsx",
           "line": 132,
           "column": 19
@@ -8696,6 +9804,21 @@
           "file": "features/models/CursorGates.tsx",
           "line": 20,
           "column": 54
+        }
+      ]
+    },
+    "fbeb5b3cd1f53e01": {
+      "source": "{detailed} 条完整报文 · {traces} 条追踪",
+      "kind": "template",
+      "placeholders": [
+        "detailed",
+        "traces"
+      ],
+      "refs": [
+        {
+          "file": "features/settings/StorageSettingsCard.tsx",
+          "line": 251,
+          "column": 20
         }
       ]
     },
@@ -8731,6 +9854,20 @@
         }
       ]
     },
+    "fc50461e60461bae": {
+      "source": "已保存 {name} 模型配置",
+      "kind": "template",
+      "placeholders": [
+        "name"
+      ],
+      "refs": [
+        {
+          "file": "features/agents/AgentProviderPage.tsx",
+          "line": 719,
+          "column": 17
+        }
+      ]
+    },
     "fc50d0b72bc871db": {
       "source": "关闭接管",
       "kind": "text",
@@ -8738,7 +9875,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 367,
+          "line": 369,
           "column": 21
         }
       ]
@@ -8750,18 +9887,18 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 638,
+          "line": 778,
+          "column": 9
+        },
+        {
+          "file": "features/agents/AgentProviderPage.tsx",
+          "line": 818,
           "column": 32
         },
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 642,
+          "line": 822,
           "column": 25
-        },
-        {
-          "file": "features/agents/AgentProviderPage.tsx",
-          "line": 811,
-          "column": 41
         }
       ]
     },
@@ -8830,6 +9967,20 @@
         }
       ]
     },
+    "fd696fa230aefab5": {
+      "source": "通过本地网关路由 · {accounts} 个账号可用",
+      "kind": "template",
+      "placeholders": [
+        "accounts"
+      ],
+      "refs": [
+        {
+          "file": "features/agents/AgentProviderPage.tsx",
+          "line": 931,
+          "column": 29
+        }
+      ]
+    },
     "fd77192739703811": {
       "source": "批量导入",
       "kind": "text",
@@ -8895,7 +10046,7 @@
       "refs": [
         {
           "file": "features/home/HomePage.tsx",
-          "line": 197,
+          "line": 190,
           "column": 25
         }
       ]
@@ -8912,18 +10063,6 @@
         }
       ]
     },
-    "fec7210590309465": {
-      "source": "清理全部统计数据",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/SettingsPage.tsx",
-          "line": 316,
-          "column": 38
-        }
-      ]
-    },
     "ff509c9ba052a21c": {
       "source": "保存中…",
       "kind": "text",
@@ -8931,7 +10070,7 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 171,
+          "line": 160,
           "column": 24
         },
         {
@@ -8946,7 +10085,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 184,
+          "line": 233,
           "column": 121
         },
         {
@@ -8975,17 +10114,17 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 75,
+          "line": 83,
           "column": 46
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 205,
+          "line": 254,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 220,
+          "line": 269,
           "column": 58
         }
       ]

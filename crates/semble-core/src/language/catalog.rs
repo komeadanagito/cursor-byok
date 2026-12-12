@@ -5,6 +5,9 @@ use std::path::Path;
 use crate::ContentType;
 
 pub fn detect_language(path: &Path) -> Option<&'static str> {
+    if path.file_name()?.eq_ignore_ascii_case("readme") {
+        return Some("markdown");
+    }
     let extension = path.extension()?.to_str()?.to_ascii_lowercase();
     Some(match extension.as_str() {
         "rs" => "rust",
@@ -78,6 +81,10 @@ mod tests {
         assert_eq!(
             content_type_for_path(Path::new("Cargo.toml")),
             Some(ContentType::Config)
+        );
+        assert_eq!(
+            content_type_for_path(Path::new("README")),
+            Some(ContentType::Docs)
         );
         assert_eq!(content_type_for_path(Path::new("image.png")), None);
     }

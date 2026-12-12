@@ -5,20 +5,21 @@
   align-items: center;
   justify-content: space-between;
   gap: 20px;
-  padding: 16px;
+  padding: 14px 16px;
 
   & + & {
-    border-top: 1px solid var(--vscode-widget-border);
+    border-top: 1px solid var(--vscode-sideBar-border);
   }
 
   > div {
     display: grid;
-    gap: 5px;
+    gap: 4px;
   }
 
   small {
     color: var(--vscode-descriptionForeground);
     font-size: type.$font-size-xs;
+    line-height: 1.45;
   }
 }
 

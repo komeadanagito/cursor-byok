@@ -2,6 +2,7 @@
 
 mod boundary;
 mod line_fallback;
+mod markdown;
 mod tree_sitter;
 
 pub use boundary::ChunkBoundary;

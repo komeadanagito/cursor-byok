@@ -601,8 +601,8 @@ async fn parent_request_does_not_need_to_resolve_to_an_active_run() {
     assert_run_starts_without_parent_dependency(
         "finished-parent-request",
         Some(TransportParent {
-            request_id: "already-finished-parent".into(),
-            tool_call_id: "original-tool-call".into(),
+            request_id: Some("already-finished-parent".into()),
+            tool_call_id: Some("original-tool-call".into()),
         }),
         None,
     )
@@ -617,6 +617,81 @@ async fn subagent_type_does_not_require_parent_metadata() {
         Some("generalPurpose"),
     )
     .await;
+}
+
+/// Cursor sometimes drops `subagent_type_name` and one of the parent headers
+/// when a subagent Run resumes. The parent link alone must keep the Subagent
+/// toolset: degrading to the root Agent set rewrites the tools prefix and
+/// poisons the provider prefix cache for every following turn.
+#[tokio::test]
+async fn a_partial_parent_link_keeps_the_subagent_toolset_without_subagent_type_name() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    for index in 0..3 {
+        provider.push(vec![
+            ModelEvent::Start {
+                model_call_id: format!("resumed-subagent-call-{index}"),
+            },
+            ModelEvent::TextStart,
+            ModelEvent::TextDelta("resumed".into()),
+            ModelEvent::TextEnd,
+            ModelEvent::Done(FinishReason::Stop),
+        ]);
+    }
+    let assets = PromptAssets::load(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("prompt/cursor")
+            .as_path(),
+    )
+    .unwrap();
+    let registry = TransportRegistry::new(
+        store.clone(),
+        Arc::new(provider.clone()),
+        PromptCompiler::new(assets),
+    );
+    for (index, parent) in [
+        TransportParent {
+            request_id: Some("parent-request".into()),
+            tool_call_id: Some("parent-call".into()),
+        },
+        TransportParent {
+            request_id: Some("parent-request".into()),
+            tool_call_id: None,
+        },
+        TransportParent {
+            request_id: None,
+            tool_call_id: Some("parent-call".into()),
+        },
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut message = subagent_run("continue", &format!("partial-parent-{index}"));
+        let Some(pb::agent_client_message::Message::RunRequest(request)) = message.message.as_mut()
+        else {
+            unreachable!()
+        };
+        request.subagent_type_name = None;
+        let terminal = run_to_terminal(
+            &registry,
+            &format!("partial-parent-request-{index}"),
+            Some(parent),
+            message,
+        )
+        .await;
+        assert!(terminal.get("error").is_none(), "{terminal}");
+        let requests = provider.requests();
+        let tools = requests[index]
+            .prompt
+            .tools
+            .iter()
+            .map(|tool| tool.name.as_str())
+            .collect::<Vec<_>>();
+        assert!(
+            tools.contains(&"UpdateCurrentStep") && !tools.contains(&"Task"),
+            "parent case {index} must compile the Subagent toolset: {tools:?}"
+        );
+    }
 }
 
 #[tokio::test]

@@ -142,6 +142,9 @@ pub fn api_router(service: ControlService) -> Router {
         .route("/__byok-api__/api/providers/magpie/customize",put(magpie::customize))
         .route("/__byok-api__/api/settings/vision", get(settings::get_vision).put(settings::update_vision))
         .route("/__byok-api__/api/settings/semantic-search", get(settings::get_semantic_search).put(settings::update_semantic_search))
+        .route("/__byok-api__/api/settings/cache-warmup", get(settings::get_cache_warmup).put(settings::update_cache_warmup))
+        .route("/__byok-api__/api/settings/minimal-mode", get(settings::get_minimal_mode).put(settings::update_minimal_mode))
+        .route("/__byok-api__/api/settings/local-run", get(settings::get_local_run).put(settings::update_local_run))
         .route("/__byok-api__/api/models/discover", post(models::discover))
         .route(
             "/__byok-api__/api/models/import-v0049",
@@ -160,6 +163,7 @@ pub fn api_router(service: ControlService) -> Router {
         .route("/__byok-api__/api/llm-calls", get(calls::list))
         .route("/__byok-api__/api/browser-devtools", get(browser_devtools::status))
         .route("/__byok-api__/api/llm-calls/{call_id}", get(calls::detail))
+        .route("/__byok-api__/api/llm-calls/{call_id}/diagnostic", get(calls::diagnostic))
         .route("/__byok-api__/api/plugins", get(plugins::list))
         .route(
             "/__byok-api__/api/plugins/runtime",
@@ -224,6 +228,14 @@ pub fn api_router(service: ControlService) -> Router {
         .route(
             "/__byok-api__/api/settings/storage/statistics",
             get(settings::get_storage).delete(settings::clear_storage),
+        )
+        .route(
+            "/__byok-api__/api/settings/storage/compact",
+            post(settings::compact_storage),
+        )
+        .route(
+            "/__byok-api__/api/settings/storage/retention",
+            get(settings::get_retention).put(settings::update_retention),
         )
         .route(
             "/__byok-api__/api/settings/proxy",
@@ -299,6 +311,14 @@ pub fn api_router(service: ControlService) -> Router {
         .route(
             "/__byok-api__/api/agents/antigravity/config",
             get(agents::get_antigravity).put(agents::save_antigravity),
+        )
+        .route(
+            "/__byok-api__/api/agents/{id}/cli-status",
+            get(agents::get_cli_status),
+        )
+        .route(
+            "/__byok-api__/api/agents/{id}/cli-update",
+            post(agents::update_cli),
         )
         .route("/__byok-api__/api/agents/{id}", get(agents::get_tool))
         .route("/__byok-api__/api/agents/{id}/quotas", get(agents::get_quotas))

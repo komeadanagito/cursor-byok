@@ -31,6 +31,7 @@ impl Store {
             // transaction (a migration rebuild, a big checkpoint import) leaves
             // a file of that size on disk forever. Cap the file and let SQLite
             // truncate it after the next checkpoint.
+            .pragma("temp_store", "2")
             .pragma("journal_size_limit", JOURNAL_SIZE_LIMIT.to_string())
             .busy_timeout(Duration::from_secs(5));
         let database_path = options.get_filename().to_owned();
@@ -77,6 +78,17 @@ mod tests {
         ))
         .await
         .unwrap();
+        let mut connections = Vec::new();
+        for _ in 0..8 {
+            let mut c = store.pool().acquire().await.unwrap();
+            let actual: (String,i64,i64,i64,i64,i64) = sqlx::query_as(
+                "SELECT journal_mode,synchronous,foreign_keys,busy_timeout.timeout,journal_size_limit,temp_store
+                 FROM pragma_journal_mode(),pragma_synchronous(),pragma_foreign_keys(),pragma_busy_timeout() busy_timeout,pragma_journal_size_limit(),pragma_temp_store()"
+            ).fetch_one(&mut *c).await.unwrap();
+            assert_eq!(actual, ("wal".into(), 2, 1, 5000, 33554432, 2));
+            connections.push(c);
+        }
+        drop(connections);
         let limit: i64 = sqlx::query_scalar("PRAGMA journal_size_limit")
             .fetch_one(store.pool())
             .await

@@ -8,8 +8,9 @@ use axum::{
 use serde::{Deserialize, Serialize};
 
 use crate::store::{
-    CommitPromptLocale, CommitSettings, DesktopSettings, ExternalApiSettings, PortSettings,
-    ProxySettings, ProxySettingsInput, StatisticsStorage, StatisticsStorageScope, TabSettings,
+    ClearStorageResult, CommitPromptLocale, CommitSettings, DesktopSettings, ExternalApiSettings,
+    LocalRunSettings, PortSettings, ProxySettings, ProxySettingsInput, StatisticsStorage,
+    StatisticsStorageScope, TabSettings,
 };
 
 use super::{ControlService, ObservabilitySettings};
@@ -71,19 +72,36 @@ pub async fn get_storage(State(service): State<ControlService>) -> Result<Json<S
 pub async fn clear_storage(
     State(service): State<ControlService>,
     input: Option<Json<ClearStorageInput>>,
-) -> Result<Json<StatisticsStorage>> {
+) -> Result<Json<ClearStorageResult>> {
     let scope = input.map(|Json(input)| input.scope).unwrap_or_default();
-    let storage = match scope {
-        StatisticsStorageScope::Details => service.clear_statistics_storage().await?,
-        StatisticsStorageScope::All => service.clear_all_statistics_storage().await?,
-    };
-    Ok(Json(storage))
+    Ok(Json(service.clear_statistics_storage(scope).await?))
 }
 
 #[derive(Deserialize)]
 pub struct ClearStorageInput {
     #[serde(default)]
     pub scope: StatisticsStorageScope,
+}
+
+/// VACUUM rewrites the whole file while holding the write session, so the
+/// request can legitimately take long on a large database.
+pub async fn compact_storage(
+    State(service): State<ControlService>,
+) -> Result<Json<crate::store::Compaction>> {
+    Ok(Json(service.compact_storage().await?))
+}
+
+pub async fn get_retention(
+    State(service): State<ControlService>,
+) -> Result<Json<crate::store::RetentionSettings>> {
+    Ok(Json(service.retention_settings().await?))
+}
+
+pub async fn update_retention(
+    State(service): State<ControlService>,
+    Json(settings): Json<crate::store::RetentionSettings>,
+) -> Result<Json<crate::store::RetentionSettings>> {
+    Ok(Json(service.set_retention_settings(settings).await?))
 }
 
 pub async fn get_proxy(State(service): State<ControlService>) -> Result<Json<ProxySettings>> {
@@ -129,6 +147,130 @@ pub async fn update_semantic_search(
         .set_semantic_search_enabled(settings.enabled)
         .await?;
     Ok(Json(settings))
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+pub struct CacheWarmupSettings {
+    pub enabled: bool,
+}
+
+pub async fn get_cache_warmup(
+    State(service): State<ControlService>,
+) -> Result<Json<CacheWarmupSettings>> {
+    Ok(Json(CacheWarmupSettings {
+        enabled: service.cache_warmup_enabled().await?,
+    }))
+}
+
+pub async fn update_cache_warmup(
+    State(service): State<ControlService>,
+    Json(settings): Json<CacheWarmupSettings>,
+) -> Result<Json<CacheWarmupSettings>> {
+    service.set_cache_warmup_enabled(settings.enabled).await?;
+    Ok(Json(settings))
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+pub struct MinimalModeSettings {
+    pub enabled: bool,
+}
+
+pub async fn get_minimal_mode(
+    State(service): State<ControlService>,
+) -> Result<Json<MinimalModeSettings>> {
+    Ok(Json(MinimalModeSettings {
+        enabled: service.minimal_mode_enabled().await?,
+    }))
+}
+
+pub async fn update_minimal_mode(
+    State(service): State<ControlService>,
+    Json(settings): Json<MinimalModeSettings>,
+) -> Result<Json<MinimalModeSettings>> {
+    service.set_minimal_mode_enabled(settings.enabled).await?;
+    Ok(Json(settings))
+}
+
+#[derive(Serialize)]
+pub struct LocalRunSettingsView {
+    pub auto_allow_ssh_hosts: Vec<String>,
+    pub known_ssh_hosts: Vec<String>,
+}
+
+pub async fn get_local_run(
+    State(service): State<ControlService>,
+) -> Result<Json<LocalRunSettingsView>> {
+    let settings = service.local_run_settings().await?;
+    let known_ssh_hosts = discover_ssh_hosts(&settings.auto_allow_ssh_hosts);
+    Ok(Json(LocalRunSettingsView {
+        auto_allow_ssh_hosts: settings.auto_allow_ssh_hosts,
+        known_ssh_hosts,
+    }))
+}
+
+pub async fn update_local_run(
+    State(service): State<ControlService>,
+    Json(settings): Json<LocalRunSettings>,
+) -> Result<Json<LocalRunSettingsView>> {
+    let saved = service.set_local_run_settings(settings).await?;
+    let known_ssh_hosts = discover_ssh_hosts(&saved.auto_allow_ssh_hosts);
+    Ok(Json(LocalRunSettingsView {
+        auto_allow_ssh_hosts: saved.auto_allow_ssh_hosts,
+        known_ssh_hosts,
+    }))
+}
+
+fn discover_ssh_hosts(saved: &[String]) -> Vec<String> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut hosts = Vec::new();
+    let mut push = |host: &str| {
+        let host = host.trim();
+        if host.is_empty() {
+            return;
+        }
+        if seen.insert(host.to_ascii_lowercase()) {
+            hosts.push(host.to_owned());
+        }
+    };
+    if let Ok(dir) = crate::config::managed_data_dir() {
+        if let Ok(text) = std::fs::read_to_string(dir.join("ssh-agent-hosts.json")) {
+            if let Ok(entries) = serde_json::from_str::<Vec<serde_json::Value>>(&text) {
+                for entry in entries {
+                    if let Some(host) = entry.get("host").and_then(serde_json::Value::as_str) {
+                        push(host);
+                    }
+                }
+            }
+        }
+    }
+    for host in saved {
+        push(host);
+    }
+    if let Some(home) = dirs::home_dir() {
+        if let Ok(text) = std::fs::read_to_string(home.join(".ssh").join("config")) {
+            for line in text.lines() {
+                let line = line.split('#').next().unwrap_or("").trim();
+                let mut parts = line.split_whitespace();
+                let Some(keyword) = parts.next() else {
+                    continue;
+                };
+                if !keyword.eq_ignore_ascii_case("host") {
+                    continue;
+                }
+                for alias in parts {
+                    if alias.contains('*')
+                        || alias.contains('?')
+                        || alias.starts_with('!')
+                        || alias.ends_with("-byok-tunnel")
+                    {
+                        continue;
+                    }
+                    push(alias);
+                }
+            }
+        }
+    }
+    hosts
 }
 
 pub async fn get_vision(

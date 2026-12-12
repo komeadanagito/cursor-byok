@@ -17,10 +17,12 @@ use crate::{
 
 use super::{OutputHub, TransportAdmission, TransportLifecycle};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// A partial parent link is still a subagent identity: Cursor emits the two
+/// parent headers independently, so either one may be missing on a resume.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TransportParent {
-    pub request_id: String,
-    pub tool_call_id: String,
+    pub request_id: Option<String>,
+    pub tool_call_id: Option<String>,
 }
 
 #[derive(Clone)]
@@ -29,12 +31,21 @@ pub struct TransportHandle {
     commands: mpsc::Sender<TransportCommand>,
     output: Arc<OutputHub>,
     conversation_id: Arc<OnceLock<String>>,
-    parent: Arc<OnceLock<TransportParent>>,
+    parent: Arc<parking_lot::Mutex<Option<TransportParent>>>,
     pub(crate) image_reader:
         Arc<OnceLock<crate::cursor::services::describe_image::CursorImageReader>>,
     trace: CursorTraceRecorder,
     lifecycle: TransportLifecycle,
     disconnect: CancellationToken,
+}
+
+fn conflicting(current: &Option<String>, incoming: &Option<String>) -> Option<String> {
+    match (current, incoming) {
+        (Some(current), Some(incoming)) if current != incoming => {
+            Some(format!("{current} != {incoming}"))
+        }
+        _ => None,
+    }
 }
 
 impl TransportHandle {
@@ -49,7 +60,7 @@ impl TransportHandle {
             commands,
             output,
             conversation_id: Arc::new(OnceLock::new()),
-            parent: Arc::new(OnceLock::new()),
+            parent: Arc::new(parking_lot::Mutex::new(None)),
             image_reader: Default::default(),
             trace,
             lifecycle: TransportLifecycle::new(),
@@ -84,21 +95,38 @@ impl TransportHandle {
     }
 
     pub fn set_parent(&self, parent: TransportParent) -> Result<()> {
-        if parent.request_id.is_empty() || parent.tool_call_id.is_empty() {
-            return Err(Error::Protocol("Cursor parent ids are required".into()));
+        if parent.request_id.is_none() && parent.tool_call_id.is_none() {
+            return Err(Error::Protocol(
+                "a Cursor parent link needs a request or tool call id".into(),
+            ));
         }
-        if self.parent.get().is_some_and(|current| current != &parent) {
+        let mut current = self.parent.lock();
+        let existing = current.get_or_insert_with(TransportParent::default);
+        if let Some(conflict) = conflicting(&existing.request_id, &parent.request_id)
+            .or_else(|| conflicting(&existing.tool_call_id, &parent.tool_call_id))
+        {
             return Err(Error::Protocol(format!(
-                "conflicting parent ids for request {}",
+                "conflicting parent ids for request {}: {conflict}",
                 self.request_id
             )));
         }
-        let _ = self.parent.set(parent);
+        if existing.request_id.is_none() {
+            existing.request_id = parent.request_id;
+        }
+        if existing.tool_call_id.is_none() {
+            existing.tool_call_id = parent.tool_call_id;
+        }
         Ok(())
     }
 
-    pub fn parent(&self) -> Option<&TransportParent> {
-        self.parent.get()
+    pub fn parent(&self) -> Option<TransportParent> {
+        self.parent.lock().clone()
+    }
+
+    /// The parent link is what makes this request a subagent; with partial
+    /// headers it can be the only signal left.
+    pub fn is_subagent(&self) -> bool {
+        self.parent.lock().is_some()
     }
 
     pub async fn command(&self, command: TransportCommand) -> Result<()> {

@@ -31,8 +31,13 @@
   code {
     flex: 1 1 240px;
     min-width: 0;
+    padding: 7px 11px;
     overflow-wrap: anywhere;
-    color: var(--vscode-descriptionForeground);
+    color: var(--vscode-foreground);
+    background: var(--vscode-input-background);
+    border: 1px solid var(--vscode-sideBar-border);
+    border-radius: var(--q-radius-input);
+    font-family: var(--oa-code-font);
     font-size: type.$font-size-xs;
   }
 }

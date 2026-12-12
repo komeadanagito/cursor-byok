@@ -93,6 +93,43 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn ten_writers_serialize_before_begin_and_all_commit() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let (_dir, store) = store().await;
+        let inside = Arc::new(AtomicUsize::new(0));
+        let gate = Arc::new(tokio::sync::Barrier::new(10));
+        let mut tasks = tokio::task::JoinSet::new();
+        for _ in 0..10 {
+            let (store, inside, gate) = (store.clone(), inside.clone(), gate.clone());
+            tasks.spawn(async move {
+                gate.wait().await;
+                let mut s=store.write_session().await.unwrap();
+                assert_eq!(inside.fetch_add(1,Ordering::SeqCst),0);
+                tokio::task::yield_now().await;
+                let mut tx=s.begin().await.unwrap();
+                sqlx::query("INSERT INTO service_settings VALUES ('writer-count','1',0) ON CONFLICT(setting_key) DO UPDATE SET value_json=value_json+1").execute(&mut *tx).await.unwrap();
+                tx.commit().await.unwrap();
+                s.committed();
+                inside.fetch_sub(1,Ordering::SeqCst);
+            });
+        }
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            while let Some(result) = tasks.join_next().await {
+                result.unwrap();
+            }
+        })
+        .await
+        .expect("queued writers deadlocked");
+        let count: String = sqlx::query_scalar(
+            "SELECT value_json FROM service_settings WHERE setting_key='writer-count'",
+        )
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+        assert_eq!(count, "10");
+    }
+
+    #[tokio::test]
     async fn failed_commit_reports_the_error() {
         let (_directory, store) = store().await;
         let mut session = store.write_session().await.unwrap();

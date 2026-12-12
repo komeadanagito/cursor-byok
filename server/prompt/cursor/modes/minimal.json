@@ -1,0 +1,6 @@
+{
+  "tools": [
+    { "name": "Shell", "variant": "minimal" },
+    "SemanticSearch"
+  ]
+}

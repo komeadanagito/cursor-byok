@@ -104,14 +104,18 @@ pub(crate) fn parse_token_count(value: &str) -> Option<u64> {
     number.parse::<u64>().ok()?.checked_mul(multiplier)
 }
 
+/// Gateway catalogs report windows such as 262144 and 1048576, which are not
+/// decimal multiples but are what the models actually run with. Round to the
+/// unit a picker reads naturally: 262144 → 262K, 1048576 → 1M.
 pub(crate) fn format_token_count(tokens: u64) -> String {
-    if tokens >= 1_000_000 && tokens.is_multiple_of(1_000_000) {
-        format!("{}M", tokens / 1_000_000)
-    } else if tokens >= 1_000 && tokens.is_multiple_of(1_000) {
-        format!("{}K", tokens / 1_000)
-    } else {
-        tokens.to_string()
+    if tokens >= 1_000 {
+        let thousands = (tokens + 500) / 1_000;
+        if thousands >= 1_000 {
+            return format!("{}M", (tokens + 500_000) / 1_000_000);
+        }
+        return format!("{thousands}K");
     }
+    tokens.to_string()
 }
 
 #[cfg(test)]
@@ -160,6 +164,15 @@ mod tests {
         assert!(
             estimate_context_tokens(&prompt(), &long) > estimate_context_tokens(&prompt(), &short)
         );
+    }
+
+    #[test]
+    fn token_counts_round_to_a_readable_unit() {
+        assert_eq!(format_token_count(200_000), "200K");
+        assert_eq!(format_token_count(1_048_576), "1M");
+        assert_eq!(format_token_count(922_000), "922K");
+        assert_eq!(format_token_count(262_144), "262K");
+        assert_eq!(format_token_count(512), "512");
     }
 
     #[test]

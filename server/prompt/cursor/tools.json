@@ -835,5 +835,25 @@
       }
     }
   ],
-  "variants": {}
+  "variants": {
+    "Shell.minimal": {
+      "type": "function",
+      "function": {
+        "name": "Shell",
+        "description": "Run a command in the Cursor workspace, which may be remote. Use for reading, searching and editing files, scripts, builds and tests. Cursor applies its normal sandbox and approval policy.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "command": {"type": "string"},
+            "description": {"type": "string", "description": "Short user-facing reason for the command."},
+            "working_directory": {"type": "string", "description": "Absolute working directory; defaults to the workspace."},
+            "block_until_ms": {"type": "integer", "minimum": 0, "description": "Foreground wait (30,000 ms by default); 0 lets Cursor manage the command in the background."},
+            "request_smart_mode_approval": {"type": "boolean", "description": "Request user approval only for the exact command that Auto-review blocked."},
+            "smart_mode_block_reason": {"type": "string", "description": "Original reason reported by Auto-review when requesting approval."}
+          },
+          "required": ["command"]
+        }
+      }
+    }
+  }
 }

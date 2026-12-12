@@ -1,10 +1,11 @@
 //! Runs SemanticSearch on the machine that holds the code, through Cursor's Exec channel.
 //!
-//! Search → (program or model absent) → deliver the parts → install and search.
+//! Index or search → (assets absent) → deliver and verify → run on the workspace host.
 
 mod command;
 mod package;
 mod result;
+mod warmup;
 
 use std::collections::VecDeque;
 
@@ -21,6 +22,8 @@ use command::{Installed, Missing};
 
 pub use package::SemanticPackage;
 pub(crate) use result::failed;
+pub(crate) use warmup::IndexWarmups;
+use warmup::Warmup;
 
 const DEFAULT_TOP_K: u64 = 5;
 const MAX_TOP_K: u64 = 20;
@@ -28,13 +31,24 @@ const MAX_TOP_K: u64 = 20;
 /// Held by the one call that is installing; calls beside it wait and look again.
 type InstallTurn = OwnedMutexGuard<()>;
 
-pub(crate) enum SearchStage {
-    Search(Option<InstallTurn>),
-    Deliver(Install, VecDeque<(String, Vec<u8>)>),
-    InstallAndSearch(Install),
+pub(crate) struct SearchStage {
+    phase: Phase,
+    warmup: Option<Warmup>,
 }
 
-pub(crate) struct Install {
+impl SearchStage {
+    pub(crate) fn is_warmup(&self) -> bool {
+        self.warmup.is_some()
+    }
+}
+
+enum Phase {
+    Search(Option<InstallTurn>),
+    Deliver(Install, VecDeque<(String, Vec<u8>)>),
+    InstallAndRun(Install),
+}
+
+struct Install {
     _turn: InstallTurn,
     files: Vec<Installed>,
 }
@@ -59,6 +73,43 @@ pub(crate) enum Step {
     Interrupted,
 }
 
+pub(super) async fn warm(
+    runtime: &CursorToolRuntime,
+    package: &SemanticPackage,
+    context: &ExecContext,
+) -> Vec<pb::AgentServerMessage> {
+    if context.semantic_search_disabled || supported(context).is_err() {
+        return Vec::new();
+    }
+    let mut messages = Vec::new();
+    for root in &context.workspace_paths {
+        if !root.starts_with('/') {
+            continue;
+        }
+        let Some(warmup) = runtime.index_warmups.begin(root) else {
+            continue;
+        };
+        let call = ToolCall {
+            index: 0,
+            call_id: format!("semantic-index-{}", uuid::Uuid::new_v4()),
+            model_call_id: String::new(),
+            name: "SemanticSearch".into(),
+            arguments_text: String::new(),
+            arguments: serde_json::Value::Null,
+            argument_error: None,
+        };
+        let stage = SearchStage {
+            phase: Phase::Search(None),
+            warmup: Some(warmup),
+        };
+        match start_exec(runtime, package, &call, context, stage, now_ms()).await {
+            Ok(message) => messages.push(message),
+            Err(error) => tracing::debug!(%root, %error, "cannot start semantic indexing"),
+        }
+    }
+    messages
+}
+
 pub(crate) async fn start(
     runtime: &CursorToolRuntime,
     package: &SemanticPackage,
@@ -66,20 +117,43 @@ pub(crate) async fn start(
     context: &ExecContext,
 ) -> Result<std::result::Result<pb::AgentServerMessage, ToolCompletion>> {
     let started_at_ms = now_ms();
-    let stage = SearchStage::Search(None);
-    let outcome = match supported(context) {
-        Ok(()) => exec_message(&stage, package, call, context),
-        Err(error) => Err(error),
-    };
+    let outcome = supported(context)
+        .and_then(|()| target_directory(call, context))
+        .and_then(|root| {
+            runtime
+                .index_warmups
+                .fallback(root)
+                .map_or(Ok(()), |reason| Err(reason.into()))
+        });
     match outcome {
-        Ok(message) => {
-            let id = runtime
-                .reserve_search(call, context, stage, started_at_ms)
-                .await?;
-            Ok(Ok(codec::exec_message(id, call, message)))
+        Ok(()) => {
+            let stage = SearchStage {
+                phase: Phase::Search(None),
+                warmup: None,
+            };
+            match start_exec(runtime, package, call, context, stage, started_at_ms).await {
+                Ok(message) => Ok(Ok(message)),
+                Err(error) => Ok(Err(failed(call, started_at_ms, error)?)),
+            }
         }
         Err(error) => Ok(Err(failed(call, started_at_ms, error)?)),
     }
+}
+
+async fn start_exec(
+    runtime: &CursorToolRuntime,
+    package: &SemanticPackage,
+    call: &ToolCall,
+    context: &ExecContext,
+    stage: SearchStage,
+    started_at_ms: u64,
+) -> std::result::Result<pb::AgentServerMessage, String> {
+    let message = exec_message(&stage, package, call, context)?;
+    let id = runtime
+        .reserve_search(call, context, stage, started_at_ms)
+        .await
+        .map_err(|error| error.to_string())?;
+    Ok(codec::exec_message(id, call, message))
 }
 
 /// Takes one Exec answer of a search. Nothing here blocks the conversation:
@@ -170,79 +244,88 @@ pub(crate) async fn advance(
         stderr,
         stage,
     } = entry;
-    let next = match stage.into_search() {
-        Some(stage) => next(stage, answer, &stdout, &stderr, runtime, package).await,
-        None => Err("SemanticSearch lost its place".into()),
+    let Some(mut stage) = stage.into_search() else {
+        runtime.discard_interaction(slot).await;
+        return Ok(Step::Interrupted);
     };
-    let outcome = match next {
-        Ok(Next::Found(found)) => Ok(Err(found)),
-        Ok(Next::Stage(stage)) => {
-            exec_message(&stage, package, &call, &context).map(|message| Ok((stage, message)))
+    let outcome = match next(stage.phase, answer, &stdout, &stderr, runtime, package).await {
+        Ok(Next::Phase(phase)) => {
+            // Reserve the next Exec before consuming the slot, so an interrupt always finds one.
+            stage.phase = phase;
+            match exec_message(&stage, package, &call, &context) {
+                Ok(message) => {
+                    let id = runtime
+                        .reserve_search(&call, &context, stage, started_at_ms)
+                        .await?;
+                    if runtime.take_interaction(slot).await.is_none() {
+                        runtime.discard_exec(id).await;
+                        return Ok(Step::Interrupted);
+                    }
+                    return Ok(Step::Send(Box::new(codec::exec_message(
+                        id, &call, message,
+                    ))));
+                }
+                Err(error) => Err(error),
+            }
         }
+        Ok(Next::Exited) => Ok(()),
         Err(error) => Err(error),
     };
-    let (stage, message) = match outcome {
-        Ok(Ok(next)) => next,
-        finished => {
-            if runtime.take_interaction(slot).await.is_none() {
-                return Ok(Step::Interrupted);
-            }
-            let completion = match finished {
-                Ok(Err(found)) => result::found(&call, started_at_ms, found)?,
-                Err(error) => failed(&call, started_at_ms, error)?,
-                Ok(Ok(_)) => unreachable!("handled above"),
-            };
-            return Ok(Step::Complete(Box::new(completion)));
-        }
-    };
-    // Reserved before the slot is given up, so an interrupt always finds one of them.
-    let id = runtime
-        .reserve_search(&call, &context, stage, started_at_ms)
-        .await?;
     if runtime.take_interaction(slot).await.is_none() {
-        runtime.discard_exec(id).await;
         return Ok(Step::Interrupted);
     }
-    Ok(Step::Send(Box::new(codec::exec_message(
-        id, &call, message,
-    ))))
+    if let Some(warmup) = stage.warmup {
+        match outcome {
+            Ok(()) => warmup.ready(),
+            Err(error) => {
+                tracing::debug!(root = %warmup.root().display(), %error, "semantic indexing did not finish")
+            }
+        }
+        return Ok(Step::Interrupted);
+    }
+    let completion = match outcome.and_then(|()| result::parse(&stdout)) {
+        Ok(found) => result::found(&call, started_at_ms, found)?,
+        Err(error) => failed(
+            &call,
+            started_at_ms,
+            format!("{error}. Use native Grep or Glob to keep searching."),
+        )?,
+    };
+    Ok(Step::Complete(Box::new(completion)))
 }
 
 enum Next {
-    Found(result::Found),
-    Stage(SearchStage),
+    Exited,
+    Phase(Phase),
 }
 
 async fn next(
-    stage: SearchStage,
+    phase: Phase,
     answer: Answer,
     stdout: &str,
     stderr: &str,
     runtime: &CursorToolRuntime,
     package: &SemanticPackage,
 ) -> std::result::Result<Next, String> {
-    let code = match (&stage, answer) {
+    let code = match (&phase, answer) {
         (_, Answer::Refused(reason)) => return Err(format!("SemanticSearch failed: {reason}")),
         (_, Answer::Exited { aborted: true, .. }) => {
             return Err("SemanticSearch was stopped before it finished".into())
         }
-        (SearchStage::Deliver(..), Answer::Written) => None,
-        (
-            SearchStage::Search(_) | SearchStage::InstallAndSearch(_),
-            Answer::Exited { code, .. },
-        ) => Some(code),
+        (Phase::Deliver(..), Answer::Written) => None,
+        (Phase::Search(_) | Phase::InstallAndRun(_), Answer::Exited { code, .. }) => Some(code),
         _ => return Err("SemanticSearch received an answer to a different step".into()),
     };
-    match (stage, code) {
-        (SearchStage::Deliver(install, mut parts), _) => {
+    match (phase, code) {
+        (Phase::Deliver(install, mut parts), _) => {
             parts.pop_front();
-            Ok(Next::Stage(match parts.is_empty() {
-                true => SearchStage::InstallAndSearch(install),
-                false => SearchStage::Deliver(install, parts),
+            Ok(Next::Phase(match parts.is_empty() {
+                true => Phase::InstallAndRun(install),
+                false => Phase::Deliver(install, parts),
             }))
         }
-        (_, Some(0)) => result::parse(stdout).map(Next::Found),
-        (SearchStage::Search(turn), Some(command::MISSING)) => {
+        (_, Some(0)) => Ok(Next::Exited),
+        (Phase::Search(turn), Some(command::MISSING)) => {
             let missing = command::parse_missing(stdout)?;
             let turn = match turn {
                 Some(turn) => turn,
@@ -251,11 +334,11 @@ async fn next(
                     // Another call is installing; what is missing now may not be then.
                     None => {
                         let turn = runtime.install_turn().await;
-                        return Ok(Next::Stage(SearchStage::Search(Some(turn))));
+                        return Ok(Next::Phase(Phase::Search(Some(turn))));
                     }
                 },
             };
-            deliver(turn, missing, package).await.map(Next::Stage)
+            deliver(turn, missing, package).await.map(Next::Phase)
         }
         (_, code) => {
             let detail = [stderr.trim(), stdout.trim()]
@@ -274,7 +357,7 @@ async fn deliver(
     turn: InstallTurn,
     missing: Missing,
     package: &SemanticPackage,
-) -> std::result::Result<SearchStage, String> {
+) -> std::result::Result<Phase, String> {
     let deliveries = package
         .deliveries(missing.platform, &missing.files)
         .await
@@ -285,7 +368,7 @@ async fn deliver(
         files.push(delivery.installed);
         parts.extend(delivery.parts);
     }
-    Ok(SearchStage::Deliver(Install { _turn: turn, files }, parts))
+    Ok(Phase::Deliver(Install { _turn: turn, files }, parts))
 }
 
 fn exec_message(
@@ -295,24 +378,28 @@ fn exec_message(
     context: &ExecContext,
 ) -> std::result::Result<pb::exec_server_message::Message, String> {
     let hidden = |command| codec::hidden_shell(call, context, command);
-    match stage {
-        SearchStage::Search(_) => {
-            command::search(&package.installation(), &request(call, context)?).map(hidden)
-        }
-        SearchStage::InstallAndSearch(install) => command::install_and_search(
+    if let Phase::Deliver(_, parts) = &stage.phase {
+        let (name, bytes) = parts
+            .front()
+            .ok_or("SemanticSearch has no part left to deliver")?;
+        let path = format!("{}/{name}", parts_folder(context)?);
+        return Ok(codec::file_write(call, path, bytes.clone()));
+    }
+    let (operation, request) = match &stage.warmup {
+        Some(warmup) => ("index", command::index_request(warmup.root())),
+        None => ("search", request(call, context)?),
+    };
+    match &stage.phase {
+        Phase::Search(_) => command::run(&package.installation(), &request, operation).map(hidden),
+        Phase::InstallAndRun(install) => command::install_and_run(
             &package.installation(),
-            &request(call, context)?,
+            &request,
+            operation,
             &parts_folder(context)?,
             &install.files,
         )
         .map(hidden),
-        SearchStage::Deliver(_, parts) => {
-            let (name, bytes) = parts
-                .front()
-                .ok_or("SemanticSearch has no part left to deliver")?;
-            let path = format!("{}/{name}", parts_folder(context)?);
-            Ok(codec::file_write(call, path, bytes.clone()))
-        }
+        Phase::Deliver(_, _) => unreachable!(),
     }
 }
 
@@ -333,33 +420,38 @@ fn supported(context: &ExecContext) -> std::result::Result<(), String> {
     Ok(())
 }
 
+fn text<'a>(call: &'a ToolCall, name: &str) -> Option<&'a str> {
+    call.arguments
+        .get(name)
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+}
+
+fn target_directory<'a>(
+    call: &'a ToolCall,
+    context: &'a ExecContext,
+) -> std::result::Result<&'a str, String> {
+    match (
+        text(call, "target_directory"),
+        context.workspace_paths.as_slice(),
+    ) {
+        (Some(directory), _) if directory.starts_with('/') => Ok(directory),
+        (Some(directory), _) => Err(format!(
+            "SemanticSearch target_directory must be an absolute path, got `{directory}`"
+        )),
+        (None, [root]) => Ok(root),
+        (None, []) => Err("SemanticSearch needs target_directory: no workspace is open".into()),
+        (None, roots) => Err(format!(
+            "SemanticSearch needs target_directory: this workspace has several roots: {}",
+            roots.join(", ")
+        )),
+    }
+}
+
 fn request(call: &ToolCall, context: &ExecContext) -> std::result::Result<String, String> {
-    let text = |name: &str| {
-        call.arguments
-            .get(name)
-            .and_then(serde_json::Value::as_str)
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-    };
-    let query = text("query").ok_or("SemanticSearch is missing query")?;
-    let root = match (text("target_directory"), context.workspace_paths.as_slice()) {
-        (Some(directory), _) if directory.starts_with('/') => directory,
-        (Some(directory), _) => {
-            return Err(format!(
-                "SemanticSearch target_directory must be an absolute path, got `{directory}`"
-            ))
-        }
-        (None, [root]) => root,
-        (None, []) => {
-            return Err("SemanticSearch needs target_directory: no workspace is open".into())
-        }
-        (None, roots) => {
-            return Err(format!(
-                "SemanticSearch needs target_directory: this workspace has several roots: {}",
-                roots.join(", ")
-            ))
-        }
-    };
+    let query = text(call, "query").ok_or("SemanticSearch is missing query")?;
+    let root = target_directory(call, context)?;
     let top_k = match call.arguments.get("top_k") {
         None | Some(serde_json::Value::Null) => DEFAULT_TOP_K,
         Some(value) => value

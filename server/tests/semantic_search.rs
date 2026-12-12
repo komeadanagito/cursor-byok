@@ -123,11 +123,20 @@ impl Round {
         id: &str,
         arguments: Value,
     ) -> cursor_server::cursor::tools::DispatchedTool {
+        self.start_tool(id, "SemanticSearch", arguments).await
+    }
+
+    async fn start_tool(
+        &self,
+        id: &str,
+        name: &str,
+        arguments: Value,
+    ) -> cursor_server::cursor::tools::DispatchedTool {
         let call = ToolCall {
             index: 0,
             call_id: id.into(),
             model_call_id: "model:0".into(),
-            name: "SemanticSearch".into(),
+            name: name.into(),
             arguments_text: arguments.to_string(),
             arguments,
             argument_error: None,
@@ -261,6 +270,84 @@ fn located() -> String {
         "score": 0.5, "content": "fn verify_token() {}"
     }]})
     .to_string()
+}
+
+#[tokio::test]
+async fn workspace_index_runs_beside_grep_and_never_completes_a_model_tool() {
+    let cache = tempfile::tempdir().unwrap();
+    let mut round = Round::new("http://127.0.0.1:1", cache.path());
+    let messages = round.dispatcher.warm_semantic_index(&round.context).await;
+    assert_eq!(messages.len(), 1);
+    let warmup = exec(&messages[0]);
+    assert!(shell(&warmup).command.contains("'index'"));
+    assert!(round
+        .dispatcher
+        .warm_semantic_index(&round.context)
+        .await
+        .is_empty());
+
+    let early = round.start("early", json!({"query": "verify token"})).await;
+    let fallback = early
+        .completion
+        .expect("a cold index must suggest Grep immediately");
+    assert!(fallback.result().content.contains("Grep"));
+    assert!(early.messages.iter().all(|message| !matches!(
+        message.message,
+        Some(pb::agent_server_message::Message::ExecServerMessage(_))
+    )));
+    let grep = round
+        .start_tool("grep", "Grep", json!({"pattern": "verify_token"}))
+        .await;
+    assert!(matches!(
+        exec(grep.messages.last().unwrap()).message,
+        Some(Server::GrepArgs(_))
+    ));
+
+    round.exit(warmup.id, 0, "").await;
+    tokio::time::timeout(std::time::Duration::from_secs(1), async {
+        loop {
+            let ready = round.start("ready", json!({"query": "verify token"})).await;
+            if ready.completion.is_none() {
+                assert!(shell(&exec(ready.messages.last().unwrap()))
+                    .command
+                    .contains("'search'"));
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(25), round.results.recv())
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn a_missing_workspace_index_is_provisioned_before_search_and_a_closed_warmup_stays_silent() {
+    let (url, hits) = serve();
+    let cache = tempfile::tempdir().unwrap();
+    let mut round = Round::new(&url, cache.path());
+    let messages = round.dispatcher.warm_semantic_index(&round.context).await;
+    let warmup = exec(&messages[0]);
+    round.exit(warmup.id, 97, "Linux x86_64 program").await;
+    let delivery = round.next_exec().await;
+    write(&delivery);
+    round.written(delivery.id).await;
+    let index = round.next_exec().await;
+    assert!(shell(&index).command.contains("'index'"));
+    assert_eq!(hits.load(Ordering::SeqCst), 2);
+
+    assert!(codec::stream_closed(index.id, &round.runtime)
+        .await
+        .unwrap()
+        .is_none());
+    let search = round
+        .start("after-close", json!({"query": "verify token"}))
+        .await;
+    assert!(search.completion.unwrap().result().content.contains("Grep"));
 }
 
 #[tokio::test]

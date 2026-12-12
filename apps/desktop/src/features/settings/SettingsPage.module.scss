@@ -2,7 +2,8 @@
 
 .page {
   display: grid;
-  gap: 16px;
+  gap: 14px;
+  padding-bottom: 16px;
 }
 
 .settingRow {
@@ -10,44 +11,23 @@
   align-items: center;
   justify-content: space-between;
   gap: 20px;
-  padding: 16px;
+  padding: 14px 16px;
 
-  div {
-    display: grid;
-    gap: 5px;
+  & + & {
+    border-top: 1px solid var(--vscode-sideBar-border);
   }
+}
+
+.settingCopy {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
 
   small {
     color: var(--vscode-descriptionForeground);
     font-size: type.$font-size-xs;
+    line-height: 1.45;
   }
-}
-
-.storageRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  padding: 16px;
-
-  > div {
-    display: grid;
-    gap: 5px;
-  }
-
-  small {
-    color: var(--vscode-descriptionForeground);
-    font-size: type.$font-size-xs;
-  }
-}
-
-.textButton {
-  padding: 4px;
-  color: var(--vscode-textLink-foreground);
-  background: transparent;
-  border: 0;
-
-  &:hover { color: var(--vscode-textLink-activeForeground); }
 }
 
 .importRow {
@@ -55,64 +35,75 @@
   align-items: center;
   justify-content: space-between;
   gap: 20px;
-  padding: 16px;
-
-  > div {
-    display: grid;
-    gap: 5px;
-  }
-
-  small {
-    color: var(--vscode-descriptionForeground);
-    font-size: type.$font-size-xs;
-  }
+  padding: 14px 16px;
 }
 
-.confirmContent {
-  display: grid;
-  gap: 8px;
-
-
-  small {
-    color: var(--vscode-descriptionForeground);
-    font-size: type.$font-size-xs;
-  }
-}
-
-.themeActions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 14px;
+.themeSegment {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  flex-shrink: 0;
+  background: var(--vscode-input-background);
+  border: 1px solid var(--vscode-sideBar-border);
+  border-radius: var(--q-radius-pill);
 
   button {
-    min-height: 30px;
+    height: 26px;
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    padding: 0 11px;
-    color: var(--vscode-foreground);
-    background: var(--vscode-input-background);
-    border: 1px solid var(--vscode-input-border);
-    border-radius: 5px;
+    justify-content: center;
+    padding: 0 13px;
+    color: var(--vscode-descriptionForeground);
+    background: transparent;
+    border: 0;
+    border-radius: var(--q-radius-pill);
+    font-size: type.$font-size-xs;
+    font-weight: 500;
+    white-space: nowrap;
+    transition:
+      background-color 180ms ease,
+      color 160ms ease,
+      box-shadow 180ms ease,
+      transform 120ms var(--q-ease-spring);
+
+    &:hover {
+      color: var(--vscode-foreground);
+    }
+
+    &:active {
+      transform: scale(0.96);
+    }
   }
+
+  .selected {
+    color: var(--vscode-foreground);
+    font-weight: 600;
+    background: var(--vscode-editorWidget-background);
+    box-shadow: 0 1px 4px rgb(20 30 48 / 10%), 0 0 0 1px rgb(20 30 48 / 5%);
+  }
+}
+
+:global(:root[data-theme="default-dark"]) .themeSegment .selected {
+  background: rgb(255 255 255 / 14%);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 32%), inset 0 1px 0 rgb(255 255 255 / 12%);
 }
 
 .languageControl {
-  width: 180px;
+  width: 184px;
   flex: 0 0 auto;
 }
 
 .portSettings {
   display: grid;
-  gap: 14px;
+  gap: 12px;
   padding: 16px;
 }
 
 .portFields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 10px;
 }
 
 .portFooter {
@@ -129,14 +120,26 @@
 
 .portValue {
   min-width: 0;
-  min-height: 34px;
+  min-height: 38px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 14px;
+  padding: 0 12px;
+  background: var(--vscode-input-background);
+  border: 1px solid var(--vscode-sideBar-border);
+  border-radius: var(--q-radius-input);
+
+  strong {
+    font-size: type.$font-size-xs;
+    font-weight: 550;
+  }
 
   span {
-    color: var(--vscode-descriptionForeground);
+    color: var(--vscode-foreground);
+    font-family: var(--oa-code-font);
+    font-size: type.$font-size-xs;
+    font-variant-numeric: tabular-nums;
   }
 }
 
@@ -151,13 +154,20 @@
     grid-template-columns: 1fr;
   }
 
-  .importRow {
-    align-items: stretch;
+  .importRow,
+  .settingRow {
+    align-items: flex-start;
     flex-direction: column;
+    gap: 10px;
   }
 
+  .languageControl {
+    width: 100%;
+  }
 }
 
-.themeActions .selected {
-  border-color: var(--vscode-focusBorder);
+@media (prefers-reduced-motion: reduce) {
+  .themeSegment button {
+    transition: none;
+  }
 }

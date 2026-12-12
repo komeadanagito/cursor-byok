@@ -107,11 +107,34 @@ async fn open_external_url_handler(
         .map_err(|error| (StatusCode::BAD_REQUEST, error))
 }
 
+fn open_data_dir(app: &AppHandle) -> std::result::Result<(), String> {
+    let dir = cursor_server::config::managed_data_dir()
+        .map_err(|error| format!("cannot resolve data directory: {error}"))?;
+    let path = dir
+        .to_str()
+        .ok_or_else(|| "data directory path is not valid UTF-8".to_string())?;
+    app.opener()
+        .open_path(path, None::<&str>)
+        .map_err(|error| format!("failed to open data directory: {error}"))
+}
+
+async fn open_data_dir_handler(
+    Extension(app): Extension<AppHandle>,
+) -> std::result::Result<StatusCode, (StatusCode, String)> {
+    open_data_dir(&app)
+        .map(|_| StatusCode::NO_CONTENT)
+        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error))
+}
+
 fn desktop_api_router(app: AppHandle) -> Router {
     Router::new()
         .route(
             "/__byok-api__/api/desktop/open-external-url",
             post(open_external_url_handler),
+        )
+        .route(
+            "/__byok-api__/api/desktop/open-data-dir",
+            post(open_data_dir_handler),
         )
         .layer(Extension(app))
 }

@@ -1,0 +1,5 @@
+body { color-scheme: light dark; margin: 12px; width: 280px; font: 13px system-ui; }
+div { display: flex; flex-wrap: wrap; gap: 6px; }
+[hidden] { display: none !important; }
+button { cursor: pointer; }
+output { display: block; margin-bottom: 10px; overflow-wrap: anywhere; }

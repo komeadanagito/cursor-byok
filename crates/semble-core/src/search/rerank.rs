@@ -93,6 +93,8 @@ pub fn rerank(
     });
     let mut selected = Vec::new();
     let mut per_location = HashMap::<usize, usize>::new();
+    let mut per_file = HashMap::<&str, usize>::new();
+    let file_budget = top_k.div_ceil(2).max(2);
     for (index, mut score) in ranked {
         let count = per_location
             .entry(anchors[index].unwrap_or(index))
@@ -101,6 +103,11 @@ pub fn rerank(
             score *= 0.5_f32.powi(*count as i32);
         }
         *count += 1;
+        // A second independent implementation is useful. Beyond the budget, prefer
+        // comparable evidence from elsewhere without ever excluding the only relevant file.
+        let hits = per_file.entry(&chunks[index].file_path).or_default();
+        *hits += 1;
+        score *= 0.5_f32.powi(hits.saturating_sub(file_budget) as i32);
         selected.push((index, score));
     }
     selected.sort_by(|left, right| {
@@ -148,6 +155,31 @@ pub(super) fn path_penalty(path: &str) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repeated_file_hits_yield_to_comparable_evidence_without_dropping_only_matches() {
+        let chunks = ["a.rs", "a.rs", "a.rs", "a.rs", "b.rs"]
+            .into_iter()
+            .enumerate()
+            .map(|(i, path)| Chunk {
+                file_path: path.into(),
+                start_line: i + 1,
+                end_line: i + 1,
+                language: None,
+                content: String::new(),
+            })
+            .collect::<Vec<_>>();
+        let scores = [(0, 1.0), (1, 0.98), (2, 0.95), (3, 0.93), (4, 0.8)]
+            .into_iter()
+            .collect();
+        let first = rerank(scores, &chunks, &[None; 5], "where to recover", 4);
+        assert!(first.iter().any(|(i, _)| *i == 4));
+        let only = (0..4).map(|i| (i, 1.0)).collect();
+        assert_eq!(
+            rerank(only, &chunks, &[None; 5], "where to recover", 4).len(),
+            4
+        );
+    }
 
     #[test]
     fn equal_evidence_returns_the_earlier_location_every_time() {

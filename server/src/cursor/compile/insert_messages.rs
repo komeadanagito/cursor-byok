@@ -30,6 +30,7 @@ pub(super) struct Projection {
 pub(super) fn project(
     action: &pb::BackgroundTaskCompletionAction,
     mode: i32,
+    base_state: &pb::ConversationStateStructure,
 ) -> Result<Projection> {
     if action.completions.is_empty() {
         return Err(Error::Protocol(
@@ -67,27 +68,6 @@ pub(super) fn project(
                 "background task completion requires task_id and title".into(),
             ));
         }
-        let agent_id = match kind {
-            pb::BackgroundTaskKind::Shell => {
-                has_shell = true;
-                None
-            }
-            pb::BackgroundTaskKind::Subagent => {
-                has_subagent = true;
-                Some(
-                    completion
-                        .subagent_id
-                        .as_deref()
-                        .filter(|id| !id.is_empty())
-                        .ok_or_else(|| {
-                            Error::Protocol(
-                                "background subagent completion has no subagent_id".into(),
-                            )
-                        })?,
-                )
-            }
-            pb::BackgroundTaskKind::Unspecified => unreachable!(),
-        };
         let tool_call_id = completion
             .tool_call_id
             .as_deref()
@@ -95,11 +75,57 @@ pub(super) fn project(
             .ok_or_else(|| {
                 Error::Protocol("background task completion has no tool_call_id".into())
             })?;
+        // Cursor sometimes finishes a subagent without its subagent_id. The
+        // parent checkpoint still knows which agent the Task call started, so
+        // recover the identity by tool_call_id; failing that, deliver the
+        // notification under the task identity rather than killing the parent
+        // Run with a protocol error.
+        let completion = match kind {
+            pb::BackgroundTaskKind::Subagent
+                if completion
+                    .subagent_id
+                    .as_deref()
+                    .filter(|id| !id.is_empty())
+                    .is_none() =>
+            {
+                let recovered = base_state
+                    .subagent_runs_by_parent_tool_call_id
+                    .get(tool_call_id)
+                    .and_then(|run| run.subagent_id.clone())
+                    .filter(|id| !id.is_empty());
+                if recovered.is_none() {
+                    tracing::warn!(
+                        tool_call_id,
+                        task_id = completion.task_id,
+                        "background subagent completion has no recoverable subagent_id"
+                    );
+                }
+                let mut filled = completion.clone();
+                filled.subagent_id = recovered;
+                std::borrow::Cow::Owned(filled)
+            }
+            _ => std::borrow::Cow::Borrowed(completion),
+        };
+        let completion: &pb::BackgroundTaskCompletion = &completion;
+        let agent_id = match kind {
+            pb::BackgroundTaskKind::Shell => {
+                has_shell = true;
+                None
+            }
+            pb::BackgroundTaskKind::Subagent => {
+                has_subagent = true;
+                completion
+                    .subagent_id
+                    .as_deref()
+                    .filter(|id| !id.is_empty())
+            }
+            pb::BackgroundTaskKind::Unspecified => unreachable!(),
+        };
         let task_identity = agent_id.unwrap_or(&completion.task_id);
         let identity = format!("{}:{task_identity}:{tool_call_id}", kind.as_str_name());
         let context = completion_context(completion, kind, agent_id)?;
         if completions
-            .insert(identity.clone(), (completion, context))
+            .insert(identity.clone(), (completion.clone(), context))
             .is_some()
         {
             return Err(Error::Protocol(format!(

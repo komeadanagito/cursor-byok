@@ -20,6 +20,7 @@ mod storage;
 mod tool_rounds;
 mod vision;
 mod writer;
+pub use maintenance::Compaction;
 pub use vision::VisionSettings;
 
 pub use cas::*;

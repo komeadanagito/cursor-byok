@@ -1,6 +1,6 @@
 //! Compiles rules, skills, MCP metadata, and environment context.
 use std::{
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{BTreeMap, HashSet},
     path::Path,
 };
 
@@ -11,7 +11,7 @@ use crate::{
     cursor::{
         protocol::proto::agent::v1 as pb,
         services::{blob_sync::BlobSynchronizer, context_sync::RequestContextSynchronizer},
-        tools::runtime::McpRoute,
+        tools::runtime::{McpRoute, McpRoutes},
     },
     model::{normalize_tool_name, ToolDefinition},
     store::BlobId,
@@ -370,7 +370,7 @@ fn compile_mcp_descriptor(server: &pb::McpDescriptor) -> Option<String> {
     ))
 }
 
-fn mcp_input_schema(tool: &pb::McpToolDescriptor) -> Option<String> {
+pub(super) fn mcp_input_schema(tool: &pb::McpToolDescriptor) -> Option<String> {
     let mut schema = match tool
         .input_schema_json
         .as_deref()
@@ -388,7 +388,7 @@ fn mcp_input_schema(tool: &pb::McpToolDescriptor) -> Option<String> {
     Some(schema.to_string())
 }
 
-pub fn meta_mcp_routes(context: &pb::RequestContext) -> HashMap<(String, String), McpRoute> {
+pub(super) fn meta_mcp_routes(context: &pb::RequestContext) -> McpRoutes {
     context
         .mcp_meta_tool_options
         .as_ref()
@@ -400,23 +400,26 @@ pub fn meta_mcp_routes(context: &pb::RequestContext) -> HashMap<(String, String)
                 if tool.tool_name.trim().is_empty() {
                     return None;
                 }
-                let provider_identifier = if server.server_name.trim().is_empty() {
-                    server.server_identifier.clone()
-                } else {
-                    server.server_name.clone()
-                };
                 Some((
                     (server.server_identifier.clone(), tool.tool_name.clone()),
-                    McpRoute {
-                        name: format!("{}-{}", server.server_identifier, tool.tool_name),
-                        provider_identifier,
-                        tool_name: tool.tool_name.clone(),
-                        description: tool.description.clone().unwrap_or_default(),
-                    },
+                    mcp_route(server, tool),
                 ))
             })
         })
         .collect()
+}
+
+pub(super) fn mcp_route(server: &pb::McpDescriptor, tool: &pb::McpToolDescriptor) -> McpRoute {
+    McpRoute {
+        name: format!("{}-{}", server.server_identifier, tool.tool_name),
+        provider_identifier: if server.server_name.trim().is_empty() {
+            server.server_identifier.clone()
+        } else {
+            server.server_name.clone()
+        },
+        tool_name: tool.tool_name.clone(),
+        description: tool.description.clone().unwrap_or_default(),
+    }
 }
 
 fn is_skill_rule(rule: &pb::CursorRule) -> bool {
@@ -489,57 +492,69 @@ pub fn selected_context(user: &pb::UserMessage) -> Option<String> {
     Some(sections.join("\n\n"))
 }
 
-pub fn dynamic_mcp(
-    request: &pb::AgentRunRequest,
-    context: &pb::RequestContext,
-) -> Result<BTreeMap<String, (pb::McpToolDefinition, ToolDefinition)>> {
-    let direct = request
+pub(super) type McpTools = BTreeMap<String, (pb::McpToolDefinition, ToolDefinition)>;
+
+pub(super) fn advertised_mcp<'a>(
+    request: &'a pb::AgentRunRequest,
+    context: &'a pb::RequestContext,
+) -> impl Iterator<Item = &'a pb::McpToolDefinition> {
+    request
         .mcp_tools
         .iter()
-        .flat_map(|tools| tools.mcp_tools.iter());
-    let contextual = context.tools.iter();
-    let mut output = BTreeMap::new();
-    for wire in direct.chain(contextual) {
-        if wire.name.is_empty() {
-            return Err(Error::Protocol(
-                "MCP tool definition is missing name".into(),
-            ));
+        .flat_map(|tools| &tools.mcp_tools)
+        .chain(&context.tools)
+}
+
+pub(super) fn dynamic_mcp(
+    request: &pb::AgentRunRequest,
+    context: &pb::RequestContext,
+) -> Result<McpTools> {
+    let mut output = McpTools::new();
+    for wire in advertised_mcp(request, context) {
+        insert_mcp_tool(&mut output, wire)?;
+    }
+    Ok(output)
+}
+
+pub(super) fn insert_mcp_tool(output: &mut McpTools, wire: &pb::McpToolDefinition) -> Result<()> {
+    if wire.name.is_empty() {
+        return Err(Error::Protocol(
+            "MCP tool definition is missing name".into(),
+        ));
+    }
+    let parameters = match wire.input_schema_json.as_deref() {
+        Some(json) if !json.trim().is_empty() => serde_json::from_str(json)?,
+        _ => prost_value(wire.input_schema.as_ref().ok_or_else(|| {
+            Error::Protocol(format!("MCP tool {} is missing input schema", wire.name))
+        })?),
+    };
+    let parameters = normalize_mcp_parameters(&wire.name, parameters)?;
+    let name = normalize_tool_name(&wire.name);
+    let definition = ToolDefinition {
+        name: name.clone(),
+        description: wire.description.clone(),
+        parameters,
+    };
+    match output.entry(name) {
+        std::collections::btree_map::Entry::Vacant(entry) => {
+            entry.insert((wire.clone(), definition));
         }
-        let parameters = match wire.input_schema_json.as_deref() {
-            Some(json) if !json.trim().is_empty() => serde_json::from_str(json)?,
-            _ => prost_value(wire.input_schema.as_ref().ok_or_else(|| {
-                Error::Protocol(format!("MCP tool {} is missing input schema", wire.name))
-            })?),
-        };
-        let parameters = normalize_mcp_parameters(&wire.name, parameters)?;
-        let name = normalize_tool_name(&wire.name);
-        let definition = ToolDefinition {
-            name: name.clone(),
-            description: wire.description.clone(),
-            parameters,
-        };
-        match output.entry(name) {
-            std::collections::btree_map::Entry::Vacant(entry) => {
-                entry.insert((wire.clone(), definition));
-            }
-            std::collections::btree_map::Entry::Occupied(entry) => {
-                let (previous, contract) = entry.get();
-                // A client may advertise the same tool in the run and request context,
-                // using JSON in one and a protobuf Value in the other.
-                if previous.name != wire.name
-                    || previous.provider_identifier != wire.provider_identifier
-                    || previous.tool_name != wire.tool_name
-                    || contract != &definition
-                {
-                    return Err(Error::Protocol(format!(
-                        "conflicting MCP definitions for {}",
-                        entry.key()
-                    )));
-                }
+        std::collections::btree_map::Entry::Occupied(entry) => {
+            let (previous, contract) = entry.get();
+            // Cursor may announce one tool in the run and context using different schema encodings.
+            if previous.name != wire.name
+                || previous.provider_identifier != wire.provider_identifier
+                || previous.tool_name != wire.tool_name
+                || contract != &definition
+            {
+                return Err(Error::Protocol(format!(
+                    "conflicting MCP definitions for {}",
+                    entry.key()
+                )));
             }
         }
     }
-    Ok(output)
+    Ok(())
 }
 
 fn normalize_mcp_parameters(tool_name: &str, mut parameters: Value) -> Result<Value> {

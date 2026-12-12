@@ -22,6 +22,10 @@ impl PromptCompiler {
         render(&self.assets.mode(mode).runtime, values)
     }
 
+    pub(crate) fn instructions(&self, mode: Mode) -> &str {
+        &self.assets.mode(mode).prompt
+    }
+
     pub fn prompt_spec(
         &self,
         mode: Mode,
@@ -37,7 +41,7 @@ impl PromptCompiler {
             tools.retain(|tool| tool.name != "GenerateImage");
         }
         Ok(PromptSpec {
-            instructions: self.assets.mode(mode).prompt.clone(),
+            instructions: self.instructions(mode).to_owned(),
             tools,
         })
     }
