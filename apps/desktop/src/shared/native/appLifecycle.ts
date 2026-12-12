@@ -1,8 +1,6 @@
 import { getVersion, setDockVisibility } from "@tauri-apps/api/app";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
-import { relaunch } from "@tauri-apps/plugin-process";
-import { check, type Update } from "@tauri-apps/plugin-updater";
 import { api, type DesktopSettings } from "../api";
 import { desktopPlatform } from "./platform";
 
@@ -57,25 +55,16 @@ type PortableUpdateInfo = {
 };
 
 export async function checkForUpdate(): Promise<AppUpdate | null> {
-  if (desktopPlatform() === "windows") {
-    const update = await invoke<PortableUpdateInfo | null>("check_portable_update");
-    if (!update) return null;
-    return {
-      version: update.version,
-      install: () => invoke("install_portable_update", { expectedVersion: update.version }),
-      close: async () => {},
-    };
+  if (desktopPlatform() !== "windows") {
+    return null;
   }
 
-  const update: Update | null = await check();
+  const update = await invoke<PortableUpdateInfo | null>("check_portable_update");
   if (!update) return null;
   return {
     version: update.version,
-    install: async () => {
-      await update.downloadAndInstall();
-      await relaunch();
-    },
-    close: () => update.close(),
+    install: () => invoke("install_portable_update", { expectedVersion: update.version }),
+    close: async () => {},
   };
 }
 

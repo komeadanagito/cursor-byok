@@ -128,7 +128,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 870,
+          "line": 875,
           "column": 38
         }
       ]
@@ -140,7 +140,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1010,
+          "line": 1001,
           "column": 24
         },
         {
@@ -236,7 +236,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1100,
+          "line": 1110,
           "column": 32
         }
       ]
@@ -366,6 +366,18 @@
         }
       ]
     },
+    "0adada7d466c8e0d": {
+      "source": "仅保存",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/agents/AgentProviderPage.tsx",
+          "line": 1063,
+          "column": 16
+        }
+      ]
+    },
     "0b494fa77dac2a23": {
       "source": "{accounts} 个账号 · {models} 个可用模型 · 首次使用请先配置模型",
       "kind": "template",
@@ -376,7 +388,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 926,
+          "line": 931,
           "column": 29
         }
       ]
@@ -485,7 +497,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1183,
+          "line": 1193,
           "column": 30
         }
       ]
@@ -762,12 +774,12 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1194,
+          "line": 1204,
           "column": 42
         },
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1373,
+          "line": 1383,
           "column": 42
         },
         {
@@ -784,7 +796,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 990,
+          "line": 1017,
           "column": 24
         }
       ]
@@ -796,7 +808,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1329,
+          "line": 1339,
           "column": 30
         }
       ]
@@ -808,7 +820,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 737,
+          "line": 742,
           "column": 15
         },
         {
@@ -871,7 +883,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 862,
+          "line": 867,
           "column": 47
         }
       ]
@@ -885,7 +897,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 717,
+          "line": 722,
           "column": 17
         }
       ]
@@ -943,7 +955,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1283,
+          "line": 1293,
           "column": 34
         }
       ]
@@ -1254,12 +1266,12 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1354,
+          "line": 1364,
           "column": 37
         },
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1358,
+          "line": 1368,
           "column": 32
         },
         {
@@ -1509,7 +1521,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1214,
+          "line": 1224,
           "column": 67
         }
       ]
@@ -1564,7 +1576,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1202,
+          "line": 1212,
           "column": 30
         }
       ]
@@ -1719,7 +1731,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1427,
+          "line": 1437,
           "column": 22
         },
         {
@@ -2022,12 +2034,12 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1017,
+          "line": 1008,
           "column": 35
         },
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1428,
+          "line": 1438,
           "column": 23
         },
         {
@@ -2158,7 +2170,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 907,
+          "line": 912,
           "column": 62
         }
       ]
@@ -2274,7 +2286,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 799,
+          "line": 804,
           "column": 76
         },
         {
@@ -2303,12 +2315,12 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1194,
+          "line": 1204,
           "column": 54
         },
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1373,
+          "line": 1383,
           "column": 54
         }
       ]
@@ -2344,7 +2356,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 777,
+          "line": 782,
           "column": 9
         }
       ]
@@ -2632,7 +2644,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1186,
+          "line": 1196,
           "column": 26
         }
       ]
@@ -2776,7 +2788,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1062,
+          "line": 1072,
           "column": 55
         },
         {
@@ -2846,7 +2858,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1319,
+          "line": 1329,
           "column": 30
         }
       ]
@@ -3025,7 +3037,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 932,
+          "line": 937,
           "column": 66
         }
       ]
@@ -3388,7 +3400,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1432,
+          "line": 1442,
           "column": 10
         }
       ]
@@ -3400,7 +3412,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1334,
+          "line": 1344,
           "column": 30
         }
       ]
@@ -3481,7 +3493,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1324,
+          "line": 1334,
           "column": 30
         }
       ]
@@ -3594,7 +3606,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1387,
+          "line": 1397,
           "column": 30
         }
       ]
@@ -3652,7 +3664,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1278,
+          "line": 1288,
           "column": 37
         }
       ]
@@ -3862,7 +3874,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 860,
+          "line": 865,
           "column": 46
         }
       ]
@@ -4262,7 +4274,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1107,
+          "line": 1117,
           "column": 37
         }
       ]
@@ -4459,7 +4471,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1314,
+          "line": 1324,
           "column": 30
         }
       ]
@@ -4628,7 +4640,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 902,
+          "line": 907,
           "column": 74
         }
       ]
@@ -4808,7 +4820,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 801,
+          "line": 806,
           "column": 36
         }
       ]
@@ -5063,7 +5075,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1205,
+          "line": 1215,
           "column": 30
         }
       ]
@@ -5208,7 +5220,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1166,
+          "line": 1176,
           "column": 45
         },
         {
@@ -5230,7 +5242,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 861,
+          "line": 866,
           "column": 45
         }
       ]
@@ -5316,7 +5328,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 774,
+          "line": 779,
           "column": 11
         }
       ]
@@ -5328,7 +5340,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1391,
+          "line": 1401,
           "column": 30
         }
       ]
@@ -5407,7 +5419,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 872,
+          "line": 877,
           "column": 36
         }
       ]
@@ -5441,7 +5453,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 965,
+          "line": 970,
           "column": 33
         }
       ]
@@ -5542,8 +5554,8 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1053,
-          "column": 16
+          "line": 1054,
+          "column": 41
         }
       ]
     },
@@ -5681,12 +5693,12 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1144,
+          "line": 1154,
           "column": 39
         },
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1146,
+          "line": 1156,
           "column": 36
         }
       ]
@@ -5874,7 +5886,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 968,
+          "line": 973,
           "column": 33
         }
       ]
@@ -6121,7 +6133,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 775,
+          "line": 780,
           "column": 11
         }
       ]
@@ -6334,8 +6346,8 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1044,
-          "column": 22
+          "line": 1054,
+          "column": 54
         },
         {
           "file": "features/agents/AntigravityPage.tsx",
@@ -6666,7 +6678,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1203,
+          "line": 1213,
           "column": 30
         },
         {
@@ -6878,12 +6890,12 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 977,
+          "line": 982,
           "column": 42
         },
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 981,
+          "line": 986,
           "column": 35
         },
         {
@@ -6994,7 +7006,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 792,
+          "line": 797,
           "column": 8
         },
         {
@@ -7021,7 +7033,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 721,
+          "line": 726,
           "column": 42
         },
         {
@@ -7110,7 +7122,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1425,
+          "line": 1435,
           "column": 16
         }
       ]
@@ -7318,7 +7330,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 813,
+          "line": 818,
           "column": 14
         },
         {
@@ -7335,7 +7347,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1149,
+          "line": 1159,
           "column": 56
         }
       ]
@@ -7639,7 +7651,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 874,
+          "line": 879,
           "column": 20
         }
       ]
@@ -7752,12 +7764,12 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1158,
+          "line": 1168,
           "column": 28
         },
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1163,
+          "line": 1173,
           "column": 34
         },
         {
@@ -7803,7 +7815,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 721,
+          "line": 726,
           "column": 28
         },
         {
@@ -7832,7 +7844,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1229,
+          "line": 1239,
           "column": 38
         },
         {
@@ -7941,7 +7953,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1088,
+          "line": 1098,
           "column": 33
         }
       ]
@@ -7977,7 +7989,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1339,
+          "line": 1349,
           "column": 30
         }
       ]
@@ -8030,12 +8042,12 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1129,
+          "line": 1139,
           "column": 37
         },
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1131,
+          "line": 1141,
           "column": 34
         }
       ]
@@ -8062,7 +8074,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1204,
+          "line": 1214,
           "column": 30
         }
       ]
@@ -8522,7 +8534,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1097,
+          "line": 1107,
           "column": 33
         },
         {
@@ -8808,7 +8820,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 1116,
+          "line": 1126,
           "column": 63
         }
       ]
@@ -8970,7 +8982,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 859,
+          "line": 864,
           "column": 42
         }
       ]
@@ -9163,7 +9175,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 901,
+          "line": 906,
           "column": 86
         },
         {
@@ -9479,7 +9491,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 999,
+          "line": 1031,
           "column": 24
         },
         {
@@ -9717,7 +9729,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 995,
+          "line": 1022,
           "column": 24
         },
         {
@@ -9863,7 +9875,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 719,
+          "line": 724,
           "column": 17
         }
       ]
@@ -9887,17 +9899,17 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 778,
+          "line": 783,
           "column": 9
         },
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 818,
+          "line": 823,
           "column": 32
         },
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 822,
+          "line": 827,
           "column": 25
         }
       ]
@@ -9976,7 +9988,7 @@
       "refs": [
         {
           "file": "features/agents/AgentProviderPage.tsx",
-          "line": 931,
+          "line": 936,
           "column": 29
         }
       ]

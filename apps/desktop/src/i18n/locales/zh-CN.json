@@ -23,6 +23,7 @@
   "092b520558eff5f2": "未测试",
   "099008ea7a42ebd1": "自定义 Headers 的值必须都是字符串",
   "09a25f2b0f91bd8e": "手机遥控",
+  "0adada7d466c8e0d": "仅保存",
   "0b494fa77dac2a23": "{accounts} 个账号 · {models} 个可用模型 · 首次使用请先配置模型",
   "0bab4cf8a3ac7cbe": "这个渠道下的模型在 Grok Build 里都归到这个组名下；清空或填 Magpie 恢复默认",
   "0bbb2c0ce279d6d5": "尚未同步模型",

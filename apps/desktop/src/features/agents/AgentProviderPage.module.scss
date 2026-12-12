@@ -252,12 +252,18 @@
 }
 
 .inUseTag {
+  height: 24px;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: type.$font-size-xs;
+  padding: 0 10px;
+  border-radius: var(--q-radius-pill);
+  background: color-mix(in srgb, #10b981 12%, transparent);
+  border: 1px solid color-mix(in srgb, #10b981 28%, transparent);
+  font-size: type.$font-size-2xs;
   font-weight: 600;
-  color: var(--vscode-charts-green, #2ea043);
+  color: var(--vscode-gitDecoration-addedResourceForeground, #10b981);
+  white-space: nowrap;
 }
 
 .dot {

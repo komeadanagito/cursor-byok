@@ -703,7 +703,12 @@ export function AgentProviderPage({ agentId }: { agentId: AgentId }) {
     setBusy(true);
     try {
       let next = await api.upsertAgentProvider(agentId, draft);
-      const targetId = isPlugin ? `plugin:${draft.plugin_id!.trim()}` : draft.id;
+      const previousIds = new Set((snapshot?.providers ?? []).map((p) => p.id));
+      const targetId = isPlugin
+        ? `plugin:${draft.plugin_id!.trim()}`
+        : draft.id ||
+          next.providers.find((p) => !p.is_official && !p.plugin_id && !previousIds.has(p.id))?.id ||
+          "";
       if (andEnable && targetId && next.active_id !== targetId) {
         next = await api.switchAgentProvider(agentId, {
           provider_id: targetId,
@@ -778,7 +783,7 @@ export function AgentProviderPage({ agentId }: { agentId: AgentId }) {
       : t("添加供应商")
     : "";
 
-  const canSaveAndEnable = Boolean(draft && draftIsPlugin && snapshot?.active_id !== draft.id);
+  const canSaveAndEnable = Boolean(draft && (!draft.id || snapshot?.active_id !== draft.id));
 
   const directButton = (
     <button
@@ -985,20 +990,6 @@ export function AgentProviderPage({ agentId }: { agentId: AgentId }) {
                       <Icon icon={refreshIcon} size="1em" />
                     </button>
                   </TooltipTrigger>
-                  {isPlugin && !configured ? (
-                    <Button size="small" disabled={busy} onClick={() => openEdit(provider)}>
-                      {t("配置")}
-                    </Button>
-                  ) : active ? (
-                    <span className={styles.inUseTag}>
-                      <span className={styles.dot} aria-hidden="true" />
-                      {t("使用中")}
-                    </span>
-                  ) : (
-                    <Button size="small" disabled={busy} onClick={() => void switchTo(provider.id, mode)}>
-                      {t("启用")}
-                    </Button>
-                  )}
                   {!provider.is_official && configured && (
                     <button
                       type="button"
@@ -1021,6 +1012,25 @@ export function AgentProviderPage({ agentId }: { agentId: AgentId }) {
                       <Icon icon={trashIcon} size="1em" />
                     </button>
                   )}
+                  {isPlugin && !configured ? (
+                    <Button size="small" disabled={busy} onClick={() => openEdit(provider)}>
+                      {t("配置")}
+                    </Button>
+                  ) : active ? (
+                    <span className={styles.inUseTag}>
+                      <span className={styles.dot} aria-hidden="true" />
+                      {t("使用中")}
+                    </span>
+                  ) : (
+                    <Button
+                      size="small"
+                      variant="primary"
+                      disabled={busy}
+                      onClick={() => void switchTo(provider.id, mode)}
+                    >
+                      {t("启用")}
+                    </Button>
+                  )}
                 </div>
               </div>
             </Card>
@@ -1040,17 +1050,17 @@ export function AgentProviderPage({ agentId }: { agentId: AgentId }) {
             setEditingProvider(null);
           }
         }}
-        onSubmit={() => void saveDraft(false)}
-        submitLabel={t("保存")}
+        onSubmit={() => void saveDraft(canSaveAndEnable)}
+        submitLabel={canSaveAndEnable ? t("保存并启用") : t("保存")}
         secondaryAction={
           canSaveAndEnable ? (
             <button
               type="button"
               className={controls.secondary}
               disabled={busy}
-              onClick={() => void saveDraft(true)}
+              onClick={() => void saveDraft(false)}
             >
-              {t("保存并启用")}
+              {t("仅保存")}
             </button>
           ) : undefined
         }
