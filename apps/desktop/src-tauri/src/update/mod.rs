@@ -2,6 +2,7 @@ use std::process::ExitCode;
 
 #[cfg(target_os = "windows")]
 use std::{
+    collections::HashMap,
     fs::{self, OpenOptions},
     io::Write,
     path::PathBuf,
@@ -13,11 +14,10 @@ use std::{
     path::Path,
 };
 
+#[cfg(target_os = "windows")]
+use serde::Deserialize;
 use serde::Serialize;
 use tauri::AppHandle;
-
-#[cfg(target_os = "windows")]
-use tauri_plugin_updater::UpdaterExt;
 
 #[cfg(target_os = "windows")]
 mod replacement;
@@ -100,10 +100,7 @@ pub(crate) async fn install_portable_update(
         ensure_target_writable(&target)
             .map_err(|error| format!("the application directory is not writable: {error}"))?;
 
-        let bytes = update
-            .download(|_, _| {}, || {})
-            .await
-            .map_err(|error| format!("failed to download or verify the update: {error}"))?;
+        let bytes = download_update_bytes(&update.url).await?;
         let payload = extract_windows_payload(&bytes)
             .map_err(|error| format!("invalid Windows update archive: {error}"))?;
         let staged = stage_payload(&target, &payload)
@@ -134,20 +131,116 @@ pub(crate) async fn install_portable_update(
 }
 
 #[cfg(target_os = "windows")]
-async fn portable_update(app: &AppHandle) -> Result<Option<tauri_plugin_updater::Update>, String> {
-    let endpoint = PORTABLE_UPDATE_ENDPOINT
-        .parse()
-        .map_err(|error| format!("invalid portable update endpoint: {error}"))?;
-    let updater = app
-        .updater_builder()
-        .endpoints(vec![endpoint])
-        .map_err(|error| format!("failed to configure the updater: {error}"))?
+#[derive(Deserialize)]
+struct PortableManifest {
+    version: String,
+    platforms: HashMap<String, PortablePlatform>,
+}
+
+#[cfg(target_os = "windows")]
+#[derive(Deserialize)]
+struct PortablePlatform {
+    url: String,
+}
+
+#[cfg(target_os = "windows")]
+struct ResolvedPortableUpdate {
+    version: String,
+    url: String,
+}
+
+#[cfg(target_os = "windows")]
+fn update_http_client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .user_agent(concat!("cursor-byok-desktop/", env!("CARGO_PKG_VERSION")))
+        .timeout(std::time::Duration::from_secs(60))
         .build()
-        .map_err(|error| format!("failed to initialize the updater: {error}"))?;
-    updater
-        .check()
+        .map_err(|error| format!("failed to build update HTTP client: {error}"))
+}
+
+#[cfg(target_os = "windows")]
+async fn portable_update(app: &AppHandle) -> Result<Option<ResolvedPortableUpdate>, String> {
+    let manifest: PortableManifest = update_http_client()?
+        .get(PORTABLE_UPDATE_ENDPOINT)
+        .send()
         .await
-        .map_err(|error| format!("failed to check for updates: {error}"))
+        .map_err(|error| format!("failed to check for updates: {error}"))?
+        .error_for_status()
+        .map_err(|error| format!("failed to fetch update manifest: {error}"))?
+        .json()
+        .await
+        .map_err(|error| format!("failed to parse update manifest: {error}"))?;
+
+    let current = app.package_info().version.to_string();
+    if !is_newer_version(&current, &manifest.version) {
+        return Ok(None);
+    }
+
+    let platform = manifest
+        .platforms
+        .get("windows-x86_64")
+        .ok_or_else(|| "update manifest does not include windows-x86_64".to_string())?;
+
+    Ok(Some(ResolvedPortableUpdate {
+        version: manifest.version,
+        url: platform.url.clone(),
+    }))
+}
+
+#[cfg(target_os = "windows")]
+async fn download_update_bytes(url: &str) -> Result<Vec<u8>, String> {
+    let bytes = update_http_client()?
+        .get(url)
+        .send()
+        .await
+        .map_err(|error| format!("failed to download the update: {error}"))?
+        .error_for_status()
+        .map_err(|error| format!("failed to download the update: {error}"))?
+        .bytes()
+        .await
+        .map_err(|error| format!("failed to read update payload: {error}"))?;
+    Ok(bytes.to_vec())
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn is_newer_version(current: &str, candidate: &str) -> bool {
+    let Some(current) = parse_semver(current) else {
+        return false;
+    };
+    let Some(candidate) = parse_semver(candidate) else {
+        return false;
+    };
+    match candidate.0.cmp(&current.0) {
+        std::cmp::Ordering::Greater => true,
+        std::cmp::Ordering::Less => false,
+        // A release without prerelease tags is newer than a prerelease of the same core version.
+        std::cmp::Ordering::Equal => match (&current.1, &candidate.1) {
+            (Some(cur_pre), None) => {
+                let _ = cur_pre;
+                true
+            }
+            (None, Some(_)) => false,
+            (None, None) => false,
+            (Some(cur_pre), Some(cand_pre)) => cand_pre > cur_pre,
+        },
+    }
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn parse_semver(raw: &str) -> Option<((u64, u64, u64), Option<String>)> {
+    let trimmed = raw.trim().strip_prefix('v').unwrap_or(raw.trim());
+    let (core, pre) = match trimmed.split_once('-') {
+        Some((core, pre)) => (core, Some(pre.to_string())),
+        None => (trimmed, None),
+    };
+    let mut parts = core.split('.');
+    let major = parts.next()?.parse().ok()?;
+    let minor = parts.next()?.parse().ok()?;
+    let patch = parts.next()?.parse().ok()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    Some(((major, minor, patch), pre))
 }
 
 #[cfg(target_os = "windows")]
@@ -278,5 +371,15 @@ mod tests {
         assert!(extract_windows_payload(&wrong_name).is_err());
         let wrong_content = update_zip(WINDOWS_PAYLOAD_NAME, b"not an executable");
         assert!(extract_windows_payload(&wrong_content).is_err());
+    }
+
+    #[test]
+    fn compares_semantic_versions_for_updates() {
+        assert!(is_newer_version("1.1.8", "1.1.9"));
+        assert!(is_newer_version("1.1.9", "1.1.10"));
+        assert!(is_newer_version("1.2.0-beta.1", "1.2.0"));
+        assert!(!is_newer_version("1.1.9", "1.1.9"));
+        assert!(!is_newer_version("1.1.10", "1.1.9"));
+        assert!(!is_newer_version("1.2.0", "1.2.0-beta.1"));
     }
 }

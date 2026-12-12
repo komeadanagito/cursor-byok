@@ -22,7 +22,6 @@
     "allow-install-portable-update",
     "clipboard-manager:allow-write-text",
     "autostart:default",
-    "process:allow-restart",
-    "updater:default"
+    "process:allow-restart"
   ]
 }
