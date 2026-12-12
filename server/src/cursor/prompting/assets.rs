@@ -16,6 +16,7 @@ pub enum Mode {
     Debug,
     Multitask,
     Subagent,
+    Minimal,
 }
 
 impl Mode {
@@ -27,6 +28,7 @@ impl Mode {
             "debug" => Ok(Self::Debug),
             "multitask" => Ok(Self::Multitask),
             "subagent" => Ok(Self::Subagent),
+            "minimal" => Ok(Self::Minimal),
             other => Err(Error::Config(format!("unknown prompt mode: {other}"))),
         }
     }
@@ -39,6 +41,7 @@ impl Mode {
             Self::Debug => "debug",
             Self::Multitask => "multitask",
             Self::Subagent => "subagent",
+            Self::Minimal => "minimal",
         }
     }
 
@@ -50,6 +53,7 @@ impl Mode {
             Self::Debug => 3,
             Self::Multitask => 4,
             Self::Subagent => 5,
+            Self::Minimal => 6,
         }
     }
 }
@@ -63,7 +67,7 @@ pub struct ModeAssets {
 
 #[derive(Clone, Debug)]
 pub struct PromptAssets {
-    modes: [ModeAssets; 6],
+    modes: [ModeAssets; 7],
 }
 
 impl PromptAssets {
@@ -94,7 +98,7 @@ impl PromptAssets {
             &asset("tools.json")?
                 .ok_or_else(|| Error::Config("missing Cursor tools.json".into()))?,
         )?;
-        let mut modes = Vec::with_capacity(6);
+        let mut modes = Vec::with_capacity(7);
         for mode in [
             Mode::Agent,
             Mode::Ask,
@@ -102,6 +106,7 @@ impl PromptAssets {
             Mode::Debug,
             Mode::Multitask,
             Mode::Subagent,
+            Mode::Minimal,
         ] {
             let prompt = asset(&format!("{}/prompt.md", mode.name()))?
                 .ok_or_else(|| Error::Config(format!("missing prompt for {mode:?}")))?;

@@ -25,6 +25,7 @@ pub(crate) enum RuntimeAction {
 pub(crate) async fn compile_user_message_action(
     action: &pb::UserMessageAction,
     current_mode: i32,
+    minimal_mode: bool,
     compiler: &PromptCompiler,
     blobs: &BlobSynchronizer,
 ) -> Result<CanonicalMessage> {
@@ -54,7 +55,7 @@ pub(crate) async fn compile_user_message_action(
     let empty_context = pb::RequestContext::default();
     compile(
         format!("user-message:{message_id}"),
-        super::run::mode_from_proto(mode)?,
+        runtime_mode(mode, minimal_mode)?,
         user,
         action.request_context.as_ref().unwrap_or(&empty_context),
         &action_context.join("\n\n"),
@@ -92,6 +93,7 @@ pub(crate) fn user_message_id(user: &pb::UserMessage) -> String {
 pub(crate) async fn compile_injection(
     injection: &pb::InjectContextAction,
     mode: i32,
+    minimal_mode: bool,
     compiler: &PromptCompiler,
     blobs: &BlobSynchronizer,
 ) -> Result<CanonicalMessage> {
@@ -115,7 +117,7 @@ pub(crate) async fn compile_injection(
             let empty_context = pb::RequestContext::default();
             compile(
                 event_id,
-                super::run::mode_from_proto(mode)?,
+                runtime_mode(mode, minimal_mode)?,
                 &user,
                 context.request_context.as_ref().unwrap_or(&empty_context),
                 "",
@@ -144,6 +146,15 @@ pub(crate) async fn compile_injection(
             "InjectContextAction has no payload".into(),
         )),
     }
+}
+
+fn runtime_mode(mode: i32, minimal_mode: bool) -> Result<Mode> {
+    let mode = super::run::mode_from_proto(mode)?;
+    Ok(if minimal_mode && mode == Mode::Agent {
+        Mode::Minimal
+    } else {
+        mode
+    })
 }
 
 pub async fn compile(

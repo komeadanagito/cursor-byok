@@ -53,12 +53,14 @@ fn exec_context() -> ExecContext {
         os_version: "linux 6.8".into(),
         project_folder: "/home/dev/.cursor/projects/repo".into(),
         workspace_paths: vec!["/repo".into()],
+        workspace_location: cursor_server::cursor::tools::runtime::WorkspaceLocation::Local,
         admin_command_denylist: Vec::new(),
         allow_subagents: true,
         subagents_disabled: false,
         subagent_choices: Vec::new(),
         semantic_search_disabled: false,
         mcp_routes: std::collections::HashMap::new(),
+        minimal_mode: false,
     }
 }
 

@@ -1082,3 +1082,486 @@ async fn the_control_api_never_serves_promotions_or_contacts_the_ad_service() {
         .unwrap();
     assert_eq!(dismissal.status(), StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn requests_with_1m_context_suffix_resolve_to_the_configured_model() {
+    let (router, provider, store, _directory) = setup().await;
+    let first = store.models().await.unwrap().remove(0);
+    store
+        .set_external_api_settings(ExternalApiSettings {
+            enabled: true,
+            api_key: "secret".into(),
+        })
+        .await
+        .unwrap();
+
+    for requested_model in ["work/qwen/model[1m]", "qwen/model[1M]"] {
+        provider.push(vec![
+            ModelEvent::TextStart,
+            ModelEvent::TextDelta("ok".into()),
+            ModelEvent::TextEnd,
+            ModelEvent::Done(FinishReason::Stop),
+        ]);
+        let (status, body) = send(
+            router.clone(),
+            "POST",
+            "/byok/v1/messages",
+            Some("secret"),
+            json!({
+                "model": requested_model,
+                "max_tokens": 64,
+                "messages": [{"role": "user", "content": "hi"}]
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{requested_model}: {body}");
+        let parsed: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(parsed["model"], requested_model);
+    }
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0].model.model_id, first.model_hash);
+    assert_eq!(requests[1].model.model_id, first.model_hash);
+}
+
+#[tokio::test]
+async fn external_requests_derive_stable_uuid_conversation_id_from_codex_and_claude_sessions() {
+    let (router, provider, store, _directory) = setup().await;
+    store
+        .set_external_api_settings(ExternalApiSettings {
+            enabled: true,
+            api_key: "secret".into(),
+        })
+        .await
+        .unwrap();
+
+    let codex_session = "550e8400-e29b-41d4-a716-446655440000";
+    for prompt in ["turn 1", "turn 2"] {
+        provider.push(vec![
+            ModelEvent::TextDelta("ack".into()),
+            ModelEvent::Done(FinishReason::Stop),
+        ]);
+        let request = Request::builder()
+            .method("POST")
+            .uri("/byok/v1/responses")
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::AUTHORIZATION, "Bearer secret")
+            .header("session_id", codex_session)
+            .body(Body::from(
+                json!({"model": "work/qwen/model", "input": prompt}).to_string(),
+            ))
+            .unwrap();
+        let response = router.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    let claude_meta = "user_abc123_account_def456_session_chat-thread-99";
+    for prompt in ["claude turn 1", "claude turn 2"] {
+        provider.push(vec![
+            ModelEvent::TextDelta("ack".into()),
+            ModelEvent::Done(FinishReason::Stop),
+        ]);
+        let (status, body) = send(
+            router.clone(),
+            "POST",
+            "/byok/v1/messages",
+            Some("secret"),
+            json!({
+                "model": "work/qwen/model",
+                "max_tokens": 64,
+                "metadata": { "user_id": claude_meta },
+                "messages": [{"role": "user", "content": prompt}]
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+
+    let invocations = provider.invocations();
+    assert_eq!(invocations.len(), 4);
+    assert_ne!(invocations[0].call_id, invocations[1].call_id);
+    assert!(invocations[0].run_id.starts_with("external-api:codex:"));
+    assert_eq!(invocations[0].conversation_id, codex_session);
+    assert_eq!(invocations[1].conversation_id, codex_session);
+
+    assert_ne!(invocations[2].call_id, invocations[3].call_id);
+    assert!(invocations[2]
+        .run_id
+        .starts_with("external-api:claude_code:"));
+    assert_eq!(
+        invocations[2].conversation_id,
+        invocations[3].conversation_id
+    );
+    assert!(uuid::Uuid::parse_str(&invocations[2].conversation_id).is_ok());
+    assert_ne!(
+        invocations[0].conversation_id,
+        invocations[2].conversation_id
+    );
+}
+
+#[tokio::test]
+async fn anthropic_count_tokens_endpoint_estimates_system_tools_and_messages_with_auth_check() {
+    let (router, _provider, store, _directory) = setup().await;
+    store
+        .set_external_api_settings(ExternalApiSettings {
+            enabled: true,
+            api_key: "secret".into(),
+        })
+        .await
+        .unwrap();
+
+    let (unauth_status, _) = send(
+        router.clone(),
+        "POST",
+        "/byok/v1/messages/count_tokens",
+        None,
+        json!({"model": "work/qwen/model", "messages": [{"role": "user", "content": "hello"}]}),
+    )
+    .await;
+    assert_eq!(unauth_status, StatusCode::UNAUTHORIZED);
+
+    let (status_small, body_small) = send(
+        router.clone(),
+        "POST",
+        "/byok/v1/messages/count_tokens",
+        Some("secret"),
+        json!({"model": "work/qwen/model", "messages": [{"role": "user", "content": "hello"}]}),
+    )
+    .await;
+    assert_eq!(status_small, StatusCode::OK, "{body_small}");
+    let small_tokens = serde_json::from_str::<Value>(&body_small).unwrap()["input_tokens"]
+        .as_u64()
+        .unwrap();
+    assert!(small_tokens > 0);
+
+    let (status_large, body_large) = send(
+        router,
+        "POST",
+        "/byok/v1/messages/count_tokens",
+        Some("secret"),
+        json!({
+            "model": "work/qwen/model",
+            "system": "You are a careful coding agent with detailed rules.",
+            "tools": [{
+                "name": "bash",
+                "description": "Execute a shell command in the workspace",
+                "input_schema": {"type": "object", "properties": {"command": {"type": "string"}}}
+            }],
+            "messages": [{"role": "user", "content": "hello"}]
+        }),
+    )
+    .await;
+    assert_eq!(status_large, StatusCode::OK, "{body_large}");
+    let large_tokens = serde_json::from_str::<Value>(&body_large).unwrap()["input_tokens"]
+        .as_u64()
+        .unwrap();
+    assert!(large_tokens > small_tokens);
+}
+
+#[tokio::test]
+async fn codex_responses_round_trips_developer_messages_parallel_tools_and_reasoning_replay() {
+    let (router, provider, store, _directory) = setup().await;
+    store
+        .set_external_api_settings(ExternalApiSettings {
+            enabled: true,
+            api_key: "secret".into(),
+        })
+        .await
+        .unwrap();
+
+    // Turn 1: stream thinking + cross-provider replay state + two parallel tool calls.
+    provider.push(vec![
+        ModelEvent::ThinkingStart,
+        ModelEvent::ThinkingDelta("plan first".into()),
+        ModelEvent::ThinkingEnd,
+        ModelEvent::ToolCallStart {
+            index: 0,
+            call_id: "call_a".into(),
+            name: "read_file".into(),
+        },
+        ModelEvent::ToolCallArgumentsDelta {
+            index: 0,
+            delta: "{\"path\":\"a.rs\"}".into(),
+        },
+        ModelEvent::ToolCallEnd { index: 0 },
+        ModelEvent::ToolCallStart {
+            index: 1,
+            call_id: "call_b".into(),
+            name: "read_file".into(),
+        },
+        ModelEvent::ToolCallArgumentsDelta {
+            index: 1,
+            delta: "{\"path\":\"b.rs\"}".into(),
+        },
+        ModelEvent::ToolCallEnd { index: 1 },
+        ModelEvent::ProviderReplayState(cursor_server::model::ProviderReplayState {
+            provider_kind: "antigravity".into(),
+            value: json!({"modelFamily": "gemini-4", "thoughtSignature": "sig-xyz"}),
+        }),
+        ModelEvent::Done(FinishReason::ToolUse),
+    ]);
+
+    let (status1, sse1) = send(
+        router.clone(),
+        "POST",
+        "/byok/v1/responses",
+        Some("secret"),
+        json!({
+            "model": "work/qwen/model",
+            "stream": true,
+            "instructions": "base instructions",
+            "reasoning": { "effort": "high", "summary": "auto" },
+            "input": [
+                {
+                    "type": "message",
+                    "role": "developer",
+                    "content": [{"type": "input_text", "text": "workspace rules"}]
+                },
+                {
+                    "type": "message",
+                    "role": "user",
+                    "content": [{"type": "input_text", "text": "inspect both files"}]
+                }
+            ]
+        }),
+    )
+    .await;
+    assert_eq!(status1, StatusCode::OK, "{sse1}");
+    assert!(
+        sse1.contains("response.reasoning_summary_text.delta"),
+        "{sse1}"
+    );
+    let completed = sse1
+        .lines()
+        .filter_map(|line| line.strip_prefix("data: "))
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .find(|event| event["type"] == "response.completed")
+        .expect("response.completed event");
+    let output_items = completed["response"]["output"].as_array().unwrap();
+    let reasoning_item = output_items
+        .iter()
+        .find(|item| item["type"] == "reasoning")
+        .expect("reasoning output item");
+    assert!(reasoning_item["encrypted_content"]
+        .as_str()
+        .unwrap()
+        .starts_with("byok1:"));
+
+    let turn1_req = &provider.requests()[0];
+    assert_eq!(
+        turn1_req.prompt.instructions,
+        "base instructions\nworkspace rules"
+    );
+    assert!(turn1_req.model.reasoning.enabled);
+    assert_eq!(turn1_req.model.reasoning.effort.as_deref(), Some("high"));
+
+    // Turn 2: Codex echoes reasoning item + parallel function_call items + outputs + mid-turn developer note.
+    let mut turn2_input = vec![
+        json!({"type": "message", "role": "user", "content": [{"type": "input_text", "text": "inspect both files"}]}),
+        reasoning_item.clone(),
+    ];
+    for item in output_items
+        .iter()
+        .filter(|item| item["type"] == "function_call")
+    {
+        turn2_input.push(item.clone());
+    }
+    turn2_input
+        .push(json!({"type": "function_call_output", "call_id": "call_a", "output": "fn a() {}"}));
+    turn2_input
+        .push(json!({"type": "function_call_output", "call_id": "call_b", "output": "fn b() {}"}));
+    turn2_input.push(json!({"type": "message", "role": "developer", "content": [{"type": "input_text", "text": "note: read-only"}]}));
+
+    provider.push(vec![
+        ModelEvent::TextDelta("both checked".into()),
+        ModelEvent::Done(FinishReason::Stop),
+    ]);
+    let (status2, body2) = send(
+        router,
+        "POST",
+        "/byok/v1/responses",
+        Some("secret"),
+        json!({
+            "model": "work/qwen/model",
+            "input": turn2_input
+        }),
+    )
+    .await;
+    assert_eq!(status2, StatusCode::OK, "{body2}");
+
+    let turn2_req = &provider.requests()[1];
+    // Expect: [User("inspect both files"), Assistant(2 merged calls + replay_state), Tool(a), Tool(b), User("note: read-only")]
+    assert_eq!(turn2_req.history.len(), 5);
+    let ProjectedContent::Assistant {
+        thinking,
+        replay_state,
+        calls,
+        ..
+    } = &turn2_req.history[1].content
+    else {
+        panic!("expected coalesced assistant turn");
+    };
+    assert_eq!(thinking, "plan first");
+    assert_eq!(calls.len(), 2);
+    assert_eq!(calls[0].index, 0);
+    assert_eq!(calls[1].index, 1);
+    let replay = replay_state.as_ref().expect("restored replay state");
+    assert_eq!(replay.provider_kind, "antigravity");
+    assert_eq!(replay.value["thoughtSignature"], "sig-xyz");
+}
+
+#[tokio::test]
+async fn claude_messages_round_trips_thinking_replay_tool_result_images_and_effort() {
+    let (router, provider, store, _directory) = setup().await;
+    store
+        .set_external_api_settings(ExternalApiSettings {
+            enabled: true,
+            api_key: "secret".into(),
+        })
+        .await
+        .unwrap();
+
+    // Turn 1: stream thinking + text + tool_use + replay_state.
+    provider.push(vec![
+        ModelEvent::ThinkingStart,
+        ModelEvent::ThinkingDelta("deep thought".into()),
+        ModelEvent::ThinkingEnd,
+        ModelEvent::TextStart,
+        ModelEvent::TextDelta("checking screenshot".into()),
+        ModelEvent::TextEnd,
+        ModelEvent::ToolCallStart {
+            index: 0,
+            call_id: "toolu_1".into(),
+            name: "screenshot".into(),
+        },
+        ModelEvent::ToolCallArgumentsDelta {
+            index: 0,
+            delta: "{}".into(),
+        },
+        ModelEvent::ToolCallEnd { index: 0 },
+        ModelEvent::ProviderReplayState(cursor_server::model::ProviderReplayState {
+            provider_kind: "zed_anthropic".into(),
+            value: json!({"signature": "zed-sig-99"}),
+        }),
+        ModelEvent::Done(FinishReason::ToolUse),
+    ]);
+
+    let (status1, sse1) = send(
+        router.clone(),
+        "POST",
+        "/byok/v1/messages",
+        Some("secret"),
+        json!({
+            "model": "work/qwen/model",
+            "stream": true,
+            "max_tokens": 4096,
+            "thinking": { "type": "adaptive" },
+            "output_config": { "effort": "high" },
+            "messages": [{"role": "user", "content": "take a screenshot"}]
+        }),
+    )
+    .await;
+    assert_eq!(status1, StatusCode::OK, "{sse1}");
+    assert!(sse1.contains("\"type\":\"thinking_delta\""), "{sse1}");
+
+    let turn1_req = &provider.requests()[0];
+    assert!(turn1_req.model.reasoning.enabled);
+    assert_eq!(turn1_req.model.reasoning.effort.as_deref(), Some("high"));
+
+    // Extract streamed content blocks (thinking, text, tool_use, redacted_thinking) to replay in Turn 2.
+    let data_events: Vec<Value> = sse1
+        .lines()
+        .filter_map(|line| line.strip_prefix("data: "))
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .collect();
+    let redacted_data = data_events
+        .iter()
+        .find(|ev| {
+            ev["type"] == "content_block_start"
+                && ev["content_block"]["type"] == "redacted_thinking"
+        })
+        .and_then(|ev| ev["content_block"]["data"].as_str())
+        .expect("redacted_thinking replay carrier")
+        .to_owned();
+
+    // Turn 2: Claude Code sends back thinking + redacted_thinking + tool_use, and a tool_result with an image!
+    let png_base64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    provider.push(vec![
+        ModelEvent::TextDelta("looks good".into()),
+        ModelEvent::Done(FinishReason::Stop),
+    ]);
+    let (status2, body2) = send(
+        router,
+        "POST",
+        "/byok/v1/messages",
+        Some("secret"),
+        json!({
+            "model": "work/qwen/model",
+            "max_tokens": 1024,
+            "messages": [
+                {"role": "user", "content": "take a screenshot"},
+                {
+                    "role": "assistant",
+                    "content": [
+                        {"type": "thinking", "thinking": "deep thought", "signature": "byok1:none"},
+                        {"type": "text", "text": "checking screenshot"},
+                        {"type": "tool_use", "id": "toolu_1", "name": "screenshot", "input": {}},
+                        {"type": "redacted_thinking", "data": redacted_data}
+                    ]
+                },
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "tool_result",
+                            "tool_use_id": "toolu_1",
+                            "content": [
+                                {"type": "text", "text": "captured 1x1"},
+                                {
+                                    "type": "image",
+                                    "source": {
+                                        "type": "base64",
+                                        "media_type": "image/png",
+                                        "data": png_base64
+                                    }
+                                }
+                            ]
+                        }
+                    ]
+                }
+            ]
+        }),
+    )
+    .await;
+    assert_eq!(status2, StatusCode::OK, "{body2}");
+
+    let turn2_req = &provider.requests()[1];
+    assert_eq!(turn2_req.history.len(), 3);
+    let ProjectedContent::Assistant {
+        text,
+        thinking,
+        replay_state,
+        calls,
+    } = &turn2_req.history[1].content
+    else {
+        panic!("expected assistant message");
+    };
+    assert_eq!(thinking, "deep thought");
+    assert_eq!(text, "checking screenshot");
+    assert_eq!(calls.len(), 1);
+    let replay = replay_state
+        .as_ref()
+        .expect("restored zed_anthropic replay");
+    assert_eq!(replay.provider_kind, "zed_anthropic");
+    assert_eq!(replay.value["signature"], "zed-sig-99");
+
+    let ProjectedContent::ToolResult(tool_res) = &turn2_req.history[2].content else {
+        panic!("expected tool result");
+    };
+    assert_eq!(tool_res.content, "captured 1x1");
+    assert_eq!(tool_res.provider_parts.len(), 2);
+    assert!(matches!(
+        &tool_res.provider_parts[1],
+        cursor_server::model::ContentPart::Image { mime_type, .. } if mime_type == "image/png"
+    ));
+}

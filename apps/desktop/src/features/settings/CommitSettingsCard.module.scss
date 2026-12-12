@@ -30,7 +30,12 @@
 .value {
   min-width: 0;
   max-width: 70%;
-  color: var(--vscode-descriptionForeground);
+  padding: 4px 10px;
+  color: var(--vscode-foreground);
+  background: var(--vscode-input-background);
+  border: 1px solid var(--vscode-sideBar-border);
+  border-radius: var(--q-radius-pill);
+  font-size: type.$font-size-xs;
   overflow-wrap: anywhere;
   text-align: right;
 }
@@ -41,33 +46,26 @@
   gap: 6px;
 }
 
-.textButton {
-  padding: 4px;
-  color: var(--vscode-textLink-foreground);
-  background: transparent;
-  border: 0;
-
-  &:hover { color: var(--vscode-textLink-activeForeground); }
-  &:disabled { opacity: 0.5; cursor: not-allowed; }
-}
-
 .promptEditor {
   width: 100%;
   flex: 1;
   min-height: 320px;
   box-sizing: border-box;
-  padding: 10px 12px;
+  padding: 12px 14px;
   color: var(--vscode-input-foreground);
   background: var(--vscode-input-background);
   border: 1px solid var(--vscode-input-border, var(--vscode-sideBar-border));
-  border-radius: 6px;
-  font-family: var(--vscode-editor-font-family, monospace);
+  border-radius: var(--q-radius-input);
+  font-family: var(--oa-code-font);
   font-size: type.$font-size-xs;
   line-height: 1.6;
   resize: none;
+  outline: none;
+  transition: border-color 160ms ease, background-color 160ms ease;
 
   &:focus {
-    outline: 1px solid var(--vscode-focusBorder);
+    background: var(--vscode-editorWidget-background);
+    border-color: var(--vscode-focusBorder);
   }
 }
 

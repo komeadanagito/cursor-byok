@@ -177,6 +177,9 @@ pub async fn stream_closed(id: u32, pending: &CursorToolRuntime) -> Result<Optio
             }),
         )?));
     }
+    if entry.stage.is_index_warmup() {
+        return Ok(None);
+    }
     if matches!(entry.stage, ExecStage::Search(_)) {
         return semantic_search::failed(&entry.call, entry.started_at_ms, error.into()).map(Some);
     }

@@ -9,6 +9,12 @@ use super::{boundary::merge_adjacent, line_boundaries, ChunkBoundary};
 const MAX_DEPTH: usize = 500;
 const MIN_CHUNK_BYTES: usize = 50;
 
+pub(crate) struct ParsedChunk {
+    pub chunk: Chunk,
+    pub boundary: ChunkBoundary,
+    pub heading: String,
+}
+
 pub fn chunk_source(
     source: &str,
     file_path: &str,
@@ -20,7 +26,7 @@ pub fn chunk_source(
         .and_then(|mut parser| parser.parse(source, None));
     chunk_parsed_source(source, file_path, language, desired, tree.as_ref())
         .into_iter()
-        .map(|(chunk, _)| chunk)
+        .map(|parsed| parsed.chunk)
         .collect()
 }
 
@@ -30,19 +36,25 @@ pub(crate) fn chunk_parsed_source(
     language: Option<&str>,
     desired: usize,
     tree: Option<&Tree>,
-) -> Vec<(Chunk, ChunkBoundary)> {
+) -> Vec<ParsedChunk> {
     if source.trim().is_empty() {
         return Vec::new();
     }
-    let boundaries = tree
-        .map(|tree| merge_adjacent(split_node(tree.root_node(), desired, 0, None), desired))
-        .filter(|items| !items.is_empty())
-        .unwrap_or_else(|| line_boundaries(source, desired));
+    let boundaries = if language == Some("markdown") {
+        super::markdown::sections(source, desired)
+    } else {
+        tree.map(|tree| merge_adjacent(split_node(tree.root_node(), desired, 0, None), desired))
+            .filter(|items| !items.is_empty())
+            .unwrap_or_else(|| line_boundaries(source, desired))
+            .into_iter()
+            .map(|boundary| (boundary, String::new()))
+            .collect()
+    };
     let mut offset = 0;
     let mut line = 1;
     boundaries
         .into_iter()
-        .filter_map(|boundary| {
+        .filter_map(|(boundary, heading)| {
             let content = source.get(boundary.start..boundary.end)?;
             line += newline_count(&source[offset..boundary.start]);
             let start_line = line;
@@ -50,8 +62,8 @@ pub(crate) fn chunk_parsed_source(
             let end_line = start_line + newlines - usize::from(content.ends_with('\n'));
             line += newlines;
             offset = boundary.end;
-            Some((
-                Chunk {
+            Some(ParsedChunk {
+                chunk: Chunk {
                     file_path: file_path.to_owned(),
                     start_line,
                     end_line,
@@ -59,7 +71,8 @@ pub(crate) fn chunk_parsed_source(
                     content: content.to_owned(),
                 },
                 boundary,
-            ))
+                heading,
+            })
         })
         .collect()
 }
@@ -120,6 +133,55 @@ fn split_node(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn markdown_sections_keep_fenced_examples_whole_and_report_source_lines() {
+        let source =
+            "# Main\ntext\n## Shell\n~~~~bash\n# not a heading\n~~~\nrun\n~~~~\n## End\ndone\n";
+        for desired in [15, 2048] {
+            let chunks = chunk_source(source, "README.md", Some("markdown"), desired);
+            assert!(!chunks
+                .iter()
+                .any(|c| c.content.contains("# Main") && c.content.contains("## Shell")));
+            let example = chunks
+                .iter()
+                .find(|c| c.content.contains("# not a heading"))
+                .unwrap();
+            assert!(example
+                .content
+                .contains("~~~~bash\n# not a heading\n~~~\nrun\n~~~~\n"));
+            assert!(!example.content.contains("## End"));
+            for c in chunks {
+                let lines: Vec<_> = source
+                    .lines()
+                    .skip(c.start_line - 1)
+                    .take(c.end_line - c.start_line + 1)
+                    .collect();
+                assert_eq!(lines.join("\n"), c.content.trim_end_matches('\n'));
+            }
+        }
+    }
+
+    #[test]
+    fn markdown_keeps_quoted_and_listed_fences_intact_but_not_a_following_section() {
+        let source = concat!(
+            "> ```sh\n> # inside quote\n> command\n> ```\n",
+            "# Steps\n- ~~~sh\n  # inside list\n  command\n  ~~~\n",
+            "> ```\n> unclosed quote\n",
+            "# Next\nprose\n",
+        );
+        let chunks = chunk_source(source, "GUIDE.md", Some("markdown"), 12);
+        for expected in [
+            "> ```sh\n> # inside quote\n> command\n> ```\n",
+            "- ~~~sh\n  # inside list\n  command\n  ~~~\n",
+            "> ```\n> unclosed quote\n",
+        ] {
+            assert!(
+                chunks.iter().any(|c| c.content == expected),
+                "{expected:?}: {chunks:?}"
+            );
+        }
+    }
 
     #[test]
     fn rust_chunks_keep_paths_lines_and_source_text() {

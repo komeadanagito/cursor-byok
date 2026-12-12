@@ -8,6 +8,7 @@ use serde_json::Value;
 use url::Url;
 
 use super::agents::{AgentId, AgentProvider};
+use crate::plugin::PluginDescriptor;
 
 const CODEX_USAGE_URL: &str = "https://chatgpt.com/backend-api/wham/usage";
 const CLAUDE_USAGE_URL: &str = "https://api.anthropic.com/api/oauth/usage";
@@ -45,6 +46,95 @@ impl ProviderQuota {
             message: Some(message.into()),
         }
     }
+}
+
+pub fn plugin_provider_quota(
+    provider_id: &str,
+    plugin: Option<&PluginDescriptor>,
+) -> ProviderQuota {
+    let Some(plugin) = plugin else {
+        return ProviderQuota::error(provider_id, "error", "未找到对应的订阅插件");
+    };
+    let resources: Vec<_> = plugin
+        .resources
+        .iter()
+        .flat_map(|group| group.resources.iter())
+        .collect();
+    if resources.is_empty() {
+        return ProviderQuota::error(provider_id, "not_logged_in", "尚未添加插件订阅账号");
+    }
+    let now_ms = Utc::now().timestamp_millis();
+    let selected = resources
+        .iter()
+        .copied()
+        .find(|resource| resource.state.is_ready(now_ms))
+        .unwrap_or(resources[0]);
+    if let crate::plugin::ResourceState::Invalid { message } = &selected.state {
+        return ProviderQuota::error(
+            provider_id,
+            "error",
+            message
+                .clone()
+                .unwrap_or_else(|| "插件账号授权已失效，请重新登录".into()),
+        );
+    }
+    let plan_label = localized_plugin_text(&selected.description);
+    let windows = selected
+        .metrics
+        .iter()
+        .filter(|metric| metric.unit == "percent")
+        .map(|metric| {
+            let remaining = metric.value.clamp(0.0, 100.0);
+            let used = (100.0 - remaining).clamp(0.0, 100.0);
+            let label = match metric.id.as_str() {
+                "five-hour" | "5h" => "5h".to_owned(),
+                "weekly" => "weekly".to_owned(),
+                "daily" => "daily".to_owned(),
+                "monthly" => "monthly".to_owned(),
+                _ => localized_plugin_text(&metric.label).unwrap_or_else(|| metric.id.clone()),
+            };
+            let reset_at = metric
+                .reset_at_ms
+                .and_then(DateTime::<Utc>::from_timestamp_millis)
+                .map(|dt| dt.to_rfc3339());
+            QuotaWindow {
+                label,
+                used_percent: used,
+                remaining_percent: remaining,
+                reset_at,
+            }
+        })
+        .collect();
+    ProviderQuota {
+        provider_id: provider_id.to_owned(),
+        status: "ok".into(),
+        plan_label,
+        balance: None,
+        limit: None,
+        unit: None,
+        windows,
+        message: None,
+    }
+}
+
+fn localized_plugin_text(value: &Value) -> Option<String> {
+    if let Some(text) = value.as_str() {
+        let trimmed = text.trim();
+        return (!trimmed.is_empty()).then(|| trimmed.to_owned());
+    }
+    let obj = value.as_object()?;
+    for key in ["zh-CN", "en-US"] {
+        if let Some(text) = obj.get(key).and_then(Value::as_str).map(str::trim) {
+            if !text.is_empty() {
+                return Some(text.to_owned());
+            }
+        }
+    }
+    obj.values()
+        .filter_map(Value::as_str)
+        .map(str::trim)
+        .find(|text| !text.is_empty())
+        .map(str::to_owned)
 }
 
 pub async fn fetch_provider_quota(
@@ -783,5 +873,74 @@ mod tests {
                 "https://queryone.casa".to_string()
             ]
         );
+    }
+
+    #[test]
+    fn projects_plugin_resource_percent_metrics_and_plan_into_agent_quota_windows() {
+        use crate::plugin::{
+            PluginDescriptor, PluginResourceDescriptor, PluginResourceView, ResourceMetric,
+            ResourceState,
+        };
+
+        let reset_ms = 1_800_000_000_000_i64;
+        let plugin = PluginDescriptor {
+            id: "dev.cursorbyok.examples.codex-auth".into(),
+            name: "Codex".into(),
+            version: "0.1.8".into(),
+            author: None,
+            icon: String::new(),
+            providers: Vec::new(),
+            resources: vec![PluginResourceDescriptor {
+                resource_type: "account".into(),
+                display_name: json!("Account"),
+                add: Vec::new(),
+                import: None,
+                actions: Vec::new(),
+                can_refresh: true,
+                can_remove: true,
+                resources: vec![PluginResourceView {
+                    id: "res-1".into(),
+                    state: ResourceState::Ready,
+                    display_name: "dev@example.com".into(),
+                    description: json!("PLUS"),
+                    metrics: vec![
+                        ResourceMetric {
+                            id: "five-hour".into(),
+                            label: json!({"en-US": "5-hour window", "zh-CN": "5 小时窗口"}),
+                            unit: "percent".into(),
+                            value: 74.0,
+                            reset_at_ms: Some(reset_ms),
+                        },
+                        ResourceMetric {
+                            id: "weekly".into(),
+                            label: json!({"en-US": "Weekly quota", "zh-CN": "周额度"}),
+                            unit: "percent".into(),
+                            value: 88.0,
+                            reset_at_ms: None,
+                        },
+                        ResourceMetric {
+                            id: "reset-credits".into(),
+                            label: json!("Reset cards"),
+                            unit: "count".into(),
+                            value: 2.0,
+                            reset_at_ms: None,
+                        },
+                    ],
+                    created_at_ms: 0,
+                }],
+            }],
+        };
+
+        let quota =
+            plugin_provider_quota("plugin:dev.cursorbyok.examples.codex-auth", Some(&plugin));
+        assert_eq!(quota.status, "ok");
+        assert_eq!(quota.plan_label.as_deref(), Some("PLUS"));
+        assert_eq!(quota.windows.len(), 2);
+        assert_eq!(quota.windows[0].label, "5h");
+        assert_eq!(quota.windows[0].remaining_percent, 74.0);
+        assert_eq!(quota.windows[0].used_percent, 26.0);
+        assert!(quota.windows[0].reset_at.is_some());
+        assert_eq!(quota.windows[1].label, "weekly");
+        assert_eq!(quota.windows[1].remaining_percent, 88.0);
     }
 }

@@ -17,6 +17,10 @@ const REMOTE_ENABLED_KEY: &str = "remote_enabled";
 const REMOTE_IDENTITY_KEY: &str = "remote_identity";
 const REMOTE_DEVICES_KEY: &str = "remote_devices";
 const SEMANTIC_SEARCH_ENABLED_KEY: &str = "semantic_search_enabled";
+const CACHE_WARMUP_ENABLED_KEY: &str = "cache_warmup_enabled";
+const MINIMAL_MODE_KEY: &str = "minimal_mode";
+const RETENTION_SETTINGS_KEY: &str = "retention";
+const LOCAL_RUN_SETTINGS_KEY: &str = "local_run";
 
 /// Embedded default system prompts for commit message generation.
 pub const DEFAULT_COMMIT_PROMPT_ZH_CN: &str = include_str!("../../prompt/cursor/commit/zh-CN.md");
@@ -111,6 +115,110 @@ pub enum ProxyMode {
 impl ProxyMode {
     pub fn is_custom(self) -> bool {
         self == Self::Custom
+    }
+}
+
+/// How long model call records are kept. Requests, responses and trace
+/// artifacts go with their call; conversations are never touched.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RetentionPolicy {
+    #[default]
+    #[serde(rename = "90_days")]
+    Days90,
+    #[serde(rename = "180_days")]
+    Days180,
+    /// Keep forever; `custom_days` is ignored.
+    Unlimited,
+    #[serde(rename = "custom")]
+    Custom,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+pub struct RetentionSettings {
+    #[serde(default)]
+    pub policy: RetentionPolicy,
+    /// Days kept under `Custom`; always present so switching back restores it.
+    #[serde(default = "default_custom_days")]
+    pub custom_days: u32,
+}
+
+pub const MIN_CUSTOM_DAYS: u32 = 1;
+pub const MAX_CUSTOM_DAYS: u32 = 3650;
+
+fn default_custom_days() -> u32 {
+    90
+}
+
+impl Default for RetentionSettings {
+    fn default() -> Self {
+        Self {
+            policy: RetentionPolicy::default(),
+            custom_days: default_custom_days(),
+        }
+    }
+}
+
+impl RetentionSettings {
+    /// Validates and normalizes a user input.
+    pub fn checked(mut self) -> crate::Result<Self> {
+        if self.policy == RetentionPolicy::Custom
+            && !(MIN_CUSTOM_DAYS..=MAX_CUSTOM_DAYS).contains(&self.custom_days)
+        {
+            return Err(crate::Error::Config(format!(
+                "custom retention must be {MIN_CUSTOM_DAYS}-{MAX_CUSTOM_DAYS} days"
+            )));
+        }
+        self.custom_days = self.custom_days.clamp(MIN_CUSTOM_DAYS, MAX_CUSTOM_DAYS);
+        Ok(self)
+    }
+
+    /// The cutoff before which call records are deleted, or None to keep all.
+    pub fn cutoff_ms(self, now: i64) -> Option<i64> {
+        let days = match self.policy {
+            RetentionPolicy::Days90 => 90,
+            RetentionPolicy::Days180 => 180,
+            RetentionPolicy::Unlimited => return None,
+            RetentionPolicy::Custom => i64::from(self.custom_days),
+        };
+        Some(now - days * 24 * 60 * 60 * 1000)
+    }
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+pub struct LocalRunSettings {
+    /// SSH host aliases whose conversations may invoke `local_run` directly
+    /// without per-conversation approval.
+    #[serde(default)]
+    pub auto_allow_ssh_hosts: Vec<String>,
+}
+
+impl LocalRunSettings {
+    pub fn normalized(self) -> Self {
+        let mut seen = std::collections::BTreeSet::new();
+        let mut hosts = Vec::new();
+        for host in self.auto_allow_ssh_hosts {
+            let trimmed = host.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if seen.insert(trimmed.to_ascii_lowercase()) {
+                hosts.push(trimmed.to_owned());
+            }
+        }
+        hosts.sort();
+        Self {
+            auto_allow_ssh_hosts: hosts,
+        }
+    }
+
+    pub fn allows_ssh_host(&self, host: &str) -> bool {
+        let host = host.trim();
+        !host.is_empty()
+            && self
+                .auto_allow_ssh_hosts
+                .iter()
+                .any(|entry| entry.eq_ignore_ascii_case(host))
     }
 }
 
@@ -564,6 +672,70 @@ impl Store {
         let mut settings = self.port_settings().await?;
         settings.proxy_port = port;
         self.set_port_settings(settings).await
+    }
+
+    pub async fn retention_settings(&self) -> Result<RetentionSettings> {
+        Ok(self
+            .setting::<RetentionSettings>(RETENTION_SETTINGS_KEY)
+            .await?
+            .unwrap_or_default())
+    }
+
+    pub async fn set_retention_settings(
+        &self,
+        settings: RetentionSettings,
+    ) -> Result<RetentionSettings> {
+        let settings = settings.checked()?;
+        self.set_setting(RETENTION_SETTINGS_KEY, &settings).await?;
+        Ok(settings)
+    }
+
+    pub async fn minimal_mode_enabled(&self) -> Result<bool> {
+        Ok(self.setting(MINIMAL_MODE_KEY).await?.unwrap_or(false))
+    }
+
+    pub async fn set_minimal_mode_enabled(&self, enabled: bool) -> Result<()> {
+        self.set_setting(MINIMAL_MODE_KEY, &enabled).await
+    }
+
+    pub async fn cache_warmup_enabled(&self) -> Result<bool> {
+        Ok(self
+            .setting(CACHE_WARMUP_ENABLED_KEY)
+            .await?
+            .unwrap_or(false))
+    }
+
+    pub async fn set_cache_warmup_enabled(&self, enabled: bool) -> Result<()> {
+        self.set_setting(CACHE_WARMUP_ENABLED_KEY, &enabled).await
+    }
+
+    pub async fn local_run_settings(&self) -> Result<LocalRunSettings> {
+        let value = sqlx::query_scalar::<_, String>(
+            "SELECT value_json FROM service_settings WHERE setting_key = ?",
+        )
+        .bind(LOCAL_RUN_SETTINGS_KEY)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(value
+            .and_then(|value| serde_json::from_str::<LocalRunSettings>(&value).ok())
+            .map(LocalRunSettings::normalized)
+            .unwrap_or_default())
+    }
+
+    pub async fn set_local_run_settings(
+        &self,
+        settings: LocalRunSettings,
+    ) -> Result<LocalRunSettings> {
+        let settings = settings.normalized();
+        let value_json = serde_json::to_string(&settings)?;
+        let _write = self.writes.lock().await;
+        sqlx::query("INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, ?, ?) ON CONFLICT(setting_key) DO UPDATE SET value_json = excluded.value_json, updated_at_ms = excluded.updated_at_ms")
+            .bind(LOCAL_RUN_SETTINGS_KEY)
+            .bind(value_json)
+            .bind(now_ms())
+            .execute(&self.pool)
+            .await?;
+        Ok(settings)
     }
 
     pub async fn desktop_settings(&self) -> Result<DesktopSettings> {

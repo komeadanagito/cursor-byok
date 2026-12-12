@@ -1,0 +1,124 @@
+@use "../../styles/typography" as type;
+
+.bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  min-height: 44px;
+  box-sizing: border-box;
+}
+
+.left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--vscode-descriptionForeground);
+
+  &[data-tone="ok"] {
+    background: var(--vscode-charts-green, #2ea043);
+  }
+
+  &[data-tone="warn"] {
+    background: var(--vscode-charts-orange, #d29922);
+  }
+
+  &[data-tone="missing"] {
+    background: var(--vscode-errorForeground, #f48771);
+  }
+}
+
+.name {
+  font-size: type.$font-size-xs;
+  font-weight: 600;
+  color: var(--vscode-foreground);
+}
+
+.version {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: type.$font-size-2xs;
+  color: var(--vscode-descriptionForeground);
+  font-variant-numeric: tabular-nums;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  height: 19px;
+  padding: 0 7px;
+  border-radius: var(--q-radius-pill);
+  font-size: type.$font-size-2xs;
+  font-weight: 500;
+  color: var(--vscode-descriptionForeground);
+  background: var(--q-secondary-bg);
+  border: 1px solid var(--vscode-sideBar-border);
+
+  &[data-tone="ok"] {
+    color: var(--vscode-charts-green, #2ea043);
+    background: color-mix(in srgb, var(--vscode-charts-green, #2ea043) 12%, transparent);
+    border-color: color-mix(in srgb, var(--vscode-charts-green, #2ea043) 28%, transparent);
+  }
+
+  &[data-tone="warn"] {
+    color: var(--vscode-charts-orange, #d29922);
+    background: color-mix(in srgb, var(--vscode-charts-orange, #d29922) 14%, transparent);
+    border-color: color-mix(in srgb, var(--vscode-charts-orange, #d29922) 32%, transparent);
+  }
+
+  &[data-tone="missing"] {
+    color: var(--vscode-errorForeground, #f48771);
+    background: color-mix(in srgb, var(--vscode-errorForeground, #f48771) 12%, transparent);
+    border-color: color-mix(in srgb, var(--vscode-errorForeground, #f48771) 28%, transparent);
+  }
+}
+
+.hint {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: type.$font-size-2xs;
+  color: var(--vscode-descriptionForeground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.checkBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--q-radius-item);
+  background: transparent;
+  color: var(--vscode-descriptionForeground);
+  font-size: type.$font-size-xs;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+
+  &:hover:not(:disabled) {
+    background: var(--vscode-list-hoverBackground);
+    color: var(--vscode-foreground);
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+}

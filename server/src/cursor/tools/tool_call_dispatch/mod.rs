@@ -1,4 +1,5 @@
 //! Dispatches Tool calls to their execution adapters.
+use crate::cursor::tools::normalized;
 mod devtools;
 mod edit;
 mod exec;
@@ -8,7 +9,7 @@ mod local;
 #[cfg(test)]
 mod devtools_tests;
 
-use std::collections::BTreeMap;
+pub(super) use devtools::is_local_run;
 
 use crate::{
     cursor::protocol::proto::agent::v1 as pb,
@@ -48,15 +49,15 @@ pub(super) async fn start(
     store: Option<&Store>,
     call: &ToolCall,
     message_index: usize,
-    dynamic_mcp: &BTreeMap<String, pb::McpToolDefinition>,
+    dynamic_mcp: Option<&pb::McpToolDefinition>,
     context: &ExecContext,
 ) -> Result<ToolStart> {
-    if let Some(definition) = dynamic_mcp.get(&call.name) {
+    if let Some(definition) = dynamic_mcp {
         return exec::start_dynamic(runtime, call, definition, context).await;
     }
 
     if devtools::is_local_mcp(call) {
-        return devtools::start(runtime, results, store, call).await;
+        return devtools::start(runtime, results, store, call, context).await;
     }
     if is_mcp_auth(call) {
         return interaction::start(runtime, call, context).await;
@@ -171,7 +172,9 @@ fn is_mcp_auth(call: &ToolCall) -> bool {
             .is_some_and(|tool| normalized(tool) == "mcpauth")
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn resume_interaction(
+    runtime: &CursorToolRuntime,
     results: &ToolResultSender,
     search: &WebSearch,
     fetch: &WebFetch,
@@ -181,18 +184,11 @@ pub(super) async fn resume_interaction(
     response: &pb::InteractionResponse,
 ) -> Result<ToolStart> {
     if devtools::is_local_run(&pending.call) {
-        return devtools::resume(results, store, pending, response).await;
+        return devtools::resume(runtime, results, store, pending, response).await;
     }
     interaction::resume(results, search, fetch, images, pending, response).await
 }
 
 fn is_shell_tool(name: &str) -> bool {
     matches!(normalized(name).as_str(), "shell" | "bash")
-}
-
-pub(super) fn normalized(name: &str) -> String {
-    name.chars()
-        .filter(|character| character.is_ascii_alphanumeric())
-        .flat_map(char::to_lowercase)
-        .collect()
 }

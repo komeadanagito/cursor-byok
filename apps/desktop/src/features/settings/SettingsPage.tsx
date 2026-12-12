@@ -1,21 +1,27 @@
 import { useEffect, useState } from "react";
-import { api, type ProxySettings, type ProxySettingsInput, type StatisticsStorage, type StatisticsStorageScope, type TabSettings } from "../../shared/api";
+import {
+  api,
+  type ProxySettings,
+  type ProxySettingsInput,
+  type TabSettings,
+} from "../../shared/api";
 import { PageContent } from "../../shell/layout/PageContent";
 import { LegacyModelImport } from "../models/LegacyModelImport";
 import { MigrationSettingsCard } from "./MigrationSettingsCard";
 import { AppLifecycleSettingsCard } from "./AppLifecycleSettingsCard";
 import { BrowserDevToolsCard } from "./BrowserDevToolsCard";
+import { LocalRunSettingsCard } from "./LocalRunSettingsCard";
 import { VisionSettingsCard } from "./VisionSettingsCard";
 import { CommitSettingsCard } from "./CommitSettingsCard";
 import { ExternalApiSettingsCard } from "./ExternalApiSettingsCard";
 import { ProxySettingsCard } from "./ProxySettingsCard";
+import { StorageSettingsCard } from "./StorageSettingsCard";
 import { TabSettingsCard } from "./TabSettingsCard";
 import { ModelPricesCard } from "../calls/ModelPricesCard";
 import { Button } from "../../shared/ui/Button";
-import { Checkbox } from "../../shared/ui/Checkbox";
-import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
 import { FormField, TextInput } from "../../shared/ui/FormControls";
 import { Select } from "../../shared/ui/Select";
+import { Switch } from "../../shared/ui/Switch";
 import { TitledCard } from "../../shared/ui/TitledCard";
 import { setLocalePreference, useI18n, type LocalePreference } from "../../i18n/store";
 import { useMessage } from "../../shared/ui/message";
@@ -31,10 +37,8 @@ export function SettingsPage() {
   const [servicePort, setServicePort] = useState(String(ports.service_port));
   const [editingPorts, setEditingPorts] = useState(false);
   const [savingPorts, setSavingPorts] = useState(false);
-  const [storage, setStorage] = useState<StatisticsStorage | null>(null);
-  const [confirmClear, setConfirmClear] = useState(false);
-  const [clearScope, setClearScope] = useState<StatisticsStorageScope>("details");
-  const [clearing, setClearing] = useState(false);
+  const [minimalMode, setMinimalMode] = useState(false);
+  const [cacheWarmup, setCacheWarmup] = useState(false);
   const [outboundProxy, setOutboundProxy] = useState<ProxySettings | null>(null);
   const [proxyDraft, setProxyDraft] = useState<ProxySettingsInput>({ mode: "default", address: "", auth_enabled: false, username: "", password: "" });
   const [editingProxy, setEditingProxy] = useState(false);
@@ -43,9 +47,11 @@ export function SettingsPage() {
   const [tabDraft, setTabDraft] = useState<TabSettings>({ mode: "public", address: "" });
   const [editingTab, setEditingTab] = useState(false);
   const [savingTab, setSavingTab] = useState(false);
+
   useEffect(() => {
     const report = (cause: unknown) => message(cause instanceof Error ? cause.message : String(cause));
-    void api.statisticsStorage().then(setStorage).catch(report);
+    void api.minimalModeSettings().then((next) => setMinimalMode(next.enabled)).catch(report);
+    void api.cacheWarmupSettings().then((next) => setCacheWarmup(next.enabled)).catch(report);
     void api.proxySettings().then((next) => {
       setOutboundProxy(next);
       setProxyDraft({ mode: next.mode, address: next.address, auth_enabled: next.auth_enabled, username: next.username, password: "" });
@@ -55,6 +61,7 @@ export function SettingsPage() {
       setTabDraft(next);
     }).catch(report);
   }, [message]);
+
   useEffect(() => {
     setProxyPort(String(ports.proxy_port));
     setServicePort(String(ports.service_port));
@@ -67,6 +74,7 @@ export function SettingsPage() {
     }
     return port;
   };
+
   const savePorts = async () => {
     try {
       const next = {
@@ -85,40 +93,54 @@ export function SettingsPage() {
       setSavingPorts(false);
     }
   };
+
   const editPorts = () => {
     setProxyPort(String(ports.proxy_port));
     setServicePort(String(ports.service_port));
     setEditingPorts(true);
   };
+
   const cancelPortEdit = () => {
     setProxyPort(String(ports.proxy_port));
     setServicePort(String(ports.service_port));
     setEditingPorts(false);
   };
-  const clearStorage = async () => {
+
+  const toggleMinimalMode = async (enabled: boolean) => {
+    setMinimalMode(enabled);
     try {
-      setClearing(true);
-      setStorage(await api.clearStatisticsStorage(clearScope));
-      setConfirmClear(false);
-      await appStore.refresh();
-      message(clearScope === "all" ? t("全部统计数据已清理") : t("详细记录已清理"));
+      const saved = await api.setMinimalModeSettings({ enabled });
+      setMinimalMode(saved.enabled);
     } catch (cause) {
+      setMinimalMode(!enabled);
       message(cause instanceof Error ? cause.message : String(cause));
-    } finally {
-      setClearing(false);
     }
   };
+
+  const toggleCacheWarmup = async (enabled: boolean) => {
+    setCacheWarmup(enabled);
+    try {
+      const saved = await api.setCacheWarmupSettings({ enabled });
+      setCacheWarmup(saved.enabled);
+    } catch (cause) {
+      setCacheWarmup(!enabled);
+      message(cause instanceof Error ? cause.message : String(cause));
+    }
+  };
+
   const editProxy = () => {
     if (!outboundProxy) return;
     setProxyDraft({ mode: outboundProxy.mode, address: outboundProxy.address, auth_enabled: outboundProxy.auth_enabled, username: outboundProxy.username, password: "" });
     setEditingProxy(true);
   };
+
   const cancelProxyEdit = () => {
     if (outboundProxy) {
       setProxyDraft({ mode: outboundProxy.mode, address: outboundProxy.address, auth_enabled: outboundProxy.auth_enabled, username: outboundProxy.username, password: "" });
     }
     setEditingProxy(false);
   };
+
   const saveProxy = async () => {
     try {
       setSavingProxy(true);
@@ -133,15 +155,18 @@ export function SettingsPage() {
       setSavingProxy(false);
     }
   };
+
   const editTab = () => {
     if (!tabSettings) return;
     setTabDraft(tabSettings);
     setEditingTab(true);
   };
+
   const cancelTabEdit = () => {
     if (tabSettings) setTabDraft(tabSettings);
     setEditingTab(false);
   };
+
   const saveTab = async () => {
     try {
       if (tabDraft.mode === "custom" && !tabDraft.address.trim()) throw new Error(t("TAB 服务地址不能为空"));
@@ -157,34 +182,58 @@ export function SettingsPage() {
       setSavingTab(false);
     }
   };
-  const clearTitle = clearScope === "all" ? t("确定要清理全部统计数据吗？") : t("确定要清理详细记录吗？");
-  const clearDescription = clearScope === "all"
-    ? t("所有调用汇总、详细内容和追踪记录都会被删除。模型配置、CA 和应用设置不会受到影响，此操作无法撤销。")
-    : t("仅删除请求、响应和追踪附件等详细内容，保留调用汇总、统计指标和配置。");
+
   const content = (
     <div className={styles.page}>
       <TitledCard title={t("调用观测")}>
         <div className={styles.settingRow}>
-          <div>
+          <div className={styles.settingCopy}>
             <strong>{t("详细模式")}</strong>
             <small>
               {t("额外保存完整请求和流响应；默认只保存时间、状态与用量。")}
             </small>
           </div>
-          <Checkbox
+          <Switch
             label={t("详细模式")}
             checked={detailed}
             onChange={(checked) => void appStore.updateDetailed(checked)}
           />
         </div>
+        <div className={styles.settingRow}>
+          <div className={styles.settingCopy}>
+            <strong>{t("极简模式")}</strong>
+            <small>
+              {t("收拢为单 Shell、代码搜索与浏览器工具，减少提示词体积并提升强模型稳定性。")}
+            </small>
+          </div>
+          <Switch
+            label={t("极简模式")}
+            checked={minimalMode}
+            onChange={(checked) => void toggleMinimalMode(checked)}
+          />
+        </div>
+        <div className={styles.settingRow}>
+          <div className={styles.settingCopy}>
+            <strong>{t("空闲缓存预热")}</strong>
+            <small>
+              {t("长对话空闲 15 分钟后自动重放 1 次保活前缀缓存，可能产生少量额外费用，默认关闭。")}
+            </small>
+          </div>
+          <Switch
+            label={t("空闲缓存预热")}
+            checked={cacheWarmup}
+            onChange={(checked) => void toggleCacheWarmup(checked)}
+          />
+        </div>
       </TitledCard>
+
       <TitledCard title={t("端口设置")} action={editingPorts ? (
         <div className={styles.cardActions}>
           <Button size="small" disabled={savingPorts} onClick={cancelPortEdit}>{t("取消")}</Button>
           <Button variant="primary" size="small" disabled={savingPorts} onClick={() => void savePorts()}>{savingPorts ? t("保存中…") : t("保存")}</Button>
         </div>
       ) : (
-        <button type="button" className={styles.textButton} onClick={editPorts}>{t("编辑")}</button>
+        <Button size="small" onClick={editPorts}>{t("编辑")}</Button>
       )}>
         <div className={styles.portSettings}>
           <div className={styles.portFields}>
@@ -229,17 +278,20 @@ export function SettingsPage() {
           </div>
         </div>
       </TitledCard>
+
       <ExternalApiSettingsCard />
       <ProxySettingsCard settings={outboundProxy} draft={proxyDraft} editing={editingProxy} saving={savingProxy} onDraftChange={setProxyDraft} onEdit={editProxy} onCancel={cancelProxyEdit} onSave={() => void saveProxy()} />
       <TabSettingsCard settings={tabSettings} draft={tabDraft} editing={editingTab} saving={savingTab} onDraftChange={setTabDraft} onEdit={editTab} onCancel={cancelTabEdit} onSave={() => void saveTab()} />
       <VisionSettingsCard />
       <BrowserDevToolsCard />
+      <LocalRunSettingsCard />
       <CommitSettingsCard />
       <AppLifecycleSettingsCard />
       <MigrationSettingsCard />
+
       <LegacyModelImport>{({ busy, previewing, open }) => <TitledCard title={t("导入")}>
         <div className={styles.importRow}>
-          <div>
+          <div className={styles.settingCopy}>
             <strong>{t("旧版配置")}</strong>
             <small>{t("从本机旧版配置读取模型；确认前会显示新增和已存在的模型。")}</small>
           </div>
@@ -248,9 +300,29 @@ export function SettingsPage() {
           </Button>
         </div>
       </TitledCard>}</LegacyModelImport>
-      <TitledCard title={t("语言")}>
+
+      <TitledCard title={t("外观与语言")}>
         <div className={styles.settingRow}>
-          <div>
+          <div className={styles.settingCopy}>
+            <strong>{t("主题模式")}</strong>
+            <small>{t("支持安静中性亮色与纯碳黑暗色界面。")}</small>
+          </div>
+          <div className={styles.themeSegment} role="group" aria-label={t("主题模式")}>
+            {themeOptions.map(({ id }) => (
+              <button
+                type="button"
+                aria-pressed={theme === id}
+                className={theme === id ? styles.selected : ""}
+                key={id}
+                onClick={(event) => appStore.selectTheme(id, { x: event.clientX, y: event.clientY })}
+              >
+                {id === "default-dark" ? t("暗色") : t("亮色")}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className={styles.settingRow}>
+          <div className={styles.settingCopy}>
             <strong>{t("界面语言")}</strong>
             <small>{t("默认跟随操作系统；不支持的系统语言使用英文。当前：{language}", { language: locale === "zh-CN" ? "简体中文" : locale === "pt-BR" ? "Português (Brasil)" : "English" })}</small>
           </div>
@@ -269,58 +341,10 @@ export function SettingsPage() {
           </div>
         </div>
       </TitledCard>
-      <TitledCard title={t("主题")}>
-        <div className={styles.themeActions}>
-          {themeOptions.map(({ id }) => (
-            <button
-              className={theme === id ? styles.selected : ""}
-              key={id}
-              onClick={(event) => appStore.selectTheme(id, { x: event.clientX, y: event.clientY })}
-            >
-              {id === "default-dark" ? t("默认暗色") : t("默认亮色")}
-            </button>
-          ))}
-        </div>
-      </TitledCard>
+
       <ModelPricesCard calls={calls} />
-      <TitledCard title={t("存储管理")}>
-        <div className={styles.storageRow}>
-          <div>
-            <strong>{t("统计数据")}</strong>
-            <small>{storage ? t("调用记录 {calls} 条 · 追踪记录 {traces} 条", { calls: storage.call_count, traces: storage.trace_count }) : t("计算中…")}</small>
-          </div>
-          <button
-            type="button"
-            className={styles.textButton}
-            onClick={() => { setClearScope("details"); setConfirmClear(true); }}
-          >
-            {t("清理存储空间")}
-          </button>
-        </div>
-      </TitledCard>
-      <ConfirmDialog
-        open={confirmClear}
-        title={clearTitle}
-        busy={clearing}
-        cancelLabel={t("取消")}
-        confirmLabel={t("确认清理")}
-        onCancel={() => setConfirmClear(false)}
-        onConfirm={() => void clearStorage()}
-      >
-        <div className={styles.confirmContent}>
-          <Select
-            value={clearScope}
-            ariaLabel={t("清理范围")}
-            options={[
-              { value: "details", label: t("仅清理详细记录") },
-              { value: "all", label: t("清理全部统计数据") },
-            ]}
-            onChange={(value) => setClearScope(value as StatisticsStorageScope)}
-          />
-          <small>{clearDescription}</small>
-        </div>
-      </ConfirmDialog>
+      <StorageSettingsCard />
     </div>
   );
-  return <PageContent title={t("设置")} sections={[{ key: "settings", estimatedHeight: 1200, content }]} />;
+  return <PageContent title={t("设置")} sections={[{ key: "settings", estimatedHeight: 1400, content }]} />;
 }

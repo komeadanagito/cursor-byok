@@ -436,10 +436,137 @@ fn has_trailing_version(path: &str) -> bool {
 }
 
 pub fn is_sensitive_header(name: &str) -> bool {
-    matches!(
-        name.to_ascii_lowercase().as_str(),
-        "authorization" | "proxy-authorization" | "x-api-key" | "api-key" | "cookie" | "set-cookie"
-    )
+    name.to_ascii_lowercase()
+        .split(['-', '_', '.'])
+        .any(|part| {
+            matches!(
+                part,
+                "token"
+                    | "key"
+                    | "secret"
+                    | "auth"
+                    | "authentication"
+                    | "authorization"
+                    | "cookie"
+                    | "signature"
+                    | "password"
+                    | "credentials"
+                    | "apikey"
+                    | "accesstoken"
+                    | "authtoken"
+                    | "clientsecret"
+                    | "oauth"
+            )
+        })
+}
+
+#[derive(Default)]
+pub(crate) struct CredentialRedactor {
+    secrets: Vec<String>,
+}
+
+impl CredentialRedactor {
+    pub(crate) fn new<'a>(values: impl IntoIterator<Item = &'a str>) -> Self {
+        let mut secrets = Vec::new();
+        for value in values
+            .into_iter()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            secrets.push(value.to_owned());
+            if let Some((scheme, credential)) = value.split_once(char::is_whitespace) {
+                if scheme.eq_ignore_ascii_case("Bearer") || scheme.eq_ignore_ascii_case("Basic") {
+                    secrets.push(credential.trim().to_owned());
+                }
+            }
+        }
+        // Error responses and stream events can quote a credential as JSON.
+        let escaped = secrets
+            .iter()
+            .filter_map(|secret| {
+                let quoted = serde_json::to_string(secret).expect("strings are JSON values");
+                let escaped = &quoted[1..quoted.len() - 1];
+                (escaped != secret).then(|| escaped.to_owned())
+            })
+            .collect::<Vec<_>>();
+        secrets.extend(escaped);
+        secrets.retain(|value| !value.is_empty());
+        secrets.sort_unstable();
+        secrets.dedup();
+        Self { secrets }
+    }
+
+    pub(crate) fn redact(&self, text: &str, truncated: bool) -> String {
+        let mut text_out = String::with_capacity(text.len());
+        let mut start = 0;
+        for range in self.ranges(text, truncated) {
+            text_out.push_str(&text[start..range.start]);
+            text_out.push_str("[redacted]");
+            start = range.end;
+        }
+        text_out.push_str(&text[start..]);
+        text_out
+    }
+
+    pub(crate) fn ranges(&self, text: &str, truncated: bool) -> Vec<std::ops::Range<usize>> {
+        use std::sync::LazyLock;
+
+        static TOKENS: LazyLock<regex::Regex> = LazyLock::new(|| {
+            regex::Regex::new(r#"(?i)\b(?:bearer|basic)[ \t]+[^\s"'<>,;{}\[\]]+|\b(?:sk-|rk-|gh[pousr]_|github_pat_|xox[baprs]-|AIza)[a-z0-9_-]+"#)
+                .expect("static credential pattern")
+        });
+        static FIELDS: LazyLock<regex::Regex> = LazyLock::new(|| {
+            regex::Regex::new(r#"(?ix)
+                \b(?:[a-z0-9]+[-_])*(?:api[-_]?key|token|secret|authorization|auth|cookie|signature|password)["']?
+                [ \t]*[:=][ \t]*
+                ("(?:[^"\\]|\\.)*(?:"|$)|'[^']*(?:'|$)|[^\s"',;&\#{}\[\]<>]+)
+            "#).expect("static credential field pattern")
+        });
+        let mut ranges = TOKENS
+            .find_iter(text)
+            .map(|matched| matched.range())
+            .collect::<Vec<_>>();
+        ranges.extend(
+            FIELDS
+                .captures_iter(text)
+                .filter_map(|entry| {
+                    entry.get(1).map(|matched| {
+                        let value = matched.as_str();
+                        let start = matched.start() + usize::from(value.starts_with(['"', '\'']));
+                        let end = matched.end()
+                            - usize::from(value.ends_with(['"', '\'']) && value.len() > 1);
+                        start..end
+                    })
+                })
+                .filter(|range| !range.is_empty()),
+        );
+        for secret in &self.secrets {
+            ranges.extend(
+                text.match_indices(secret)
+                    .map(|(start, _)| start..start + secret.len()),
+            );
+            if truncated {
+                // The last bytes can contain only the start of a request credential.
+                let overlap = (1..secret.len().min(text.len() + 1)).rev().find(|end| {
+                    secret
+                        .get(..*end)
+                        .is_some_and(|prefix| text.ends_with(prefix))
+                });
+                if let Some(overlap) = overlap {
+                    ranges.push(text.len() - overlap..text.len());
+                }
+            }
+        }
+        ranges.sort_unstable_by_key(|range| range.start);
+        let mut merged: Vec<std::ops::Range<usize>> = Vec::new();
+        for range in ranges {
+            match merged.last_mut() {
+                Some(last) if last.end >= range.start => last.end = last.end.max(range.end),
+                _ => merged.push(range),
+            }
+        }
+        merged
+    }
 }
 
 fn normalize_openai_endpoint(value: &str) -> Result<String> {
@@ -570,6 +697,36 @@ impl ModelSpec {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn credential_header_names_are_safe_to_exclude_from_call_records() {
+        for name in [
+            "x-api-token",
+            "Private-Token",
+            "openai-api-key",
+            "x-goog-api-key",
+            "x-client-secret",
+            "x-amz-security-token",
+            "x-auth",
+            "x-hub-signature-256",
+            "set-cookie",
+            "proxy-authorization",
+            "access_token",
+            "apikey",
+            "x-apiKey",
+        ] {
+            assert!(is_sensitive_header(name), "{name} must not be recorded");
+        }
+        for name in [
+            "content-type",
+            "accept",
+            "anthropic-version",
+            "x-request-id",
+            "x-ratelimit-limit-tokens",
+        ] {
+            assert!(!is_sensitive_header(name), "{name} is useful metadata");
+        }
+    }
 
     #[test]
     fn configure_does_not_inject_reasoning_into_calls_that_disabled_it() {

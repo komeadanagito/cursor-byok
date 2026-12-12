@@ -9,10 +9,12 @@ import {
   type ClaudeFlags,
   type ClaudeModelSlot,
   type ClaudeSlots,
+  type PluginDescriptor,
   type ProviderQuota,
   type QuotaWindow,
   type UpsertAgentProviderInput,
 } from "../../shared/api";
+import { useI18n } from "../../i18n/store";
 import queryoneIconUrl from "../../shared/assets/icons/queryone.svg";
 import deepseekIconUrl from "../../shared/assets/provider-icons/deepseek.svg";
 import huoshanIconUrl from "../../shared/assets/provider-icons/huoshan.png";
@@ -20,6 +22,7 @@ import kimiIconUrl from "../../shared/assets/provider-icons/kimi.svg";
 import minimaxIconUrl from "../../shared/assets/provider-icons/minimax.svg";
 import zhipuIconUrl from "../../shared/assets/provider-icons/zhipu.svg";
 import { useAppStore } from "../../shared/store/appStore";
+import { findPluginModel, pluginModelOptions } from "../../shared/utils/pluginModelOptions";
 import { cursorModelGroups, type CursorModelGroup } from "../models/CursorModelCards";
 import presetStyles from "../models/CursorPresetChips.module.scss";
 import cursorStyles from "../models/CursorSettings.module.scss";
@@ -34,11 +37,15 @@ import { FormField, SecretTextInput, TextInput } from "../../shared/ui/FormContr
 import { Icon } from "../../shared/ui/Icon";
 import { JsonEditor } from "../../shared/ui/JsonEditor";
 import { Modal } from "../../shared/ui/Modal";
+import { ModelSelect, type ModelSelectOption } from "../../shared/ui/ModelSelect";
 import { Combobox, Select, type ComboboxHandle } from "../../shared/ui/Select";
 import { TooltipTrigger } from "../../shared/ui/TooltipTrigger";
 import { addIcon, claudeIcon, editIcon, openAiIcon, refreshIcon, trashIcon } from "../../shared/ui/icons";
 import { useMessage } from "../../shared/ui/message";
+import { CliStatusBar } from "./CliStatusBar";
 import styles from "./AgentProviderPage.module.scss";
+
+const quotaCache = new Map<AgentId, Record<string, ProviderQuota>>();
 
 type SlotKey = keyof ClaudeSlots;
 
@@ -97,13 +104,53 @@ function setOneM(model: string, enabled: boolean): string {
   return enabled ? `${base}[1m]` : base;
 }
 
+function isProviderConfigured(provider: AgentProvider, agentId: AgentId): boolean {
+  if (provider.is_official || !provider.plugin_id?.trim()) return true;
+  if (agentId === "claude_code") {
+    const slots = provider.claude_slots;
+    return [
+      provider.model_id,
+      slots?.sonnet.model_id,
+      slots?.opus.model_id,
+      slots?.fable.model_id,
+      slots?.haiku.model_id,
+      slots?.subagent.model_id,
+    ].some((value) => Boolean(value && stripOneM(value).trim()));
+  }
+  return Boolean(stripOneM(provider.model_id).trim());
+}
+
+function defaultPluginClaudeSlots(options: ModelSelectOption[]): ClaudeSlots {
+  if (options.length === 0) return emptyClaudeSlots();
+  const findByKeyword = (...keywords: string[]) =>
+    options.find((opt) => {
+      const hay = `${opt.label} ${opt.value}`.toLowerCase();
+      return keywords.some((kw) => hay.includes(kw));
+    });
+  const sonnetOpt = findByKeyword("sonnet") ?? options[0];
+  const opusOpt = findByKeyword("opus") ?? sonnetOpt;
+  const haikuOpt = findByKeyword("haiku", "flash", "mini") ?? sonnetOpt;
+  return {
+    sonnet: { display_name: sonnetOpt.label, model_id: sonnetOpt.value, support_1m: false },
+    opus: { display_name: opusOpt.label, model_id: opusOpt.value, support_1m: false },
+    fable: emptySlot(),
+    haiku: { display_name: haikuOpt.label, model_id: haikuOpt.value, support_1m: false },
+    subagent: { display_name: "", model_id: haikuOpt.value, support_1m: false },
+  };
+}
+
 function officialHintFor(agentId: AgentId): string {
   return agentId === "claude_code"
     ? t("账号随 Claude Code 当前登录变化")
     : t("账号随 Codex CLI 当前登录变化");
 }
 
-function mergeClaudeJson(draft: UpsertAgentProviderInput, existingKey: string): string {
+function mergeClaudeJson(
+  draft: UpsertAgentProviderInput,
+  existingKey: string,
+  gatewayUrl: string | null,
+): string {
+  const isPlugin = Boolean(draft.plugin_id?.trim());
   let root: Record<string, unknown> = {};
   if (draft.raw_config.trim()) {
     try {
@@ -122,12 +169,16 @@ function mergeClaudeJson(draft: UpsertAgentProviderInput, existingKey: string): 
 
   delete env.ANTHROPIC_AUTH_TOKEN;
   delete env.ANTHROPIC_API_KEY;
-  const authKey = draft.auth_field === "ANTHROPIC_API_KEY" ? "ANTHROPIC_API_KEY" : "ANTHROPIC_AUTH_TOKEN";
-  const key = draft.api_key.trim() || (existingKey ? "sk-***" : "");
-  if (key) env[authKey] = key;
-
-  if (draft.base_url.trim()) env.ANTHROPIC_BASE_URL = draft.base_url.trim();
-  else delete env.ANTHROPIC_BASE_URL;
+  if (isPlugin) {
+    env.ANTHROPIC_BASE_URL = (gatewayUrl || "http://127.0.0.1/byok/v1").replace(/\/v1\/?$/, "");
+    env.ANTHROPIC_AUTH_TOKEN = "q1-***";
+  } else {
+    const authKey = draft.auth_field === "ANTHROPIC_API_KEY" ? "ANTHROPIC_API_KEY" : "ANTHROPIC_AUTH_TOKEN";
+    const key = draft.api_key.trim() || (existingKey ? "sk-***" : "");
+    if (key) env[authKey] = key;
+    if (draft.base_url.trim()) env.ANTHROPIC_BASE_URL = draft.base_url.trim();
+    else delete env.ANTHROPIC_BASE_URL;
+  }
 
   if (draft.model_id.trim()) env.ANTHROPIC_MODEL = draft.model_id.trim();
   else delete env.ANTHROPIC_MODEL;
@@ -164,7 +215,12 @@ function mergeClaudeJson(draft: UpsertAgentProviderInput, existingKey: string): 
   return JSON.stringify(root, null, 2);
 }
 
-function buildCodexToml(draft: UpsertAgentProviderInput, existingKey: string): string {
+function buildCodexToml(
+  draft: UpsertAgentProviderInput,
+  existingKey: string,
+  gatewayUrl: string | null,
+): string {
+  const isPlugin = Boolean(draft.plugin_id?.trim());
   const managedTop = new Set([
     "model_provider",
     "model",
@@ -206,10 +262,12 @@ function buildCodexToml(draft: UpsertAgentProviderInput, existingKey: string): s
   lines.push("");
   lines.push("[model_providers.custom]");
   lines.push(`name = "${(draft.name.trim() || "custom").replace(/"/g, '\\"')}"`);
-  lines.push(`base_url = "${draft.base_url.trim().replace(/"/g, '\\"')}"`);
-  lines.push(`wire_api = "${draft.wire_protocol === "chat" ? "chat" : "responses"}"`);
+  const effectiveBaseUrl = isPlugin ? gatewayUrl || "http://127.0.0.1/byok/v1" : draft.base_url.trim();
+  const effectiveWire = isPlugin ? "responses" : draft.wire_protocol === "chat" ? "chat" : "responses";
+  lines.push(`base_url = "${effectiveBaseUrl.replace(/"/g, '\\"')}"`);
+  lines.push(`wire_api = "${effectiveWire}"`);
   lines.push("requires_openai_auth = false");
-  const token = draft.api_key.trim() || (existingKey ? "sk-***" : "");
+  const token = isPlugin ? "q1-***" : draft.api_key.trim() || (existingKey ? "sk-***" : "");
   if (token) {
     lines.push(`experimental_bearer_token = "${token.replace(/"/g, '\\"')}"`);
   }
@@ -220,10 +278,11 @@ function buildCodexToml(draft: UpsertAgentProviderInput, existingKey: string): s
   return lines.join("\n").trimEnd() + "\n";
 }
 
-function emptyDraft(agentId: AgentId): UpsertAgentProviderInput {
+function emptyDraft(agentId: AgentId, gatewayUrl: string | null): UpsertAgentProviderInput {
   const base: UpsertAgentProviderInput = {
     id: "",
     name: "",
+    plugin_id: "",
     base_url: "",
     api_key: "",
     auth_field: "ANTHROPIC_AUTH_TOKEN",
@@ -239,14 +298,28 @@ function emptyDraft(agentId: AgentId): UpsertAgentProviderInput {
   };
   return {
     ...base,
-    raw_config: agentId === "claude_code" ? mergeClaudeJson(base, "") : buildCodexToml(base, ""),
+    raw_config:
+      agentId === "claude_code"
+        ? mergeClaudeJson(base, "", gatewayUrl)
+        : buildCodexToml(base, "", gatewayUrl),
   };
+}
+
+function pluginStats(plugin: PluginDescriptor | null): { accounts: number; models: number } {
+  if (!plugin) return { accounts: 0, models: 0 };
+  const accounts = plugin.resources.reduce((sum, group) => sum + group.resources.length, 0);
+  const models = plugin.providers.reduce(
+    (sum, provider) => sum + provider.models.filter((m) => m.enabled).length,
+    0,
+  );
+  return { accounts, models };
 }
 
 export function AgentProviderPage({ agentId }: { agentId: AgentId }) {
   const isClaude = agentId === "claude_code";
   const title = isClaude ? "Claude Code" : "Codex";
-  const { models } = useAppStore();
+  const { models, plugins } = useAppStore();
+  const { locale } = useI18n();
   const existingGroups = useMemo(() => cursorModelGroups(models, "provider"), [models]);
   const message = useMessage();
   const [snapshot, setSnapshot] = useState<AgentToolSnapshot | null>(null);
@@ -256,7 +329,7 @@ export function AgentProviderPage({ agentId }: { agentId: AgentId }) {
   const [deleting, setDeleting] = useState<AgentProvider | null>(null);
   const [modelOptions, setModelOptions] = useState<string[]>([]);
   const [discovering, setDiscovering] = useState(false);
-  const [quotas, setQuotas] = useState<Record<string, ProviderQuota>>({});
+  const [quotas, setQuotas] = useState<Record<string, ProviderQuota>>(() => quotaCache.get(agentId) ?? {});
   const [refreshingQuotas, setRefreshingQuotas] = useState(false);
   const primaryModelBox = useRef<ComboboxHandle>(null);
 
@@ -275,6 +348,7 @@ export function AgentProviderPage({ agentId }: { agentId: AgentId }) {
           for (const item of list) {
             next[item.provider_id] = item;
           }
+          quotaCache.set(agentId, next);
           return next;
         });
       } catch (cause) {
@@ -296,11 +370,49 @@ export function AgentProviderPage({ agentId }: { agentId: AgentId }) {
   }, [agentId, refreshQuotas, report]);
 
   useEffect(() => {
-    setQuotas({});
+    setQuotas(quotaCache.get(agentId) ?? {});
     void load();
+  }, [agentId, load, plugins]);
+
+  useEffect(() => {
+    const onGlobalRefresh = () => {
+      void load();
+    };
+    window.addEventListener("byok:refresh", onGlobalRefresh);
+    return () => window.removeEventListener("byok:refresh", onGlobalRefresh);
   }, [load]);
 
   const mode: AgentMode = snapshot?.mode ?? "direct";
+  const gatewayUrl = snapshot?.gateway_url ?? null;
+  const activeProvider = useMemo(
+    () => snapshot?.providers.find((p) => p.id === snapshot.active_id) ?? null,
+    [snapshot],
+  );
+  const activeIsPlugin = Boolean(activeProvider?.plugin_id?.trim());
+  const effectiveMode: AgentMode = activeIsPlugin ? "gateway" : mode;
+
+  const draftPluginId = draft?.plugin_id?.trim() ?? "";
+  const draftIsPlugin = Boolean(draftPluginId);
+  const draftPluginOptions = useMemo(
+    () => (draftPluginId ? pluginModelOptions(plugins, locale, draftPluginId) : []),
+    [draftPluginId, locale, plugins],
+  );
+  const claudePluginSelectOptions = useMemo<ModelSelectOption[]>(() => {
+    if (!draftPluginId) return [];
+    const group = draftPluginOptions[0]?.group ?? draft?.name ?? "Plugin";
+    return [{ value: "", label: t("未设置"), group }, ...draftPluginOptions];
+  }, [draft?.name, draftPluginId, draftPluginOptions]);
+
+  const formatModelTag = useCallback(
+    (rawModelId: string): string => {
+      const stripped = stripOneM(rawModelId).trim();
+      if (!stripped) return "";
+      const found = findPluginModel(plugins, stripped);
+      const baseLabel = found?.displayName ?? stripped;
+      return hasOneM(rawModelId) ? `${baseLabel}[1m]` : baseLabel;
+    },
+    [plugins],
+  );
 
   const updateDraftSynced = useCallback(
     (updater: (current: UpsertAgentProviderInput) => UpsertAgentProviderInput) => {
@@ -308,11 +420,13 @@ export function AgentProviderPage({ agentId }: { agentId: AgentId }) {
         if (!current) return current;
         const next = updater(current);
         const existingKey = editingProvider?.api_key ?? "";
-        const raw_config = isClaude ? mergeClaudeJson(next, existingKey) : buildCodexToml(next, existingKey);
+        const raw_config = isClaude
+          ? mergeClaudeJson(next, existingKey, gatewayUrl)
+          : buildCodexToml(next, existingKey, gatewayUrl);
         return { ...next, raw_config };
       });
     },
-    [editingProvider?.api_key, isClaude],
+    [editingProvider?.api_key, gatewayUrl, isClaude],
   );
 
   const switchTo = async (providerId: string, nextMode: AgentMode) => {
@@ -334,31 +448,49 @@ export function AgentProviderPage({ agentId }: { agentId: AgentId }) {
   const openAdd = () => {
     setEditingProvider(null);
     setModelOptions([]);
-    setDraft(emptyDraft(agentId));
+    setDraft(emptyDraft(agentId, gatewayUrl));
   };
 
   const openEdit = (provider: AgentProvider) => {
     setEditingProvider(provider);
-    const slots = provider.claude_slots ?? emptyClaudeSlots();
-    setModelOptions([
-      ...new Set(
-        [
-          stripOneM(provider.model_id),
-          slots.sonnet.model_id,
-          slots.opus.model_id,
-          slots.fable.model_id,
-          slots.haiku.model_id,
-          slots.subagent.model_id,
-        ].filter(Boolean),
-      ),
-    ]);
+    const isPlugin = Boolean(provider.plugin_id?.trim());
+    const configured = isProviderConfigured(provider, agentId);
+    const pluginOpts = isPlugin ? pluginModelOptions(plugins, locale, provider.plugin_id) : [];
+
+    let slots = provider.claude_slots ?? emptyClaudeSlots();
+    let initialModelId = provider.model_id;
+    if (isPlugin && !configured) {
+      if (isClaude) {
+        slots = defaultPluginClaudeSlots(pluginOpts);
+      } else if (pluginOpts[0]) {
+        initialModelId = pluginOpts[0].value;
+      }
+    }
+
+    setModelOptions(
+      isPlugin
+        ? pluginOpts.map((opt) => opt.value)
+        : [
+            ...new Set(
+              [
+                stripOneM(initialModelId),
+                slots.sonnet.model_id,
+                slots.opus.model_id,
+                slots.fable.model_id,
+                slots.haiku.model_id,
+                slots.subagent.model_id,
+              ].filter(Boolean),
+            ),
+          ],
+    );
     const loaded: UpsertAgentProviderInput = {
       id: provider.id,
       name: provider.name,
+      plugin_id: provider.plugin_id ?? "",
       base_url: provider.base_url,
       api_key: provider.api_key,
       auth_field: provider.auth_field || "ANTHROPIC_AUTH_TOKEN",
-      model_id: provider.model_id,
+      model_id: initialModelId,
       claude_slots: {
         sonnet: { ...slots.sonnet },
         opus: { ...slots.opus },
@@ -366,7 +498,7 @@ export function AgentProviderPage({ agentId }: { agentId: AgentId }) {
         haiku: { ...slots.haiku },
         subagent: { ...slots.subagent },
       },
-      claude_flags: { ...defaultClaudeFlags(false), ...(provider.claude_flags ?? {}) },
+      claude_flags: { ...defaultClaudeFlags(!configured && isClaude), ...(provider.claude_flags ?? {}) },
       reasoning_effort: provider.reasoning_effort,
       codex_1m: Boolean(provider.codex_1m),
       codex_compact_limit: provider.codex_compact_limit ?? 900_000,
@@ -374,7 +506,9 @@ export function AgentProviderPage({ agentId }: { agentId: AgentId }) {
       notes: provider.notes,
       raw_config: provider.raw_config ?? "",
     };
-    const syncedRaw = isClaude ? mergeClaudeJson(loaded, provider.api_key) : buildCodexToml(loaded, provider.api_key);
+    const syncedRaw = isClaude
+      ? mergeClaudeJson(loaded, provider.api_key, gatewayUrl)
+      : buildCodexToml(loaded, provider.api_key, gatewayUrl);
     setDraft({ ...loaded, raw_config: syncedRaw });
   };
 
@@ -445,6 +579,7 @@ export function AgentProviderPage({ agentId }: { agentId: AgentId }) {
       stripOneM(draft.model_id).trim();
     if (!source) return;
     const base = stripOneM(source);
+    const display = draftIsPlugin ? findPluginModel(plugins, base)?.displayName ?? base : base;
     const support1m =
       slots.sonnet.support_1m ||
       slots.opus.support_1m ||
@@ -455,10 +590,10 @@ export function AgentProviderPage({ agentId }: { agentId: AgentId }) {
       ...current,
       model_id: setOneM(base, support1m),
       claude_slots: {
-        sonnet: { display_name: base, model_id: base, support_1m: support1m },
-        opus: { display_name: base, model_id: base, support_1m: support1m },
-        fable: { display_name: base, model_id: base, support_1m: support1m },
-        haiku: { display_name: base, model_id: base, support_1m: support1m },
+        sonnet: { display_name: display, model_id: base, support_1m: support1m },
+        opus: { display_name: display, model_id: base, support_1m: support1m },
+        fable: { display_name: display, model_id: base, support_1m: support1m },
+        haiku: { display_name: display, model_id: base, support_1m: support1m },
         subagent: { display_name: "", model_id: base, support_1m: support1m },
       },
     }));
@@ -475,17 +610,20 @@ export function AgentProviderPage({ agentId }: { agentId: AgentId }) {
   const handleClaudeJsonChange = (nextText: string) => {
     setDraft((current) => {
       if (!current) return current;
+      const isPlugin = Boolean(current.plugin_id?.trim());
       const next: UpsertAgentProviderInput = { ...current, raw_config: nextText };
       try {
         const cfg = JSON.parse(nextText) as Record<string, unknown>;
         const env = (cfg.env && typeof cfg.env === "object" ? cfg.env : {}) as Record<string, unknown>;
-        if (typeof env.ANTHROPIC_BASE_URL === "string") next.base_url = env.ANTHROPIC_BASE_URL;
-        if (typeof env.ANTHROPIC_API_KEY === "string") {
-          next.auth_field = "ANTHROPIC_API_KEY";
-          if (env.ANTHROPIC_API_KEY !== "sk-***") next.api_key = env.ANTHROPIC_API_KEY;
-        } else if (typeof env.ANTHROPIC_AUTH_TOKEN === "string") {
-          next.auth_field = "ANTHROPIC_AUTH_TOKEN";
-          if (env.ANTHROPIC_AUTH_TOKEN !== "sk-***") next.api_key = env.ANTHROPIC_AUTH_TOKEN;
+        if (!isPlugin) {
+          if (typeof env.ANTHROPIC_BASE_URL === "string") next.base_url = env.ANTHROPIC_BASE_URL;
+          if (typeof env.ANTHROPIC_API_KEY === "string") {
+            next.auth_field = "ANTHROPIC_API_KEY";
+            if (env.ANTHROPIC_API_KEY !== "sk-***") next.api_key = env.ANTHROPIC_API_KEY;
+          } else if (typeof env.ANTHROPIC_AUTH_TOKEN === "string") {
+            next.auth_field = "ANTHROPIC_AUTH_TOKEN";
+            if (env.ANTHROPIC_AUTH_TOKEN !== "sk-***") next.api_key = env.ANTHROPIC_AUTH_TOKEN;
+          }
         }
         if (typeof env.ANTHROPIC_MODEL === "string") next.model_id = env.ANTHROPIC_MODEL;
         const attr = cfg.attribution as Record<string, unknown> | undefined;
@@ -507,6 +645,7 @@ export function AgentProviderPage({ agentId }: { agentId: AgentId }) {
   const handleCodexTomlChange = (nextText: string) => {
     setDraft((current) => {
       if (!current) return current;
+      const isPlugin = Boolean(current.plugin_id?.trim());
       const next: UpsertAgentProviderInput = { ...current, raw_config: nextText };
       const strMatch = (key: string) => {
         const m = new RegExp(`^\\s*${key}\\s*=\\s*"([^"]*)"`, "m").exec(nextText);
@@ -520,10 +659,12 @@ export function AgentProviderPage({ agentId }: { agentId: AgentId }) {
       if (model !== null) next.model_id = model;
       const effort = strMatch("model_reasoning_effort");
       if (effort !== null) next.reasoning_effort = effort;
-      const baseUrl = strMatch("base_url");
-      if (baseUrl !== null) next.base_url = baseUrl;
-      const wireApi = strMatch("wire_api");
-      if (wireApi === "chat" || wireApi === "responses") next.wire_protocol = wireApi;
+      if (!isPlugin) {
+        const baseUrl = strMatch("base_url");
+        if (baseUrl !== null) next.base_url = baseUrl;
+        const wireApi = strMatch("wire_api");
+        if (wireApi === "chat" || wireApi === "responses") next.wire_protocol = wireApi;
+      }
       const ctx = intMatch("model_context_window");
       next.codex_1m = ctx === 1_000_000;
       const compact = intMatch("model_auto_compact_token_limit");
@@ -532,10 +673,24 @@ export function AgentProviderPage({ agentId }: { agentId: AgentId }) {
     });
   };
 
-  const saveDraft = async () => {
-    if (!draft || !draft.name.trim()) {
+  const saveDraft = async (andEnable = false) => {
+    if (!draft) return;
+    const isPlugin = Boolean(draft.plugin_id?.trim());
+    if (!isPlugin && !draft.name.trim()) {
       message(t("请填写供应商名称"));
       return;
+    }
+    if (isPlugin) {
+      const hasModel = isClaude
+        ? Boolean(
+            stripOneM(draft.model_id).trim() ||
+              Object.values(draft.claude_slots).some((slot) => stripOneM(slot.model_id).trim()),
+          )
+        : Boolean(stripOneM(draft.model_id).trim());
+      if (!hasModel) {
+        message(t("请至少选择一个插件模型"));
+        return;
+      }
     }
     if (isClaude && draft.raw_config.trim()) {
       try {
@@ -547,11 +702,24 @@ export function AgentProviderPage({ agentId }: { agentId: AgentId }) {
     }
     setBusy(true);
     try {
-      const next = await api.upsertAgentProvider(agentId, draft);
+      let next = await api.upsertAgentProvider(agentId, draft);
+      const targetId = isPlugin ? `plugin:${draft.plugin_id!.trim()}` : draft.id;
+      if (andEnable && targetId && next.active_id !== targetId) {
+        next = await api.switchAgentProvider(agentId, {
+          provider_id: targetId,
+          mode: next.mode,
+        });
+      }
       setSnapshot(next);
       setDraft(null);
       setEditingProvider(null);
-      message(draft.id ? t("供应商已更新") : t("供应商已添加"));
+      if (andEnable) {
+        message(t("已配置并切换到 {name}", { name: draft.name }));
+      } else if (isPlugin) {
+        message(t("已保存 {name} 模型配置", { name: draft.name }));
+      } else {
+        message(draft.id ? t("供应商已更新") : t("供应商已添加"));
+      }
     } catch (cause) {
       report(cause);
     } finally {
@@ -574,8 +742,9 @@ export function AgentProviderPage({ agentId }: { agentId: AgentId }) {
     }
   };
 
-  const providerBrandIconSrc = (provider: AgentProvider): string | null => {
+  const providerBrandIconSrc = (provider: AgentProvider, pluginMeta: PluginDescriptor | null): string | null => {
     if (provider.is_official) return null;
+    if (pluginMeta?.icon) return pluginMeta.icon;
     const hay = `${provider.base_url} ${provider.name}`.toLowerCase();
     if (hay.includes("queryone")) return queryoneIconUrl;
     if (hay.includes("deepseek")) return deepseekIconUrl;
@@ -586,7 +755,9 @@ export function AgentProviderPage({ agentId }: { agentId: AgentId }) {
     return null;
   };
 
-  const canDiscover = Boolean(draft && draft.base_url.trim() && (draft.api_key.trim() || editingProvider?.api_key));
+  const canDiscover = Boolean(
+    draft && !draftIsPlugin && draft.base_url.trim() && (draft.api_key.trim() || editingProvider?.api_key),
+  );
   const canQuickSet = Boolean(
     draft &&
       (draft.model_id.trim() ||
@@ -597,44 +768,53 @@ export function AgentProviderPage({ agentId }: { agentId: AgentId }) {
         draft.claude_slots.subagent.model_id.trim()),
   );
 
+  const modalTitle = draft
+    ? draftIsPlugin
+      ? editingProvider && isProviderConfigured(editingProvider, agentId)
+        ? t("编辑 {name}", { name: draft.name })
+        : t("配置 {name}", { name: draft.name })
+      : draft.id
+      ? t("编辑供应商")
+      : t("添加供应商")
+    : "";
+
+  const canSaveAndEnable = Boolean(draft && draftIsPlugin && snapshot?.active_id !== draft.id);
+
+  const directButton = (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={effectiveMode === "direct"}
+      aria-pressed={effectiveMode === "direct"}
+      disabled={busy || !snapshot || activeIsPlugin}
+      onClick={() => snapshot && void switchTo(snapshot.active_id, "direct")}
+    >
+      {t("直连")}
+    </button>
+  );
+
   const content = (
     <div className={styles.page}>
       <PageActions position="left">
         <div className={styles.groupActions} role="radiogroup" aria-label={t("接入模式")}>
+          {activeIsPlugin ? (
+            <TooltipTrigger label={t("订阅插件始终通过本地网关路由")}>{directButton}</TooltipTrigger>
+          ) : (
+            directButton
+          )}
           <button
             type="button"
             role="radio"
-            aria-checked={mode === "direct"}
-            aria-pressed={mode === "direct"}
+            aria-checked={effectiveMode === "gateway"}
+            aria-pressed={effectiveMode === "gateway"}
             disabled={busy || !snapshot}
-            onClick={() => snapshot && void switchTo(snapshot.active_id, "direct")}
-          >
-            {t("直连")}
-          </button>
-          <button
-            type="button"
-            role="radio"
-            aria-checked={mode === "gateway"}
-            aria-pressed={mode === "gateway"}
-            disabled={busy || !snapshot}
-            onClick={() => snapshot && void switchTo(snapshot.active_id, "gateway")}
+            onClick={() => snapshot && !activeIsPlugin && void switchTo(snapshot.active_id, "gateway")}
           >
             {t("路由")}
           </button>
         </div>
       </PageActions>
       <PageActions>
-        <TooltipTrigger label={t("刷新余额与用量")}>
-          <button
-            type="button"
-            className={controls.iconButton}
-            aria-label={t("刷新余额与用量")}
-            disabled={busy || refreshingQuotas}
-            onClick={() => void refreshQuotas()}
-          >
-            <Icon icon={refreshIcon} size="1.15em" />
-          </button>
-        </TooltipTrigger>
         <TooltipTrigger label={t("添加供应商")}>
           <button
             type="button"
@@ -648,21 +828,33 @@ export function AgentProviderPage({ agentId }: { agentId: AgentId }) {
         </TooltipTrigger>
       </PageActions>
 
+      <CliStatusBar toolId={agentId} label={title} />
+
       <div className={styles.providerList}>
         {(snapshot?.providers ?? []).map((provider) => {
+          const isPlugin = Boolean(provider.plugin_id?.trim());
+          const pluginMeta = isPlugin ? plugins.find((p) => p.id === provider.plugin_id) ?? null : null;
+          const configured = isProviderConfigured(provider, agentId);
           const active = provider.id === snapshot?.active_id;
           const initial = (provider.name.trim()[0] ?? "Q").toUpperCase();
-          const iconSrc = providerBrandIconSrc(provider);
+          const iconSrc = providerBrandIconSrc(provider, pluginMeta);
           const slots = provider.claude_slots;
           const quota = quotas[provider.id];
-          const slotSummary = isClaude
+          const slotSummary = !configured
+            ? []
+            : isClaude
             ? [
-                provider.model_id,
-                slots?.sonnet.model_id && `S:${slots.sonnet.model_id}`,
-                slots?.opus.model_id && `O:${slots.opus.model_id}`,
-                slots?.haiku.model_id && `H:${slots.haiku.model_id}`,
+                provider.model_id && formatModelTag(provider.model_id),
+                slots?.sonnet.model_id && `S:${formatModelTag(slots.sonnet.model_id)}`,
+                slots?.opus.model_id && `O:${formatModelTag(slots.opus.model_id)}`,
+                slots?.haiku.model_id && `H:${formatModelTag(slots.haiku.model_id)}`,
               ].filter(Boolean)
-            : [provider.model_id, provider.reasoning_effort, provider.codex_1m ? "1M" : ""].filter(Boolean);
+            : [
+                provider.model_id && formatModelTag(provider.model_id),
+                provider.reasoning_effort,
+                provider.codex_1m ? "1M" : "",
+              ].filter(Boolean);
+          const stats = pluginStats(pluginMeta);
           const windowLabel = (w: QuotaWindow) => {
             if (w.label === "5h") return t("5小时");
             if (w.label === "weekly") return t("周");
@@ -694,56 +886,88 @@ export function AgentProviderPage({ agentId }: { agentId: AgentId }) {
             <Card key={provider.id} className={styles.providerCard}>
               <div className={styles.providerRow}>
                 <div className={styles.providerMain}>
-                  {iconSrc
-                    ? <Icon src={iconSrc} size="1.2em" />
-                    : provider.is_official
-                    ? <Icon icon={isClaude ? claudeIcon : openAiIcon} size="1.15em" />
-                    : <span className={styles.initialDot}>{initial}</span>}
+                  <span className={styles.providerIcon}>
+                    {iconSrc ? (
+                      <Icon src={iconSrc} size="1.25em" />
+                    ) : provider.is_official ? (
+                      <Icon icon={isClaude ? claudeIcon : openAiIcon} size="1.2em" />
+                    ) : (
+                      <span className={styles.initialDot}>{initial}</span>
+                    )}
+                  </span>
                   <div className={styles.providerCopy}>
                     <div className={styles.providerTitleRow}>
                       <strong>{provider.name}</strong>
                       {provider.is_official && <span className={styles.officialTag}>{t("官方")}</span>}
+                      {isPlugin && <span className={styles.officialTag}>{t("订阅插件")}</span>}
                       {quota?.status === "ok" && quota.plan_label && (
                         <span className={styles.planTag}>{quota.plan_label}</span>
                       )}
                       {balanceText && (
                         <span className={styles.balanceTag}>{t("余额 {amount}", { amount: balanceText })}</span>
                       )}
-                      {slotSummary.slice(0, 3).map((tag) => (
-                        <code key={tag} className={styles.modelTag}>{tag}</code>
-                      ))}
                     </div>
+                    {slotSummary.length > 0 && (
+                      <div className={styles.modelTagRow}>
+                        {slotSummary.slice(0, 3).map((tag) => (
+                          <code key={tag} className={styles.modelTag}>
+                            {tag}
+                          </code>
+                        ))}
+                      </div>
+                    )}
                     <small>
                       {provider.is_official
                         ? quota?.status === "not_logged_in" && quota.message
                           ? `${officialHintFor(agentId)} · ${quota.message}`
                           : officialHintFor(agentId)
+                        : isPlugin
+                        ? !configured
+                          ? t("{accounts} 个账号 · {models} 个可用模型 · 首次使用请先配置模型", {
+                              accounts: stats.accounts,
+                              models: stats.models,
+                            })
+                          : provider.notes ||
+                            t("通过本地网关路由 · {accounts} 个账号可用", { accounts: stats.accounts })
                         : provider.notes || provider.base_url || t("未填写接口地址")}
                     </small>
-                    {quota?.status === "ok" && quota.windows.length > 0 && (
+                    {(provider.is_official ||
+                      (isPlugin &&
+                        ((quota?.status === "ok" && quota.windows.length > 0) ||
+                          quota?.status === "error"))) && (
                       <div className={styles.quotaRow}>
-                        {quota.windows.map((w) => {
-                          const rem = Math.round(w.remaining_percent);
-                          const resetHint = formatReset(w.reset_at);
-                          return (
-                            <div
-                              key={w.label}
-                              className={styles.quotaPill}
-                              title={resetHint || undefined}
-                            >
-                              <span className={styles.quotaName}>{windowLabel(w)}</span>
-                              <span className={styles.quotaBar}>
-                                <span
-                                  className={styles.quotaFill}
-                                  style={{ width: `${Math.max(0, Math.min(100, rem))}%` }}
-                                  data-low={rem <= 20 ? "true" : undefined}
-                                />
-                              </span>
-                              <span className={styles.quotaPct}>{rem}%</span>
-                              {resetHint && <span className={styles.quotaReset}>{resetHint}</span>}
-                            </div>
-                          );
-                        })}
+                        {quota?.status === "ok" && quota.windows.length > 0 ? (
+                          quota.windows.map((w) => {
+                            const rem = Math.round(w.remaining_percent);
+                            const resetHint = formatReset(w.reset_at);
+                            return (
+                              <div
+                                key={w.label}
+                                className={styles.quotaPill}
+                                title={resetHint || undefined}
+                              >
+                                <span className={styles.quotaName}>{windowLabel(w)}</span>
+                                <span className={styles.quotaBar}>
+                                  <span
+                                    className={styles.quotaFill}
+                                    style={{ width: `${Math.max(0, Math.min(100, rem))}%` }}
+                                    data-low={rem <= 20 ? "true" : undefined}
+                                  />
+                                </span>
+                                <span className={styles.quotaPct}>{rem}%</span>
+                                {resetHint && <span className={styles.quotaReset}>{resetHint}</span>}
+                              </div>
+                            );
+                          })
+                        ) : (
+                          <span className={styles.quotaPlaceholder}>
+                            {!quota && refreshingQuotas
+                              ? t("额度加载中…")
+                              : quota?.status === "error" && quota.message
+                              ? quota.message
+                              : t("暂无官方额度数据")}
+                          </span>
+                        )}
                       </div>
                     )}
                   </div>
@@ -761,41 +985,41 @@ export function AgentProviderPage({ agentId }: { agentId: AgentId }) {
                       <Icon icon={refreshIcon} size="1em" />
                     </button>
                   </TooltipTrigger>
-                  {active ? (
+                  {isPlugin && !configured ? (
+                    <Button size="small" disabled={busy} onClick={() => openEdit(provider)}>
+                      {t("配置")}
+                    </Button>
+                  ) : active ? (
                     <span className={styles.inUseTag}>
                       <span className={styles.dot} aria-hidden="true" />
                       {t("使用中")}
                     </span>
                   ) : (
-                    <Button
-                      size="small"
-                      disabled={busy}
-                      onClick={() => void switchTo(provider.id, mode)}
-                    >
+                    <Button size="small" disabled={busy} onClick={() => void switchTo(provider.id, mode)}>
                       {t("启用")}
                     </Button>
                   )}
-                  {!provider.is_official && (
-                    <>
-                      <button
-                        type="button"
-                        className={styles.actionLink}
-                        disabled={busy}
-                        onClick={() => openEdit(provider)}
-                      >
-                        <Icon icon={editIcon} size="1em" />
-                        {t("编辑")}
-                      </button>
-                      <button
-                        type="button"
-                        className={`${styles.actionLink} ${styles.dangerBtn}`}
-                        aria-label={t("删除")}
-                        disabled={busy}
-                        onClick={() => setDeleting(provider)}
-                      >
-                        <Icon icon={trashIcon} size="1em" />
-                      </button>
-                    </>
+                  {!provider.is_official && configured && (
+                    <button
+                      type="button"
+                      className={styles.actionLink}
+                      disabled={busy}
+                      onClick={() => openEdit(provider)}
+                    >
+                      <Icon icon={editIcon} size="1em" />
+                      {t("编辑")}
+                    </button>
+                  )}
+                  {!provider.is_official && !isPlugin && (
+                    <button
+                      type="button"
+                      className={`${styles.actionLink} ${styles.dangerBtn}`}
+                      aria-label={t("删除")}
+                      disabled={busy}
+                      onClick={() => setDeleting(provider)}
+                    >
+                      <Icon icon={trashIcon} size="1em" />
+                    </button>
                   )}
                 </div>
               </div>
@@ -808,21 +1032,40 @@ export function AgentProviderPage({ agentId }: { agentId: AgentId }) {
         wide
         fullHeight
         open={draft !== null}
-        title={draft?.id ? t("编辑供应商") : t("添加供应商")}
+        title={modalTitle}
         busy={busy}
-        onClose={() => { if (!busy) { setDraft(null); setEditingProvider(null); } }}
-        onSubmit={() => void saveDraft()}
+        onClose={() => {
+          if (!busy) {
+            setDraft(null);
+            setEditingProvider(null);
+          }
+        }}
+        onSubmit={() => void saveDraft(false)}
         submitLabel={t("保存")}
+        secondaryAction={
+          canSaveAndEnable ? (
+            <button
+              type="button"
+              className={controls.secondary}
+              disabled={busy}
+              onClick={() => void saveDraft(true)}
+            >
+              {t("保存并启用")}
+            </button>
+          ) : undefined
+        }
       >
         {draft && (
           <div className={cursorStyles.editor}>
-            {existingGroups.length > 0 && (
+            {!draftIsPlugin && existingGroups.length > 0 && (
               <div className={presetStyles.presets}>
                 <span className={presetStyles.label}>{t("已有分组")}</span>
                 <div className={presetStyles.chips}>
                   {existingGroups.map((group) => {
                     const sample = group.models[0];
-                    const active = Boolean(draft.base_url.trim() && sample && sample.base_url.trim() === draft.base_url.trim());
+                    const active = Boolean(
+                      draft.base_url.trim() && sample && sample.base_url.trim() === draft.base_url.trim(),
+                    );
                     return (
                       <button
                         key={group.key}
@@ -845,6 +1088,7 @@ export function AgentProviderPage({ agentId }: { agentId: AgentId }) {
               <FormField label={t("供应商名称")}>
                 <TextInput
                   value={draft.name}
+                  disabled={draftIsPlugin}
                   placeholder="QueryOne API"
                   onChange={(e) => updateDraftSynced((c) => ({ ...c, name: e.target.value }))}
                 />
@@ -858,51 +1102,63 @@ export function AgentProviderPage({ agentId }: { agentId: AgentId }) {
                 />
               </FormField>
 
-              <FormField label={t("请求地址")}>
-                <TextInput
-                  value={draft.base_url}
-                  placeholder={isClaude ? "https://api.anthropic.com" : "https://your-api-endpoint.com/v1"}
-                  spellCheck={false}
-                  onChange={(e) => updateDraftSynced((c) => ({ ...c, base_url: e.target.value }))}
-                />
-              </FormField>
-
-              <FormField label="API Key" hint={draft.id ? t("留空表示保持原有密钥不变") : undefined}>
-                <SecretTextInput
-                  value={draft.api_key}
-                  placeholder="sk-xxxxxx"
-                  autoComplete="off"
-                  onChange={(e) => updateDraftSynced((c) => ({ ...c, api_key: e.target.value }))}
-                />
-              </FormField>
-
-              {isClaude ? (
-                <FormField label={t("认证字段")} className={cursorStyles.fullWidth}>
-                  <Select
-                    ariaLabel={t("认证字段")}
-                    value={draft.auth_field}
-                    options={[
-                      { value: "ANTHROPIC_AUTH_TOKEN", label: "ANTHROPIC_AUTH_TOKEN" },
-                      { value: "ANTHROPIC_API_KEY", label: "ANTHROPIC_API_KEY" },
-                    ]}
-                    onChange={(auth_field) => updateDraftSynced((c) => ({ ...c, auth_field }))}
-                  />
-                </FormField>
-              ) : (
+              {!draftIsPlugin && (
                 <>
-                  <FormField label={t("上游格式")}>
-                    <Select
-                      ariaLabel={t("上游格式")}
-                      value={draft.wire_protocol}
-                      options={[
-                        { value: "responses", label: t("Responses (原生)") },
-                        { value: "chat", label: "Chat Completions" },
-                      ]}
-                      onChange={(wire_protocol) => updateDraftSynced((c) => ({ ...c, wire_protocol }))}
+                  <FormField label={t("请求地址")}>
+                    <TextInput
+                      value={draft.base_url}
+                      placeholder={isClaude ? "https://api.anthropic.com" : "https://your-api-endpoint.com/v1"}
+                      spellCheck={false}
+                      onChange={(e) => updateDraftSynced((c) => ({ ...c, base_url: e.target.value }))}
                     />
                   </FormField>
 
-                  <FormField label={t("推理强度")} hint="model_reasoning_effort">
+                  <FormField label="API Key" hint={draft.id ? t("留空表示保持原有密钥不变") : undefined}>
+                    <SecretTextInput
+                      value={draft.api_key}
+                      placeholder="sk-xxxxxx"
+                      autoComplete="off"
+                      onChange={(e) => updateDraftSynced((c) => ({ ...c, api_key: e.target.value }))}
+                    />
+                  </FormField>
+                </>
+              )}
+
+              {isClaude ? (
+                !draftIsPlugin && (
+                  <FormField label={t("认证字段")} className={cursorStyles.fullWidth}>
+                    <Select
+                      ariaLabel={t("认证字段")}
+                      value={draft.auth_field}
+                      options={[
+                        { value: "ANTHROPIC_AUTH_TOKEN", label: "ANTHROPIC_AUTH_TOKEN" },
+                        { value: "ANTHROPIC_API_KEY", label: "ANTHROPIC_API_KEY" },
+                      ]}
+                      onChange={(auth_field) => updateDraftSynced((c) => ({ ...c, auth_field }))}
+                    />
+                  </FormField>
+                )
+              ) : (
+                <>
+                  {!draftIsPlugin && (
+                    <FormField label={t("上游格式")}>
+                      <Select
+                        ariaLabel={t("上游格式")}
+                        value={draft.wire_protocol}
+                        options={[
+                          { value: "responses", label: t("Responses (原生)") },
+                          { value: "chat", label: "Chat Completions" },
+                        ]}
+                        onChange={(wire_protocol) => updateDraftSynced((c) => ({ ...c, wire_protocol }))}
+                      />
+                    </FormField>
+                  )}
+
+                  <FormField
+                    label={t("推理强度")}
+                    hint="model_reasoning_effort"
+                    className={draftIsPlugin ? cursorStyles.fullWidth : undefined}
+                  >
                     <Select
                       ariaLabel={t("推理强度")}
                       value={draft.reasoning_effort}
@@ -926,20 +1182,18 @@ export function AgentProviderPage({ agentId }: { agentId: AgentId }) {
                   <div className={styles.sectionHead}>
                     <strong>{t("模型映射")}</strong>
                     <div className={styles.sectionActions}>
-                      <Button
-                        size="small"
-                        disabled={!canQuickSet}
-                        onClick={quickSetAllClaudeSlots}
-                      >
+                      <Button size="small" disabled={!canQuickSet} onClick={quickSetAllClaudeSlots}>
                         {t("一键设置")}
                       </Button>
-                      <Button
-                        size="small"
-                        disabled={discovering || !canDiscover}
-                        onClick={() => void discoverModels()}
-                      >
-                        {discovering ? t("获取中…") : t("获取模型列表")}
-                      </Button>
+                      {!draftIsPlugin && (
+                        <Button
+                          size="small"
+                          disabled={discovering || !canDiscover}
+                          onClick={() => void discoverModels()}
+                        >
+                          {discovering ? t("获取中…") : t("获取模型列表")}
+                        </Button>
+                      )}
                     </div>
                   </div>
 
@@ -952,6 +1206,7 @@ export function AgentProviderPage({ agentId }: { agentId: AgentId }) {
                     </div>
                     {CLAUDE_SLOT_ROWS.map((row) => {
                       const slot = draft.claude_slots[row.key];
+                      const currentSlotModelId = stripOneM(slot.model_id);
                       return (
                         <div key={row.key} className={styles.slotRow}>
                           <div className={styles.slotRoleBox}>{row.label}</div>
@@ -960,25 +1215,54 @@ export function AgentProviderPage({ agentId }: { agentId: AgentId }) {
                           ) : (
                             <TextInput
                               value={slot.display_name}
-                              placeholder={slot.model_id || row.label}
+                              placeholder={
+                                (draftIsPlugin && findPluginModel(plugins, currentSlotModelId)?.displayName) ||
+                                slot.model_id ||
+                                row.label
+                              }
                               onChange={(e) => updateSlot(row.key, { display_name: e.target.value })}
                             />
                           )}
-                          <Combobox
-                            placeholder={row.placeholder}
-                            value={slot.model_id}
-                            options={modelOptions}
-                            onChange={(model_id) => {
-                              const shouldSyncDisplay =
-                                !row.hideDisplayName &&
-                                (!slot.display_name.trim() ||
-                                  stripOneM(slot.display_name).trim() === stripOneM(slot.model_id).trim());
-                              updateSlot(
-                                row.key,
-                                shouldSyncDisplay ? { model_id, display_name: model_id } : { model_id },
-                              );
-                            }}
-                          />
+                          {draftIsPlugin ? (
+                            <ModelSelect
+                              mode="single"
+                              label={t("模型")}
+                              value={currentSlotModelId}
+                              options={claudePluginSelectOptions}
+                              onChange={(model_id) => {
+                                const nextDisplay = model_id
+                                  ? findPluginModel(plugins, model_id)?.displayName ?? model_id
+                                  : "";
+                                const prevDisplay = slot.model_id
+                                  ? findPluginModel(plugins, stripOneM(slot.model_id))?.displayName ??
+                                    stripOneM(slot.model_id)
+                                  : "";
+                                const shouldSyncDisplay =
+                                  !row.hideDisplayName &&
+                                  (!slot.display_name.trim() || slot.display_name.trim() === prevDisplay.trim());
+                                updateSlot(
+                                  row.key,
+                                  shouldSyncDisplay ? { model_id, display_name: nextDisplay } : { model_id },
+                                );
+                              }}
+                            />
+                          ) : (
+                            <Combobox
+                              placeholder={row.placeholder}
+                              value={slot.model_id}
+                              options={modelOptions}
+                              onChange={(model_id) => {
+                                const shouldSyncDisplay =
+                                  !row.hideDisplayName &&
+                                  (!slot.display_name.trim() ||
+                                    stripOneM(slot.display_name).trim() === stripOneM(slot.model_id).trim());
+                                updateSlot(
+                                  row.key,
+                                  shouldSyncDisplay ? { model_id, display_name: model_id } : { model_id },
+                                );
+                              }}
+                            />
+                          )}
                           <div className={styles.slotCheck}>
                             <Checkbox
                               checked={slot.support_1m}
@@ -993,15 +1277,27 @@ export function AgentProviderPage({ agentId }: { agentId: AgentId }) {
 
                   <FormField label={t("默认兜底模型")} hint="ANTHROPIC_MODEL">
                     <div className={styles.fallbackRow}>
-                      <Combobox
-                        ref={primaryModelBox}
-                        placeholder="claude-sonnet-4-6"
-                        value={stripOneM(draft.model_id)}
-                        options={modelOptions}
-                        onChange={(value) =>
-                          updateDraftSynced((c) => ({ ...c, model_id: setOneM(value, hasOneM(c.model_id)) }))
-                        }
-                      />
+                      {draftIsPlugin ? (
+                        <ModelSelect
+                          mode="single"
+                          label={t("兜底模型")}
+                          value={stripOneM(draft.model_id)}
+                          options={claudePluginSelectOptions}
+                          onChange={(value) =>
+                            updateDraftSynced((c) => ({ ...c, model_id: setOneM(value, hasOneM(c.model_id)) }))
+                          }
+                        />
+                      ) : (
+                        <Combobox
+                          ref={primaryModelBox}
+                          placeholder="claude-sonnet-4-6"
+                          value={stripOneM(draft.model_id)}
+                          options={modelOptions}
+                          onChange={(value) =>
+                            updateDraftSynced((c) => ({ ...c, model_id: setOneM(value, hasOneM(c.model_id)) }))
+                          }
+                        />
+                      )}
                       <Checkbox
                         checked={hasOneM(draft.model_id)}
                         label="1M"
@@ -1056,21 +1352,28 @@ export function AgentProviderPage({ agentId }: { agentId: AgentId }) {
               <>
                 <div className={styles.sectionBlock}>
                   <FormField label={t("默认模型")} hint="config.toml -> model">
-                    <div className={styles.modelPicker}>
-                      <Combobox
-                        ref={primaryModelBox}
-                        placeholder="gpt-5.4"
+                    {draftIsPlugin ? (
+                      <ModelSelect
+                        mode="single"
+                        label={t("默认模型")}
                         value={draft.model_id}
-                        options={modelOptions}
+                        options={draftPluginOptions}
                         onChange={(model_id) => updateDraftSynced((c) => ({ ...c, model_id }))}
                       />
-                      <Button
-                        disabled={discovering || !canDiscover}
-                        onClick={() => void discoverModels()}
-                      >
-                        {discovering ? t("获取中…") : t("获取模型列表")}
-                      </Button>
-                    </div>
+                    ) : (
+                      <div className={styles.modelPicker}>
+                        <Combobox
+                          ref={primaryModelBox}
+                          placeholder="gpt-5.4"
+                          value={draft.model_id}
+                          options={modelOptions}
+                          onChange={(model_id) => updateDraftSynced((c) => ({ ...c, model_id }))}
+                        />
+                        <Button disabled={discovering || !canDiscover} onClick={() => void discoverModels()}>
+                          {discovering ? t("获取中…") : t("获取模型列表")}
+                        </Button>
+                      </div>
+                    )}
                   </FormField>
                 </div>
 

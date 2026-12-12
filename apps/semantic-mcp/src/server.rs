@@ -11,7 +11,7 @@ use semble_core::{FindRelatedRequest, SearchEngine, SearchRequest, SembleConfig}
 use serde::Deserialize;
 use tokio::sync::OnceCell;
 
-const INSTRUCTIONS: &str = "Use search for a natural-language code location in this workspace. \
+const INSTRUCTIONS: &str = "Use search for code or documentation in this workspace. \
      Results contain one-based source lines. Use the language server for definitions and \
      references and Grep for exact literals.";
 const DEFAULT_TOP_K: usize = 5;
@@ -19,7 +19,7 @@ const DEFAULT_TOP_K: usize = 5;
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SearchArguments {
-    /// A natural-language description of the code you want, or a symbol name.
+    /// A natural-language description of code or documentation, or a symbol name.
     /// Prefix with a receiver for method lookup, like "Config.load".
     pub query: String,
     /// Maximum results to return.
@@ -83,7 +83,7 @@ impl SemanticServer {
     fn format_results(response: &semble_core::SearchResponse) -> Vec<ContentBlock> {
         if response.results.is_empty() {
             return vec![ContentBlock::text(format!(
-                "No code locations matched `{}`.",
+                "No workspace locations matched `{}`.",
                 response.query
             ))];
         }
@@ -96,6 +96,11 @@ impl SemanticServer {
             ));
             text.push_str("\n```\n");
             if let Some(content) = &result.content {
+                let end = content
+                    .char_indices()
+                    .nth(crate::search::MAX_SNIPPET_CHARS)
+                    .map_or(content.len(), |(offset, _)| offset);
+                let content = &content[..end];
                 text.push_str(content);
                 if !content.ends_with('\n') {
                     text.push('\n');
@@ -109,7 +114,7 @@ impl SemanticServer {
 
 #[tool_router]
 impl SemanticServer {
-    /// Locate an implementation in this workspace by behavior or name.
+    /// Locate code or documentation in this workspace by meaning or name.
     /// Returns file paths and 1-based lines.
     #[tool(name = "search")]
     async fn search(
@@ -136,7 +141,7 @@ impl SemanticServer {
         }
     }
 
-    /// Find similar code in this workspace from a file path and one-based
+    /// Find related code or documentation in this workspace from a file path and one-based
     /// line number.
     #[tool(name = "find_related")]
     async fn find_related(
@@ -154,7 +159,7 @@ impl SemanticServer {
             line: arguments.line,
             top_k: arguments.top_k.unwrap_or(DEFAULT_TOP_K),
             max_snippet_lines: Some(10),
-            content: vec![semble_core::ContentType::Code],
+            content: Vec::new(),
         };
         let response = tokio::task::spawn_blocking(move || engine.find_related(request))
             .await
@@ -267,6 +272,39 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn workspace_search_and_related_share_the_document_index() {
+        let source = workspace();
+        let cache = tempfile::tempdir().unwrap();
+        fs::write(
+            source.path().join("AGENTS.md"),
+            "# Rules\nQuasar invoice ledger\n",
+        )
+        .unwrap();
+        let server = server(source.path(), cache.path());
+        let result = call_search(
+            &server,
+            serde_json::json!({"query":"Quasar invoice ledger","top_k":1}),
+        )
+        .await;
+        assert!(
+            text_of(&result).contains("AGENTS.md"),
+            "{}",
+            text_of(&result)
+        );
+        let related = server
+            .find_related(
+                serde_json::from_value(serde_json::json!({
+                    "file_path":"AGENTS.md", "line":2, "top_k":1,
+                }))
+                .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_ne!(related.is_error, Some(true), "{}", text_of(&related));
+        assert!(text_of(&related).contains("src/billing.rs"));
+    }
+
+    #[tokio::test]
     async fn search_results_are_confined_to_the_workspace_root_and_report_one_based_lines() {
         let source = workspace();
         let cache = tempfile::tempdir().unwrap();
@@ -285,6 +323,24 @@ mod tests {
             !text.contains(source.path().to_string_lossy().as_ref()),
             "{text}"
         );
+    }
+
+    #[test]
+    fn minified_multibyte_lines_do_not_fill_the_tool_reply() {
+        let response = semble_core::SearchResponse {
+            query: "long_name".into(),
+            results: vec![semble_core::SearchResult {
+                file_path: "long.rs".into(),
+                start_line: 1,
+                end_line: 1,
+                score: 1.0,
+                content: Some("界".repeat(3000)),
+            }],
+        };
+        let result = SemanticServer::format_results(&response);
+        let text = &result[0].as_text().unwrap().text;
+        assert_eq!(text.matches('界').count(), 2000);
+        assert!(text.ends_with("```\n\n"));
     }
 
     #[tokio::test]
@@ -326,7 +382,7 @@ mod tests {
         });
         assert_eq!(blocks.len(), 1);
         let text = blocks[0].as_text().unwrap().text.clone();
-        assert!(text.contains("No code locations matched"), "{text}");
+        assert!(text.contains("No workspace locations matched"), "{text}");
         assert!(text.contains("unfindable"), "{text}");
     }
 

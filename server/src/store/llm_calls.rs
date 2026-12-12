@@ -315,9 +315,100 @@ impl Store {
         }))
     }
 
+    pub(crate) async fn llm_call_page(
+        &self,
+        (limit, offset): (i64, i64),
+        time: std::ops::RangeInclusive<i64>,
+        status: &str,
+        model: Option<&str>,
+        error_kind: Option<&str>,
+        search: Option<&str>,
+    ) -> Result<Vec<LlmCallSummary>> {
+        let rows = sqlx::query(&format!(
+            "WITH candidates AS (
+                SELECT call_id, 0 AS official, created_at_ms, status, model_hash, model_id,
+                    display_name, run_id, conversation_id, http_status, first_event_at_ms, error_kind, error_message
+                FROM llm_calls WHERE created_at_ms BETWEEN ?1 AND ?2
+                UNION ALL
+                SELECT 'cursor:' || request_id, 1, received_at_ms, status, NULL, COALESCE(model_id, 'Cursor'),
+                    COALESCE(model_id, 'Cursor'), request_id, COALESCE(conversation_id, request_id), http_status,
+                    first_response_at_ms, 'cursor_official', error_message
+                FROM cursor_run_traces WHERE route = 'cursor_official' AND received_at_ms BETWEEN ?1 AND ?2
+            ), diagnosed AS (
+                SELECT call_id, official, created_at_ms, status, model_hash, model_id,
+                    display_name, run_id, conversation_id, http_status, first_event_at_ms,
+                    error_kind, error_message, {CALL_DIAGNOSIS} AS diagnosis
+                FROM candidates
+            ), page AS MATERIALIZED (
+                SELECT call_id, official, diagnosis FROM diagnosed
+                WHERE (?3 = 'all' OR status = ?3 OR (?3 = 'success' AND status = 'completed')
+                       OR (?3 = 'failed' AND status IN ('error', 'interrupted', 'cancelled')))
+                  AND (?4 IS NULL OR ?4 IN (model_hash, model_id) OR display_name = ?4 COLLATE NOCASE)
+                  AND (?5 IS NULL OR diagnosis = ?5)
+                  AND (?6 IS NULL OR instr(lower(call_id || char(10) || run_id || char(10) ||
+                    conversation_id || char(10) || model_id || char(10) || display_name || char(10) ||
+                    coalesce(error_message, '')), lower(?6)) > 0)
+                ORDER BY created_at_ms DESC, call_id DESC, official DESC
+                LIMIT ?7 OFFSET ?8
+            )
+            {CALL_SUMMARY_FIELDS}, p.diagnosis {CALL_SUMMARY_FROM}
+            INNER JOIN page p ON p.official = 0 AND p.call_id = l.call_id
+            UNION ALL
+            {OFFICIAL_CALL_FIELDS}, p.diagnosis FROM page p
+            INNER JOIN cursor_run_traces t ON p.official = 1 AND t.request_id = substr(p.call_id, 8)
+            ORDER BY created_at_ms DESC, call_id DESC, provider_type DESC"
+        ))
+        .bind(*time.start())
+        .bind(*time.end())
+        .bind(status)
+        .bind(model)
+        .bind(error_kind)
+        .bind(search)
+        .bind(limit.clamp(1, 500))
+        .bind(offset)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter().map(diagnosed_from_row).collect()
+    }
+
+    pub(crate) async fn diagnostic_call(&self, call_id: &str) -> Result<Option<LlmCallSummary>> {
+        let (id, source) = if let Some(id) = call_id.strip_prefix("cursor:") {
+            (
+                id,
+                format!(
+                    "{OFFICIAL_CALL_FIELDS} FROM cursor_run_traces t
+                WHERE t.route = 'cursor_official' AND t.request_id = ?"
+                ),
+            )
+        } else {
+            (
+                call_id,
+                format!("{CALL_SUMMARY_FIELDS} {CALL_SUMMARY_FROM} WHERE l.call_id = ?"),
+            )
+        };
+        sqlx::query(&format!(
+            "SELECT call_id, run_id, conversation_id, provider_call_index, model_hash,
+                provider_type, provider_url, request_type, request_url, model_id, display_name,
+                reasoning_effort, fast, status, finish_reason, created_at_ms,
+                request_started_at_ms, response_headers_at_ms, first_event_at_ms, first_text_at_ms,
+                first_valid_response_at_ms, finished_at_ms, queue_ms, ttfb_ms, ttft_ms, ttfr_ms,
+                duration_ms, input_tokens, output_tokens, total_tokens, cache_read_tokens,
+                cache_write_tokens, reasoning_tokens, usage_json, message_count, tool_count,
+                launched_tool_count, run_kind, subagent_kind, request_bytes, response_bytes,
+                stream_event_count, http_status, error_kind, error_message, detailed,
+                {CALL_DIAGNOSIS} AS diagnosis
+            FROM ({source}) source"
+        ))
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?
+        .map(diagnosed_from_row)
+        .transpose()
+    }
+
     pub async fn llm_calls(&self, limit: i64) -> Result<Vec<LlmCallSummary>> {
         let rows = sqlx::query(&format!(
-            "{CALL_SUMMARY_SQL} ORDER BY l.created_at_ms DESC LIMIT ?"
+            "{CALL_SUMMARY_FIELDS} {CALL_SUMMARY_FROM} ORDER BY l.created_at_ms DESC LIMIT ?"
         ))
         .bind(limit.clamp(1, 500))
         .fetch_all(&self.pool)
@@ -326,12 +417,14 @@ impl Store {
     }
 
     pub async fn llm_call(&self, call_id: &str) -> Result<Option<LlmCallSummary>> {
-        sqlx::query(&format!("{CALL_SUMMARY_SQL} WHERE l.call_id = ?"))
-            .bind(call_id)
-            .fetch_optional(&self.pool)
-            .await?
-            .map(summary_from_row)
-            .transpose()
+        sqlx::query(&format!(
+            "{CALL_SUMMARY_FIELDS} {CALL_SUMMARY_FROM} WHERE l.call_id = ?"
+        ))
+        .bind(call_id)
+        .fetch_optional(&self.pool)
+        .await?
+        .map(summary_from_row)
+        .transpose()
     }
 
     pub async fn llm_call_request(&self, call_id: &str) -> Result<Option<LlmCallRequest>> {
@@ -369,7 +462,7 @@ impl Store {
     }
 }
 
-const CALL_SUMMARY_SQL: &str = "SELECT
+const CALL_SUMMARY_FIELDS: &str = "SELECT
     l.call_id, l.run_id, l.conversation_id, l.provider_call_index, l.model_hash,
     l.provider_type, l.provider_url, l.request_type, l.request_url, l.model_id, l.display_name,
     l.reasoning_effort, l.fast, l.status, l.finish_reason, l.created_at_ms, l.request_started_at_ms,
@@ -381,8 +474,55 @@ const CALL_SUMMARY_SQL: &str = "SELECT
     CASE WHEN r.run_id IS NOT NULL THEN (
         SELECT COUNT(*) FROM tool_rounds tr JOIN tool_round_calls tc USING (round_id)
         WHERE tr.run_id = l.run_id AND tc.model_call_id = l.call_id
-    ) END AS launched_tool_count
-    FROM llm_calls l LEFT JOIN runs r ON r.run_id = l.run_id";
+    ) END AS launched_tool_count";
+const CALL_SUMMARY_FROM: &str = "FROM llm_calls l LEFT JOIN runs r ON r.run_id = l.run_id";
+
+const OFFICIAL_CALL_FIELDS: &str = "SELECT
+    'cursor:' || t.request_id AS call_id, t.request_id AS run_id,
+    coalesce(t.conversation_id, t.request_id) AS conversation_id, 0 AS provider_call_index,
+    NULL AS model_hash, 'cursor-official' AS provider_type, 'https://api2.cursor.sh' AS provider_url,
+    'cursor-run-sse' AS request_type, 'https://api2.cursor.sh/agent.v1.AgentService/RunSSE' AS request_url,
+    coalesce(t.model_id, 'Cursor') AS model_id, coalesce(t.model_id, 'Cursor') AS display_name,
+    NULL AS reasoning_effort, NULL AS fast, t.status, NULL AS finish_reason,
+    t.received_at_ms AS created_at_ms, t.received_at_ms AS request_started_at_ms,
+    t.first_response_at_ms AS response_headers_at_ms, t.first_response_at_ms AS first_event_at_ms,
+    NULL AS first_text_at_ms, NULL AS first_valid_response_at_ms, t.finished_at_ms, NULL AS queue_ms,
+    max(0, t.first_response_at_ms - t.received_at_ms) AS ttfb_ms,
+    NULL AS ttft_ms, NULL AS ttfr_ms, max(0, t.finished_at_ms - t.received_at_ms) AS duration_ms,
+    NULL AS input_tokens, NULL AS output_tokens, NULL AS total_tokens,
+    NULL AS cache_read_tokens, NULL AS cache_write_tokens, NULL AS reasoning_tokens,
+    NULL AS usage_json, 0 AS message_count, 0 AS tool_count, t.request_bytes, t.response_bytes,
+    t.response_event_count AS stream_event_count, t.http_status, 'cursor_official' AS error_kind,
+    t.error_message, 1 AS detailed, NULL AS run_kind, NULL AS subagent_kind, NULL AS launched_tool_count";
+
+// Keep the filter and detail projection in agreement, including historical calls
+// written before there were specific categories for provider failures.
+const CALL_DIAGNOSIS: &str = "CASE
+    WHEN status IN ('cancelled', 'interrupted') THEN status
+    WHEN status NOT IN ('error', 'failed') THEN NULL
+    WHEN http_status IN (401, 403) THEN 'authentication'
+    WHEN http_status = 429 THEN 'rate_limit'
+    WHEN http_status = 413 OR lower(error_message) LIKE '%context%exceed%'
+        OR lower(error_message) LIKE '%maximum context%'
+        OR lower(error_message) LIKE '%prompt%too long%' THEN 'context_overflow'
+    WHEN lower(error_message) LIKE '%stream idle%'
+        OR lower(error_message) LIKE '%stream ended%'
+        OR lower(error_message) LIKE '%stream disconnect%'
+        OR (first_event_at_ms IS NOT NULL AND lower(error_message) LIKE '%body%error%')
+        THEN 'stream_interrupted'
+    WHEN lower(error_message) LIKE 'protocol error%'
+        OR lower(error_message) LIKE '%invalid sse%'
+        OR lower(error_message) LIKE '%decode%' THEN 'protocol'
+    WHEN http_status IN (408, 504) OR lower(error_message) LIKE '%timed out%' THEN 'timeout'
+    ELSE coalesce(error_kind, 'provider')
+END";
+
+fn diagnosed_from_row(row: sqlx::sqlite::SqliteRow) -> Result<LlmCallSummary> {
+    let diagnosis = row.try_get("diagnosis")?;
+    let mut call = summary_from_row(row)?;
+    call.error_kind = diagnosis;
+    Ok(call)
+}
 
 fn as_i64(value: Option<u64>) -> Option<i64> {
     value.map(|value| value.min(i64::MAX as u64) as i64)
@@ -403,7 +543,7 @@ fn summary_from_row(row: sqlx::sqlite::SqliteRow) -> Result<LlmCallSummary> {
         model_id: row.try_get("model_id")?,
         display_name: row.try_get("display_name")?,
         reasoning_effort: row.try_get("reasoning_effort")?,
-        fast: Some(row.try_get("fast")?),
+        fast: row.try_get("fast")?,
         status: row.try_get("status")?,
         finish_reason: row.try_get("finish_reason")?,
         created_at_ms: row.try_get("created_at_ms")?,
@@ -446,6 +586,139 @@ fn summary_from_row(row: sqlx::sqlite::SqliteRow) -> Result<LlmCallSummary> {
 mod tests {
     use super::*;
     use crate::model::ProviderType;
+
+    #[tokio::test]
+    async fn filtered_pages_include_older_calls_and_interleave_official_history() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::connect(&format!(
+            "sqlite://{}",
+            directory.path().join("test.db").display()
+        ))
+        .await
+        .unwrap();
+        let mut call = NewLlmCall {
+            call_id: String::new(),
+            run_id: "run".into(),
+            conversation_id: "session%literal".into(),
+            provider_call_index: 0,
+            model_hash: "test-model-hash".into(),
+            provider_type: ProviderType::Plugin,
+            provider_url: "plugin://test".into(),
+            request_type: ProviderType::Plugin,
+            request_url: "plugin://test".into(),
+            model_id: "test-model".into(),
+            display_name: "Test Model".into(),
+            reasoning_effort: None,
+            fast: false,
+            message_count: 0,
+            tool_count: 0,
+            detailed: false,
+        };
+        for (id, status, message) in [
+            ("p-error", "error", Some("Too Many Requests")),
+            ("p-interrupted", "interrupted", None),
+            ("p-cancelled", "cancelled", None),
+            ("p-success", "completed", None),
+            ("p-running", "running", None),
+        ] {
+            call.call_id = id.into();
+            store.start_llm_call(&call).await.unwrap();
+            if id == "p-error" {
+                store.record_llm_response_headers(id, 2, 429).await.unwrap();
+            }
+            if status != "running" {
+                store
+                    .finish_llm_call(id, status, None, 4, message.map(|_| "provider"), message)
+                    .await
+                    .unwrap();
+            }
+        }
+        sqlx::query("UPDATE llm_calls SET created_at_ms = 100 WHERE call_id LIKE 'p-%'")
+            .execute(&store.pool)
+            .await
+            .unwrap();
+        store.set_detailed_logging(true).await.unwrap();
+        assert!(store
+            .start_cursor_trace_if_detailed("official", None, "cursor_official", Some("test-model"))
+            .await
+            .unwrap());
+        store
+            .finish_cursor_trace("official", Some("upstream unavailable"))
+            .await
+            .unwrap();
+        sqlx::query(
+            "UPDATE cursor_run_traces SET received_at_ms = 100 WHERE request_id = 'official'",
+        )
+        .execute(&store.pool)
+        .await
+        .unwrap();
+        call.model_id = "recent-model".into();
+        for i in 0..501 {
+            call.call_id = format!("recent-{i:03}");
+            store.start_llm_call(&call).await.unwrap();
+        }
+
+        let ids = |rows: Vec<LlmCallSummary>| {
+            rows.into_iter()
+                .map(|call| call.call_id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            ids(store
+                .llm_call_page((6, 501), i64::MIN..=i64::MAX, "all", None, None, None)
+                .await
+                .unwrap()),
+            [
+                "p-success",
+                "p-running",
+                "p-interrupted",
+                "p-error",
+                "p-cancelled",
+                "cursor:official"
+            ]
+        );
+        let page = |offset| {
+            store.llm_call_page(
+                (2, offset),
+                100..=100,
+                "failed",
+                Some("test-model"),
+                None,
+                None,
+            )
+        };
+        assert_eq!(ids(page(0).await.unwrap()), ["p-interrupted", "p-error"]);
+        assert_eq!(
+            ids(page(2).await.unwrap()),
+            ["p-cancelled", "cursor:official"]
+        );
+        assert_eq!(
+            ids(store
+                .llm_call_page((2, 0), 100..=100, "success", Some("Test Model"), None, None)
+                .await
+                .unwrap()),
+            ["p-success"]
+        );
+        assert_eq!(
+            ids(store
+                .llm_call_page(
+                    (2, 0),
+                    100..=100,
+                    "error",
+                    Some("test-model-hash"),
+                    Some("rate_limit"),
+                    Some("%literal")
+                )
+                .await
+                .unwrap()),
+            ["p-error"]
+        );
+        assert!(store
+            .llm_call_page((2, 0), 101..=101, "all", None, None, None)
+            .await
+            .unwrap()
+            .is_empty());
+    }
 
     /// 插件模型不在 model_configs 中,调用记录必须照常落库并可按其稳定 ID 筛选。
     #[tokio::test]

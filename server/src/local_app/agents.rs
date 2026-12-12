@@ -100,6 +100,8 @@ pub struct AgentProvider {
     #[serde(default)]
     pub is_official: bool,
     #[serde(default)]
+    pub plugin_id: String,
+    #[serde(default)]
     pub base_url: String,
     #[serde(default)]
     pub api_key: String,
@@ -131,6 +133,101 @@ pub struct AgentProvider {
     pub raw_config: String,
 }
 
+impl AgentProvider {
+    pub fn plugin_provider_id(plugin_id: &str) -> String {
+        format!("plugin:{}", plugin_id.trim())
+    }
+
+    pub fn is_plugin(&self) -> bool {
+        !self.plugin_id.trim().is_empty()
+    }
+
+    pub fn is_configured_for(&self, agent_id: AgentId) -> bool {
+        if self.is_official || !self.is_plugin() {
+            return true;
+        }
+        match agent_id {
+            AgentId::ClaudeCode => [
+                self.model_id.as_str(),
+                self.claude_slots.sonnet.model_id.as_str(),
+                self.claude_slots.opus.model_id.as_str(),
+                self.claude_slots.fable.model_id.as_str(),
+                self.claude_slots.haiku.model_id.as_str(),
+                self.claude_slots.subagent.model_id.as_str(),
+            ]
+            .into_iter()
+            .any(|value| !strip_1m_suffix(value).is_empty()),
+            AgentId::Codex | AgentId::Antigravity => !strip_1m_suffix(&self.model_id).is_empty(),
+        }
+    }
+
+    pub fn fallback_plugin_model(&self, agent_id: AgentId, requested: &str) -> Option<String> {
+        if !self.is_plugin() {
+            return None;
+        }
+        match agent_id {
+            AgentId::ClaudeCode => {
+                let lower = requested.to_ascii_lowercase();
+                let candidates: [&str; 6] = if lower.contains("haiku") {
+                    [
+                        &self.claude_slots.haiku.model_id,
+                        &self.claude_slots.subagent.model_id,
+                        &self.claude_slots.sonnet.model_id,
+                        &self.model_id,
+                        &self.claude_slots.opus.model_id,
+                        &self.claude_slots.fable.model_id,
+                    ]
+                } else if lower.contains("opus") {
+                    [
+                        &self.claude_slots.opus.model_id,
+                        &self.claude_slots.sonnet.model_id,
+                        &self.model_id,
+                        &self.claude_slots.haiku.model_id,
+                        &self.claude_slots.subagent.model_id,
+                        &self.claude_slots.fable.model_id,
+                    ]
+                } else if lower.contains("fable") {
+                    [
+                        &self.claude_slots.fable.model_id,
+                        &self.claude_slots.opus.model_id,
+                        &self.claude_slots.sonnet.model_id,
+                        &self.model_id,
+                        &self.claude_slots.haiku.model_id,
+                        &self.claude_slots.subagent.model_id,
+                    ]
+                } else {
+                    [
+                        &self.model_id,
+                        &self.claude_slots.sonnet.model_id,
+                        &self.claude_slots.opus.model_id,
+                        &self.claude_slots.haiku.model_id,
+                        &self.claude_slots.subagent.model_id,
+                        &self.claude_slots.fable.model_id,
+                    ]
+                };
+                candidates
+                    .into_iter()
+                    .map(strip_1m_suffix)
+                    .find(|value| !value.is_empty())
+                    .map(str::to_owned)
+            }
+            AgentId::Codex | AgentId::Antigravity => {
+                let model = strip_1m_suffix(&self.model_id);
+                (!model.is_empty()).then(|| model.to_owned())
+            }
+        }
+    }
+}
+
+fn strip_1m_suffix(model: &str) -> &str {
+    let trimmed = model.trim();
+    if trimmed.len() > 4 && trimmed[trimmed.len() - 4..].eq_ignore_ascii_case("[1m]") {
+        trimmed[..trimmed.len() - 4].trim_end()
+    } else {
+        trimmed
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StoredAgentConfig {
     pub providers: Vec<AgentProvider>,
@@ -151,6 +248,7 @@ impl StoredAgentConfig {
                 id: "official".into(),
                 name: official_name.into(),
                 is_official: true,
+                plugin_id: String::new(),
                 base_url: String::new(),
                 api_key: String::new(),
                 auth_field: "ANTHROPIC_AUTH_TOKEN".into(),
@@ -210,12 +308,17 @@ pub fn status_of(id: AgentId) -> Result<AgentStatus> {
 
 pub fn apply_provider(id: AgentId, target: Option<&LiveTarget>) -> Result<()> {
     let home = user_home()?;
+    apply_provider_in(&home, id, target)
+}
+
+pub fn apply_provider_in(home: &Path, id: AgentId, target: Option<&LiveTarget>) -> Result<()> {
     match (id, target) {
-        (AgentId::ClaudeCode, Some(t)) => apply_claude_in(&home, t),
-        (AgentId::ClaudeCode, None) => reset_claude_in(&home),
-        (AgentId::Codex, Some(t)) => apply_codex_in(&home, t),
-        (AgentId::Codex, None) => reset_codex_in(&home),
-        (AgentId::Antigravity, _) => Ok(()),
+        (AgentId::ClaudeCode, Some(t)) => apply_claude_in(home, t),
+        (AgentId::ClaudeCode, None) => reset_claude_in(home),
+        (AgentId::Codex, Some(t)) => apply_codex_in(home, t),
+        (AgentId::Codex, None) => reset_codex_in(home),
+        (AgentId::Antigravity, Some(t)) => apply_antigravity_in(home, t),
+        (AgentId::Antigravity, None) => Ok(()),
     }
 }
 
@@ -241,17 +344,21 @@ fn status_of_in(home: &Path, id: AgentId) -> AgentStatus {
         AgentId::ClaudeCode => claude_status_in(home),
         AgentId::Codex => codex_status_in(home),
         AgentId::Antigravity => {
-            let desktop_dir = home.join(".gemini").join("antigravity");
             let cli_dir = home.join(".gemini").join("antigravity-cli");
             let path = antigravity_config_path(home);
+            let live_model = read_json_object(&path).ok().and_then(|root| {
+                root.get("models")
+                    .and_then(|m| m.get("default"))
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(ToOwned::to_owned)
+            });
             AgentStatus {
                 id: AgentId::Antigravity,
-                installed: desktop_dir.is_dir()
-                    || cli_dir.is_dir()
-                    || path.is_file()
-                    || command_exists("agy"),
+                installed: super::cli_tools::find_agy_executable().is_some() || cli_dir.is_dir(),
                 config_path: Some(path.to_string_lossy().into_owned()),
-                live_model: None,
+                live_model,
                 live_base_url: None,
             }
         }
@@ -276,11 +383,9 @@ fn antigravity_config_path(home: &Path) -> PathBuf {
 }
 
 fn antigravity_snapshot_in(home: &Path) -> Result<AntigravitySnapshot> {
-    let desktop_dir = home.join(".gemini").join("antigravity");
     let cli_dir = home.join(".gemini").join("antigravity-cli");
     let path = antigravity_config_path(home);
-    let installed =
-        desktop_dir.is_dir() || cli_dir.is_dir() || path.is_file() || command_exists("agy");
+    let installed = super::cli_tools::find_agy_executable().is_some() || cli_dir.is_dir();
     let root = read_json_object(&path).unwrap_or_else(|_| Value::Object(Map::new()));
     let default_model = root
         .get("models")
@@ -328,6 +433,25 @@ fn save_antigravity_config_in(
     }
     fs::write(&path, serde_json::to_string_pretty(&root)? + "\n")?;
     antigravity_snapshot_in(home)
+}
+
+fn apply_antigravity_in(home: &Path, target: &LiveTarget) -> Result<()> {
+    let path = antigravity_config_path(home);
+    let mut existing = read_json_object(&path).unwrap_or_else(|_| Value::Object(Map::new()));
+    if !target.raw_config.trim().is_empty() {
+        let overlay: Value = serde_json::from_str(&target.raw_config)
+            .map_err(|e| Error::Config(format!("config.json 格式错误: {e}")))?;
+        if let (Some(dst), Some(src)) = (existing.as_object_mut(), overlay.as_object()) {
+            for (k, v) in src {
+                if k != "gateway" {
+                    dst.insert(k.clone(), v.clone());
+                }
+            }
+        }
+    }
+    let config_json = serde_json::to_string_pretty(&existing)?;
+    save_antigravity_config_in(home, &config_json, &target.model_id)?;
+    Ok(())
 }
 
 fn claude_status_in(home: &Path) -> AgentStatus {
@@ -986,5 +1110,53 @@ mod tests {
         let saved: Value = serde_json::from_str(&snap.config_json).unwrap();
         assert!(saved.get("gateway").is_none());
         assert_eq!(saved["userSettings"]["themeMode"], "THEME_MODE_LIGHT");
+    }
+
+    #[test]
+    fn plugin_provider_requires_model_configuration_and_resolves_role_fallbacks() {
+        let mut provider = AgentProvider {
+            id: AgentProvider::plugin_provider_id("dev.cursorbyok.plugins.zcode"),
+            name: "ZCode".into(),
+            is_official: false,
+            plugin_id: "dev.cursorbyok.plugins.zcode".into(),
+            base_url: String::new(),
+            api_key: String::new(),
+            auth_field: "ANTHROPIC_AUTH_TOKEN".into(),
+            model_id: String::new(),
+            claude_slots: ClaudeSlots::default(),
+            claude_flags: ClaudeFlags::default(),
+            reasoning_effort: String::new(),
+            codex_1m: false,
+            codex_compact_limit: None,
+            wire_protocol: "anthropic".into(),
+            notes: String::new(),
+            raw_config: String::new(),
+        };
+        assert!(!provider.is_configured_for(AgentId::ClaudeCode));
+        assert!(!provider.is_configured_for(AgentId::Codex));
+
+        provider.claude_slots.sonnet.model_id =
+            "plugin:dev.cursorbyok.plugins.zcode/zcode/glm-5.3[1m]".into();
+        provider.claude_slots.opus.model_id =
+            "plugin:dev.cursorbyok.plugins.zcode/zcode/glm-5.3".into();
+        assert!(provider.is_configured_for(AgentId::ClaudeCode));
+        assert!(!provider.is_configured_for(AgentId::Codex));
+
+        // Background Claude Code haiku call falls back to configured sonnet slot (stripped of [1m]) when haiku/subagent unset.
+        assert_eq!(
+            provider
+                .fallback_plugin_model(AgentId::ClaudeCode, "claude-haiku-4-5-20251001")
+                .as_deref(),
+            Some("plugin:dev.cursorbyok.plugins.zcode/zcode/glm-5.3")
+        );
+
+        provider.claude_slots.haiku.model_id =
+            "plugin:dev.cursorbyok.plugins.zcode/zcode/glm-5.3-flash[1m]".into();
+        assert_eq!(
+            provider
+                .fallback_plugin_model(AgentId::ClaudeCode, "claude-haiku-4-5-20251001")
+                .as_deref(),
+            Some("plugin:dev.cursorbyok.plugins.zcode/zcode/glm-5.3-flash")
+        );
     }
 }

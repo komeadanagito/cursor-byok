@@ -1,0 +1,1 @@
+{"private":true,"type":"module","scripts":{"check":"node --check background.js && node --check group.js && node --check operations.js && node --check recording.js && node --check popup.js && node --check policy.js && node --check smoke.mjs && node --test"}}

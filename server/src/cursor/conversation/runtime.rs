@@ -331,6 +331,9 @@ impl ConversationRuntime {
                                                     .take_exec(throw.id)
                                                     .await
                                                 {
+                                                    Some(pending) if pending.stage.is_index_warmup() => {
+                                                        tracing::debug!(id = throw.id, error = %throw.error, "semantic indexing Exec failed");
+                                                    }
                                                     Some(pending) => generation.results.send(
                                                         compat::failure_with_message(
                                                             &pending.call,
@@ -647,7 +650,7 @@ fn spawn_run_request(
         let mut checkpoint = CheckpointBuilder::new(
             dependencies.store.clone(),
             blob_sync.clone(),
-            handle.parent().map(|parent| parent.tool_call_id.clone()),
+            handle.parent().and_then(|parent| parent.tool_call_id),
             request.conversation_state.clone(),
         );
         let prepared = tokio::select! {
@@ -664,6 +667,7 @@ fn spawn_run_request(
                     context_sync: &context_sync,
                     local_rules_dir: dependencies.local_rules_dir.as_deref(),
                     plugins: dependencies.plugins.as_ref(),
+                    subagent_identity: handle.is_subagent(),
                 },
             ) => prepared,
         };
@@ -796,6 +800,15 @@ fn spawn_run_request(
             )
             .await;
         let cancellation = run_handle.cancellation();
+        if matches!(prepared.action, crate::model::RunAction::Start)
+            && request.subagent_type_name.is_none()
+            && !handle.is_subagent()
+            && !context.background_completion
+        {
+            for message in generation.tools.warm_semantic_index(&context.exec).await {
+                let _ = handle.emit(&message);
+            }
+        }
         let engine = RunEngine::new(dependencies.store.clone(), dependencies.provider.clone())
             .with_image_readers(
                 dependencies.plugins.clone(),

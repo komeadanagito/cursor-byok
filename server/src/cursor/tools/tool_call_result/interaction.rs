@@ -461,6 +461,7 @@ mod tests {
             },
             started_at_ms: 1,
             project_folder: String::new(),
+            local_command_scope: None,
         }
     }
 }

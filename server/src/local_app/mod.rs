@@ -4,6 +4,7 @@ pub mod agent_quota;
 pub mod agents;
 pub mod browser_host;
 mod ca;
+pub mod cli_tools;
 mod proxy;
 mod settings;
 pub mod workspace_extension;

@@ -2,7 +2,6 @@
 
 use std::{
     collections::HashMap,
-    fs,
     num::NonZeroUsize,
     path::Path,
     sync::Arc,
@@ -11,6 +10,7 @@ use std::{
 
 use lru::LruCache;
 use parking_lot::Mutex;
+use rayon::prelude::*;
 
 use crate::{
     cache::{load_runtime, load_snapshot, save_runtime, save_snapshot, CacheLayout},
@@ -19,7 +19,7 @@ use crate::{
     embedding::Embedder,
     index::extract_definitions,
     language::{detect_language, parser_for},
-    source::discover_files,
+    source::{discover_files, SourceFile, SourceReader},
     ContentType, Error, Result,
 };
 
@@ -66,6 +66,8 @@ impl IndexRepository {
             content,
             self.config.desired_chunk_bytes,
         );
+        let canonical = crate::source::canonical_source_root(root)?;
+        let root = canonical.as_path();
         let files = discover_files(root, content, self.config.max_file_bytes)?;
         if files.is_empty() {
             return Err(Error::EmptyIndex(root.to_path_buf()));
@@ -128,70 +130,26 @@ impl IndexRepository {
                     .collect::<HashMap<_, _>>()
             })
             .unwrap_or_default();
-        let mut indexed = Vec::new();
-        for file in files {
-            if let Some(cached) = old
-                .remove(&file.relative_path)
-                .filter(|cached| cached.stamp == file.stamp)
-            {
-                indexed.push(cached);
-                continue;
-            }
-            let bytes = fs::read(&file.absolute_path)
-                .map_err(|error| Error::io(&file.absolute_path, error))?;
-            if bytes.iter().take(8192).any(|byte| *byte == 0) {
-                continue;
-            }
-            let source = String::from_utf8_lossy(&bytes);
-            let language = detect_language(&file.absolute_path);
-            let tree = language
-                .and_then(parser_for)
-                .and_then(|mut parser| parser.parse(source.as_ref(), None));
-            let (chunks, boundaries): (Vec<_>, Vec<_>) = chunk_parsed_source(
-                &source,
-                &file.relative_path,
-                language,
-                self.config.desired_chunk_bytes,
-                tree.as_ref(),
-            )
+        let jobs = files
             .into_iter()
-            .unzip();
-            if chunks.is_empty() {
-                continue;
-            }
-            let texts = chunks
-                .iter()
-                .map(|chunk| chunk.content.clone())
-                .collect::<Vec<_>>();
-            let vectors =
-                quantize_vectors(self.embedder.encode(&texts)?, self.embedder.dimensions())?;
-            let lexical_documents = chunks
-                .iter()
-                .map(|chunk| lexical_document(&chunk.content))
-                .collect();
-            let mut definitions = extract_definitions(&chunks);
-            let declarations = match (language, tree.as_ref()) {
-                (Some(language), Some(tree)) => {
-                    typed_definitions::extend(language, tree, &source, &chunks, &mut definitions)
-                }
-                _ => Vec::new(),
-            };
-            let function_anchors = tree.as_ref().map_or_else(
-                || vec![None; chunks.len()],
-                |tree| function_anchors::collect(tree, &boundaries),
-            );
-            indexed.push(IndexedFile {
-                path: file.relative_path,
-                stamp: file.stamp,
-                content_type: file.content_type,
-                definitions,
-                declarations,
-                function_anchors,
-                lexical_documents,
-                chunks,
-                vectors,
-            });
-        }
+            .map(|file| {
+                let cached = old
+                    .remove(&file.relative_path)
+                    .filter(|cached| cached.stamp == file.stamp);
+                (file, cached)
+            })
+            .collect::<Vec<_>>();
+        // Indexed parallel collection preserves source order for ranking ties and snapshots.
+        let indexed = jobs
+            .into_par_iter()
+            .map(|(file, cached)| match cached {
+                Some(cached) => Ok(Some(cached)),
+                None => self.index_file(root, file),
+            })
+            .collect::<Result<Vec<_>>>()?
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>();
         if indexed.is_empty() {
             return Err(Error::EmptyIndex(root.to_path_buf()));
         }
@@ -209,6 +167,84 @@ impl IndexRepository {
         save_runtime(&layout.runtime, &loaded)?;
         self.store_loaded(layout.snapshot, loaded.clone());
         Ok(loaded)
+    }
+
+    fn index_file(&self, root: &Path, file: SourceFile) -> Result<Option<IndexedFile>> {
+        let bytes = SourceReader {
+            root,
+            max_bytes: self.config.max_file_bytes,
+        }
+        .read(
+            file.absolute_path
+                .strip_prefix(root)
+                .map_err(|_| Error::UnsafePath(file.absolute_path.clone()))?,
+        )?;
+        if bytes.iter().take(8192).any(|byte| *byte == 0) {
+            return Ok(None);
+        }
+        let source = String::from_utf8_lossy(&bytes);
+        let language = detect_language(&file.absolute_path);
+        let tree = language
+            .and_then(parser_for)
+            .and_then(|mut parser| parser.parse(source.as_ref(), None));
+        let parsed = chunk_parsed_source(
+            &source,
+            &file.relative_path,
+            language,
+            self.config.desired_chunk_bytes,
+            tree.as_ref(),
+        );
+        if parsed.is_empty() {
+            return Ok(None);
+        }
+        // Only the index sees retrieval context; snippets and definition offsets must
+        // still refer to the original source, including after reopening a snapshot.
+        let texts = parsed
+            .iter()
+            .map(|part| {
+                if part.heading.is_empty() {
+                    format!("path: {}\n{}", file.relative_path, part.chunk.content)
+                } else {
+                    format!(
+                        "path: {}\nsection: {}\n{}",
+                        file.relative_path, part.heading, part.chunk.content
+                    )
+                }
+            })
+            .collect::<Vec<_>>();
+        let (chunks, boundaries): (Vec<_>, Vec<_>) = parsed
+            .into_iter()
+            .map(|part| (part.chunk, part.boundary))
+            .unzip();
+        let vectors = quantize_vectors(self.embedder.encode(&texts)?, self.embedder.dimensions())?;
+        let lexical_documents = texts.iter().map(|text| lexical_document(text)).collect();
+        let mut definitions = if file.content_type == ContentType::Code {
+            extract_definitions(&chunks)
+        } else {
+            // Examples in prose are lexical evidence, not authoritative declarations.
+            Vec::new()
+        };
+        let declarations = match (language, tree.as_ref()) {
+            (Some(language), Some(tree)) => {
+                typed_definitions::extend(language, tree, &source, &chunks, &mut definitions)
+            }
+            _ => Vec::new(),
+        };
+        let function_anchors = tree.as_ref().map_or_else(
+            || vec![None; chunks.len()],
+            |tree| function_anchors::collect(tree, &boundaries),
+        );
+        Ok(Some(IndexedFile {
+            path: file.relative_path,
+            stamp: file.stamp,
+            content_type: file.content_type,
+            definitions,
+            declarations,
+            function_anchors,
+            lexical_documents,
+            chunks,
+            vectors,
+        }))
     }
 
     /// Returns a recently checked in-memory index, refreshing stale entries first.
@@ -295,6 +331,7 @@ fn unchanged_loaded(files: &[crate::source::SourceFile], indexed: &[super::Loade
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::*;

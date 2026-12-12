@@ -67,14 +67,14 @@ export function MigrationSettingsCard() {
           <strong>{t("导出配置")}</strong>
           <small>{t("把模型配置（含 API Key）和插件凭证打包成一个文件。文件包含密钥，请妥善保存。")}</small>
         </div>
-        <Button variant="secondary" onClick={() => void exportFile()}>{t("导出")}</Button>
+        <Button size="small" variant="secondary" onClick={() => void exportFile()}>{t("导出")}</Button>
       </div>
       <div className={styles.row}>
         <div className={styles.description}>
           <strong>{t("导入配置")}</strong>
           <small>{t("在另一台设备上恢复模型与插件凭证。已有配置不会被覆盖，只补充缺失的部分。")}</small>
         </div>
-        <Button variant="secondary" disabled={importing} onClick={() => fileInput.current?.click()}>
+        <Button size="small" variant="secondary" disabled={importing} onClick={() => fileInput.current?.click()}>
           {importing ? t("导入中…") : t("导入")}
         </Button>
       </div>

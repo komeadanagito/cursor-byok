@@ -35,23 +35,34 @@ static BINDING: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 pub fn tokenize(text: &str) -> Vec<String> {
-    let bytes = text.as_bytes();
+    let mut chars = text.char_indices().peekable();
     let mut output = Vec::new();
-    let mut index = 0;
-    while index < bytes.len() {
-        if !bytes[index].is_ascii_alphanumeric() && bytes[index] != b'_' {
-            index += 1;
-            continue;
+    while let Some((start, c)) = chars.next() {
+        if c.is_ascii_alphanumeric() || c == '_' {
+            while chars
+                .next_if(|(_, c)| c.is_ascii_alphanumeric() || *c == '_')
+                .is_some()
+            {}
+            let end = chars.peek().map_or(text.len(), |(i, _)| *i);
+            output.extend(split_identifier(&text[start..end]));
+        } else if is_cjk(c) {
+            let mut previous = start;
+            while let Some((next, c)) = chars.next_if(|(_, c)| is_cjk(*c)) {
+                output.push(text[previous..next + c.len_utf8()].to_owned());
+                previous = next;
+            }
+            if previous == start {
+                output.push(c.to_string());
+            }
         }
-        let start = index;
-        index += 1;
-        while index < bytes.len() && (bytes[index].is_ascii_alphanumeric() || bytes[index] == b'_')
-        {
-            index += 1;
-        }
-        output.extend(split_identifier(&text[start..index]));
     }
     output
+}
+
+fn is_cjk(c: char) -> bool {
+    matches!(c, '\u{3041}'..='\u{3096}' | '\u{30a1}'..='\u{30fa}' | '\u{3400}'..='\u{4dbf}'
+        | '\u{4e00}'..='\u{9fff}' | '\u{ac00}'..='\u{d7a3}' | '\u{f900}'..='\u{faff}'
+        | '\u{20000}'..='\u{2ebef}' | '\u{30000}'..='\u{323af}')
 }
 
 fn split_identifier(token: &str) -> Vec<String> {
@@ -363,26 +374,29 @@ impl SymbolIndex {
 pub fn extract_definitions(chunks: &[Chunk]) -> Vec<IndexedDefinition> {
     let mut definitions = Vec::new();
     for (index, chunk) in chunks.iter().enumerate() {
-        for captures in DECLARATION
-            .captures_iter(&chunk.content)
-            .chain(BINDING.captures_iter(&chunk.content))
-        {
-            let Some(matched) = captures.get(1) else {
-                continue;
-            };
-            // The name's own offset, not the match start: `^\s*` may begin on an
-            // earlier line than the definition.
-            let line = chunk.start_line + chunk.content[..matched.start()].matches('\n').count();
-            definitions.push(IndexedDefinition {
-                symbol: matched.as_str().to_owned(),
-                chunk: index,
-                line,
-                implementation: chunk.content[matched.end()..]
-                    .lines()
-                    .take(12)
-                    .any(|line| line.contains('{') || line.trim_end().ends_with("=>")),
-                member: false,
-            });
+        for pattern in [&*DECLARATION, &*BINDING] {
+            // Each iterator is ordered by byte offset; the second pattern starts over.
+            let mut offset = 0;
+            let mut line = chunk.start_line;
+            for captures in pattern.captures_iter(&chunk.content) {
+                let Some(matched) = captures.get(1) else {
+                    continue;
+                };
+                // The name's own offset, not the match start: `^\s*` may begin on an
+                // earlier line than the definition.
+                line += chunk.content[offset..matched.start()].matches('\n').count();
+                offset = matched.start();
+                definitions.push(IndexedDefinition {
+                    symbol: matched.as_str().to_owned(),
+                    chunk: index,
+                    line,
+                    implementation: chunk.content[matched.end()..]
+                        .lines()
+                        .take(12)
+                        .any(|line| line.contains('{') || line.trim_end().ends_with("=>")),
+                    member: false,
+                });
+            }
         }
     }
     definitions
@@ -519,6 +533,23 @@ mod tests {
             language: Some("typescript".into()),
             content: content.into(),
         }
+    }
+
+    #[test]
+    fn cjk_terms_overlap_without_crossing_punctuation_or_ascii_identifiers() {
+        assert_eq!(
+            tokenize("检查点，库OAuthToken 清理"),
+            [
+                "检查",
+                "查点",
+                "库",
+                "oauthtoken",
+                "o",
+                "auth",
+                "token",
+                "清理"
+            ]
+        );
     }
 
     #[test]

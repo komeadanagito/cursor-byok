@@ -62,6 +62,12 @@ impl CheckpointBuilder {
         }
     }
 
+    /// The incoming checkpoint state, before this Run appends to it. Completion
+    /// notifications recover missing subagent identities from its run table.
+    pub(crate) fn base_state(&self) -> &pb::ConversationStateStructure {
+        &self.base
+    }
+
     pub fn configure(
         &mut self,
         model: String,

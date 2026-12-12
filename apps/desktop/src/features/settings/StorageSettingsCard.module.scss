@@ -1,0 +1,357 @@
+@use "../../styles/typography" as type;
+
+.root {
+  --seg-details: #3b66a8;
+  --seg-conversations: #252d39;
+  --seg-database: #94a3b8;
+  --seg-plugins: #2f856e;
+  --seg-cache: #c28a3e;
+  --advisory-bg: color-mix(in srgb, #c28a3e 8%, var(--vscode-input-background));
+  --advisory-border: color-mix(in srgb, #c28a3e 28%, var(--vscode-sideBar-border));
+}
+
+:global(:root[data-theme="default-dark"]) .root {
+  --seg-details: #7aa2f7;
+  --seg-conversations: #e4e4e7;
+  --seg-database: #52525b;
+  --seg-plugins: #34d399;
+  --seg-cache: #e0af68;
+  --advisory-bg: color-mix(in srgb, #e0af68 10%, var(--vscode-input-background));
+  --advisory-border: color-mix(in srgb, #e0af68 26%, var(--vscode-sideBar-border));
+}
+
+.overview {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+}
+
+.heroRow {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.heroMetric {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.eyebrowRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.eyebrow {
+  color: var(--vscode-descriptionForeground);
+  font-size: type.$font-size-xs;
+  line-height: 1.2;
+}
+
+.freeBadge {
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 8px;
+  border-radius: var(--q-radius-pill);
+  background: var(--vscode-input-background);
+  border: 1px solid var(--vscode-sideBar-border);
+  color: var(--vscode-descriptionForeground);
+  font-size: type.$font-size-2xs;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.heroValueRow {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.heroValue {
+  color: var(--vscode-foreground);
+  font-family: var(--oa-number-font);
+  font-size: type.$font-size-xxl;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.025em;
+  line-height: 1.1;
+}
+
+.heroMeta {
+  color: var(--vscode-descriptionForeground);
+  font-size: type.$font-size-xs;
+  font-variant-numeric: tabular-nums;
+}
+
+.heroActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.meterTrack {
+  height: 8px;
+  display: flex;
+  gap: 2px;
+  padding: 0;
+  overflow: hidden;
+  background: var(--vscode-input-background);
+  border-radius: var(--q-radius-pill);
+}
+
+.meterSegment {
+  min-width: 4px;
+  height: 100%;
+  border-radius: 2px;
+  transition: flex-grow 320ms var(--q-ease-spring);
+
+  &:first-child {
+    border-top-left-radius: var(--q-radius-pill);
+    border-bottom-left-radius: var(--q-radius-pill);
+  }
+
+  &:last-child {
+    border-top-right-radius: var(--q-radius-pill);
+    border-bottom-right-radius: var(--q-radius-pill);
+  }
+}
+
+.segDetails {
+  background: var(--seg-details);
+}
+
+.segConversations {
+  background: var(--seg-conversations);
+}
+
+.segDatabase {
+  background: var(--seg-database);
+}
+
+.segPlugins {
+  background: var(--seg-plugins);
+}
+
+.segCache {
+  background: var(--seg-cache);
+}
+
+.breakdownGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 8px;
+}
+
+.tile {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  background: var(--vscode-input-background);
+  border: 1px solid var(--vscode-sideBar-border);
+  border-radius: var(--q-radius-input);
+  transition: border-color 160ms ease, background-color 160ms ease;
+
+  &:hover {
+    border-color: var(--q-card-hover-border);
+  }
+}
+
+.tileHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.tileTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  font-size: type.$font-size-xs;
+  font-weight: 550;
+  color: var(--vscode-foreground);
+
+  span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
+  border-radius: 50%;
+}
+
+.tileBytes {
+  flex-shrink: 0;
+  color: var(--vscode-foreground);
+  font-family: var(--oa-number-font);
+  font-size: type.$font-size-xs;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.tileMeta {
+  color: var(--vscode-descriptionForeground);
+  font-size: type.$font-size-2xs;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.advisory {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 10px 12px;
+  background: var(--advisory-bg);
+  border: 1px solid var(--advisory-border);
+  border-radius: var(--q-radius-input);
+
+  span {
+    color: var(--vscode-foreground);
+    font-size: type.$font-size-xs;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.45;
+  }
+}
+
+.retentionRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 14px 16px;
+  border-top: 1px solid var(--vscode-sideBar-border);
+}
+
+.retentionCopy {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+
+  small {
+    color: var(--vscode-descriptionForeground);
+    font-size: type.$font-size-xs;
+  }
+}
+
+.retentionControls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.retentionSelect {
+  width: 148px;
+}
+
+.customDaysRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 152px;
+}
+
+.scopeList {
+  display: grid;
+  gap: 8px;
+}
+
+.scopeOption {
+  width: 100%;
+  display: grid;
+  gap: 5px;
+  padding: 11px 13px;
+  text-align: left;
+  background: var(--vscode-input-background);
+  border: 1px solid var(--vscode-sideBar-border);
+  border-radius: var(--q-radius-input);
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease,
+    transform 120ms var(--q-ease-spring);
+
+  &:hover {
+    border-color: var(--q-card-hover-border);
+  }
+
+  &:active {
+    transform: scale(0.99);
+  }
+
+  &[aria-checked="true"] {
+    background: var(--vscode-editorWidget-background);
+    border-color: var(--vscode-button-background);
+    box-shadow: inset 0 0 0 1px var(--vscode-button-background);
+  }
+
+  small {
+    color: var(--vscode-descriptionForeground);
+    font-size: type.$font-size-2xs;
+    line-height: 1.45;
+  }
+}
+
+.scopeHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+
+  strong {
+    font-size: type.$font-size-xs;
+    font-weight: 600;
+  }
+}
+
+.scopeEstimate {
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 8px;
+  border-radius: var(--q-radius-pill);
+  background: var(--q-secondary-bg);
+  border: 1px solid var(--vscode-sideBar-border);
+  color: var(--vscode-descriptionForeground);
+  font-size: type.$font-size-2xs;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+@media (max-width: 680px) {
+  .retentionRow,
+  .advisory {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .retentionSelect {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .meterSegment,
+  .scopeOption {
+    transition: none;
+  }
+}

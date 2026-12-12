@@ -27,6 +27,7 @@ enum FakeResponse {
 pub struct FakeProvider {
     responses: Arc<Mutex<VecDeque<FakeResponse>>>,
     requests: Arc<Mutex<Vec<ModelRequest>>>,
+    invocations: Arc<Mutex<Vec<ModelInvocation>>>,
 }
 
 impl FakeProvider {
@@ -65,6 +66,9 @@ impl FakeProvider {
     pub fn requests(&self) -> Vec<ModelRequest> {
         self.requests.lock().unwrap().clone()
     }
+    pub fn invocations(&self) -> Vec<ModelInvocation> {
+        self.invocations.lock().unwrap().clone()
+    }
 }
 
 impl Provider for FakeProvider {
@@ -73,6 +77,7 @@ impl Provider for FakeProvider {
         invocation: ModelInvocation,
         _cancellation: CancellationToken,
     ) -> ProviderStream {
+        self.invocations.lock().unwrap().push(invocation.clone());
         self.requests.lock().unwrap().push(invocation.request);
         let events = self
             .responses

@@ -9,9 +9,9 @@ use std::{
 use parking_lot::Mutex;
 
 use crate::{
-    embedding::{Embedder, ModelAssets, StaticEmbedder},
+    embedding::{DefaultEmbedder, Embedder},
     index::{tokenize, Bm25Match, IndexRepository, LoadedIndex},
-    source::{canonical_source_root, RemoteRepository},
+    source::{canonical_source_root, RemoteRepository, SourceReader},
     types::snippet,
     ContentType, Error, FindRelatedRequest, IndexStats, Result, SearchRequest, SearchResponse,
     SearchResult, SembleConfig,
@@ -35,34 +35,28 @@ pub struct SearchEngine {
     repository: IndexRepository,
 }
 
-static EMBEDDERS: LazyLock<Mutex<HashMap<PathBuf, Arc<StaticEmbedder>>>> =
+static EMBEDDERS: LazyLock<Mutex<HashMap<PathBuf, Arc<DefaultEmbedder>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn default_embedder(cache_dir: &Path) -> Arc<DefaultEmbedder> {
+    EMBEDDERS
+        .lock()
+        .entry(cache_dir.to_owned())
+        .or_insert_with(|| Arc::new(DefaultEmbedder::new(cache_dir.to_owned())))
+        .clone()
+}
 
 impl SearchEngine {
     pub fn load_default(config: SembleConfig) -> Result<Self> {
-        let client = reqwest::blocking::Client::builder()
-            .build()
-            .map_err(|error| Error::ModelAsset(error.to_string()))?;
-        Self::load_default_with_client(config, &client)
+        let embedder = default_embedder(&config.cache_dir);
+        embedder.load()?;
+        Ok(Self::with_embedder(config, embedder))
     }
 
-    pub fn load_default_with_client(
-        config: SembleConfig,
-        client: &reqwest::blocking::Client,
-    ) -> Result<Self> {
-        let model_path = ModelAssets::model_path(&config.cache_dir);
-        let cached = { EMBEDDERS.lock().get(&model_path).cloned() };
-        let embedder = if let Some(embedder) = cached {
-            embedder
-        } else {
-            let assets = ModelAssets::ensure_with_client(&config.cache_dir, client)?;
-            let embedder = Arc::new(StaticEmbedder::load(&assets.model, &assets.tokenizer)?);
-            EMBEDDERS
-                .lock()
-                .insert(assets.model.clone(), embedder.clone());
-            embedder
-        };
-        Ok(Self::with_embedder(config, embedder))
+    /// An unchanged index and exact symbol lookups can use the cache before model loading.
+    pub fn with_default_model(config: SembleConfig) -> Self {
+        let embedder = default_embedder(&config.cache_dir);
+        Self::with_embedder(config, embedder)
     }
 
     pub fn with_embedder(config: SembleConfig, embedder: Arc<dyn Embedder>) -> Self {
@@ -93,6 +87,10 @@ impl SearchEngine {
         let index = self
             .repository
             .load_for_search(&root, &identity, &content)?;
+        let reader = SourceReader {
+            root: &root,
+            max_bytes: self.config.max_file_bytes,
+        };
         if let Some(locations) = index.declarations.get(request.query.trim()) {
             let results = locations
                 .iter()
@@ -107,7 +105,8 @@ impl SearchEngine {
                         end_line: end,
                         score: 1.0,
                         content: source_span(
-                            &root.join(file_path),
+                            reader,
+                            file_path,
                             start,
                             end,
                             request.max_snippet_lines,
@@ -137,7 +136,7 @@ impl SearchEngine {
                         .collect::<Vec<_>>(),
                     &anchors,
                     &index,
-                    &root,
+                    reader,
                     request.max_snippet_lines,
                 );
             }
@@ -223,7 +222,7 @@ impl SearchEngine {
                 &lexical,
                 &index.chunks,
                 &request.query,
-                &root,
+                reader,
                 request.top_k.min(3),
             )?
         };
@@ -244,15 +243,16 @@ impl SearchEngine {
             ranked,
             &anchors,
             &index,
-            &root,
+            reader,
             request.max_snippet_lines,
         )
     }
 
     pub fn find_related(&self, request: FindRelatedRequest) -> Result<SearchResponse> {
-        if request.line == 0 || request.top_k == 0 {
+        validate_top_k(request.top_k)?;
+        if request.line == 0 {
             return Err(Error::InvalidRequest(
-                "line and top_k must be greater than zero".into(),
+                "line must be greater than zero".into(),
             ));
         }
         let (root, identity) = self.resolve_source(&request.repo)?;
@@ -260,6 +260,10 @@ impl SearchEngine {
         let index = self
             .repository
             .load_for_search(&root, &identity, &content)?;
+        let reader = SourceReader {
+            root: &root,
+            max_bytes: self.config.max_file_bytes,
+        };
         let normalized = request.file_path.replace('\\', "/");
         let source = index
             .chunks
@@ -278,28 +282,35 @@ impl SearchEngine {
         let dimensions = index.metadata.dimensions;
         let source_start = source * dimensions;
         let source_vector = &index.vectors[source_start..source_start + dimensions];
-        let mut ranked =
-            rank_semantic(source_vector, &index.vectors, dimensions, request.top_k + 1)
-                .into_iter()
-                .filter(|position| *position != source)
-                .take(request.top_k)
-                .map(|position| {
-                    (
-                        position,
-                        quantized_cosine(
-                            source_vector,
-                            &index.vectors[position * dimensions..(position + 1) * dimensions],
-                        ),
-                    )
-                })
-                .collect::<Vec<_>>();
-        ranked.sort_by(|left, right| right.1.total_cmp(&left.1));
+        // Apply proximity before truncation: the first k+1 raw matches can all
+        // be neighbours, leaving no cross-file evidence to promote afterwards.
+        let scores = index
+            .vectors
+            .chunks_exact(dimensions)
+            .enumerate()
+            .map(|(position, vector)| {
+                if position == source {
+                    return f32::NEG_INFINITY;
+                }
+                let similarity = quantized_cosine(source_vector, vector);
+                if position.abs_diff(source) <= 2 && index.chunks[position].file_path == normalized
+                {
+                    similarity - 0.1
+                } else {
+                    similarity
+                }
+            })
+            .collect::<Vec<_>>();
+        let ranked = rank_scores(&scores, request.top_k.min(scores.len() - 1), false)
+            .into_iter()
+            .map(|i| (i, scores[i]))
+            .collect();
         response(
             &format!("Chunks related to {}:{}", request.file_path, request.line),
             ranked,
             &HashMap::new(),
             &index,
-            &root,
+            reader,
             request.max_snippet_lines,
         )
     }
@@ -308,7 +319,7 @@ impl SearchEngine {
         let value = source.to_string_lossy();
         if value.starts_with("https://") || value.starts_with("http://") {
             let remote = RemoteRepository::acquire(&value, &self.config.cache_dir)?;
-            Ok((remote.path, remote.identity))
+            Ok((canonical_source_root(&remote.path)?, remote.identity))
         } else {
             let root = canonical_source_root(source)?;
             let identity = root.to_string_lossy().into_owned();
@@ -327,6 +338,10 @@ fn validate_query(query: &str, top_k: usize) -> Result<()> {
     if query.trim().is_empty() {
         return Err(Error::InvalidRequest("query must not be empty".into()));
     }
+    validate_top_k(top_k)
+}
+
+fn validate_top_k(top_k: usize) -> Result<()> {
     if top_k == 0 || top_k > 100 {
         return Err(Error::InvalidRequest(
             "top_k must be between 1 and 100".into(),
@@ -353,7 +368,7 @@ fn strong_lexical_matches(
     lexical: &[Bm25Match],
     chunks: &[crate::Chunk],
     query: &str,
-    root: &Path,
+    reader: SourceReader<'_>,
     limit: usize,
 ) -> Result<Vec<(usize, f32)>> {
     let query_terms = tokenize(query).into_iter().collect::<HashSet<_>>();
@@ -366,7 +381,7 @@ fn strong_lexical_matches(
     for matched in lexical {
         let score_ratio = matched.score / top_score;
         let phrase = if matched.coverage >= 0.5 {
-            let content = indexed_chunk_text(&chunks[matched.document], root, &mut files)?;
+            let content = indexed_chunk_text(&chunks[matched.document], reader, &mut files)?;
             if path_penalty(&chunks[matched.document].file_path) < 0.5
                 || content.trim_start().starts_with("#[cfg(test)]")
             {
@@ -459,15 +474,14 @@ fn is_literal_query(query: &str) -> bool {
 
 fn indexed_chunk_text(
     chunk: &crate::Chunk,
-    root: &Path,
+    reader: SourceReader<'_>,
     files: &mut HashMap<String, String>,
 ) -> Result<String> {
     if !chunk.content.is_empty() {
         return Ok(chunk.content.clone());
     }
     if !files.contains_key(&chunk.file_path) {
-        let path = root.join(&chunk.file_path);
-        let source = std::fs::read_to_string(&path).map_err(|error| Error::io(&path, error))?;
+        let source = reader.text(&chunk.file_path)?;
         files.insert(chunk.file_path.clone(), source);
     }
     Ok(files[&chunk.file_path]
@@ -510,7 +524,7 @@ fn prioritize_evidence(
 
 fn normalize_content(content: &[ContentType]) -> Vec<ContentType> {
     let mut output = if content.is_empty() {
-        vec![ContentType::Code]
+        crate::types::WORKSPACE_CONTENT.to_vec()
     } else {
         content.to_vec()
     };
@@ -568,7 +582,7 @@ fn response(
     ranked: Vec<(usize, f32)>,
     anchors: &HashMap<usize, usize>,
     index: &LoadedIndex,
-    root: &Path,
+    reader: SourceReader<'_>,
     max_lines: Option<usize>,
 ) -> Result<SearchResponse> {
     Ok(SearchResponse {
@@ -584,8 +598,8 @@ fn response(
                     .copied()
                     .filter(|line| chunk.start_line <= *line && *line <= chunk.end_line);
                 let (start_line, content) = match anchor {
-                    Some(line) => (line, anchored_content(root, chunk, line, max_lines)?),
-                    None => (chunk.start_line, chunk_content(root, chunk, max_lines)?),
+                    Some(line) => (line, anchored_content(reader, chunk, line, max_lines)?),
+                    None => (chunk.start_line, chunk_content(reader, chunk, max_lines)?),
                 };
                 Ok(SearchResult {
                     file_path: chunk.file_path.clone(),
@@ -600,7 +614,7 @@ fn response(
 }
 
 fn anchored_content(
-    root: &Path,
+    reader: SourceReader<'_>,
     chunk: &crate::Chunk,
     anchor: usize,
     lines: Option<usize>,
@@ -618,11 +632,11 @@ fn anchored_content(
             .join("\n");
         return Ok(snippet(&from_anchor, lines));
     }
-    source_span(&root.join(&chunk.file_path), anchor, chunk.end_line, lines)
+    source_span(reader, &chunk.file_path, anchor, chunk.end_line, lines)
 }
 
 fn chunk_content(
-    root: &Path,
+    reader: SourceReader<'_>,
     chunk: &crate::Chunk,
     lines: Option<usize>,
 ) -> Result<Option<String>> {
@@ -633,7 +647,8 @@ fn chunk_content(
         return Ok(snippet(&chunk.content, lines));
     }
     source_span(
-        &root.join(&chunk.file_path),
+        reader,
+        &chunk.file_path,
         chunk.start_line,
         chunk.end_line,
         lines,
@@ -641,7 +656,8 @@ fn chunk_content(
 }
 
 fn source_span(
-    path: &Path,
+    reader: SourceReader<'_>,
+    path: &str,
     start: usize,
     end: usize,
     lines: Option<usize>,
@@ -649,7 +665,7 @@ fn source_span(
     if lines == Some(0) {
         return Ok(None);
     }
-    let source = std::fs::read_to_string(path).map_err(|error| Error::io(path, error))?;
+    let source = reader.text(path)?;
     let available = end.saturating_sub(start) + 1;
     let limit = lines.unwrap_or(available).min(available);
     Ok(Some(
@@ -714,6 +730,211 @@ mod tests {
         let engine =
             SearchEngine::with_embedder(SembleConfig::new(cache.path()), Arc::new(KeywordEmbedder));
         (source, cache, engine)
+    }
+
+    #[test]
+    #[ignore = "repeatable local and cold-index timing fixture"]
+    fn dense_definition_timings() {
+        let (source, cache, _) = fixture();
+        let body = (0..3000)
+            .map(|n| format!("const field_{n} = {n};\nfunction task_{n}() {{}}\n"))
+            .collect::<String>();
+        fs::write(source.path().join("dense.js"), &body).unwrap();
+        let chunk = crate::Chunk {
+            file_path: "dense.js".into(),
+            start_line: 1,
+            end_line: 6000,
+            language: None,
+            content: body,
+        };
+        let now = std::time::Instant::now();
+        let defs = crate::index::extract_definitions(&[chunk]);
+        let local = now.elapsed();
+        assert_eq!(defs.len(), 6000);
+        assert_eq!(defs[2999].line, 6000);
+        assert_eq!(defs[5999].line, 5999);
+        let mut config = SembleConfig::new(cache.path());
+        config.desired_chunk_bytes = 200_000;
+        let engine = SearchEngine::with_embedder(config, Arc::new(KeywordEmbedder));
+        let now = std::time::Instant::now();
+        engine.refresh(source.path(), &[]).unwrap();
+        let results = engine
+            .search(SearchRequest::new("task_2999", source.path()))
+            .unwrap();
+        assert!(!results.results.is_empty());
+        eprintln!(
+            "definition extraction: {local:?}; cold index + search: {:?}",
+            now.elapsed()
+        );
+    }
+
+    #[test]
+    fn related_rejects_excessive_result_counts_before_opening_the_index() {
+        let (source, _cache, engine) = fixture();
+        for top_k in [101, usize::MAX] {
+            let result = engine.find_related(FindRelatedRequest {
+                repo: source.path().into(),
+                file_path: "src/auth.rs".into(),
+                line: 1,
+                top_k,
+                max_snippet_lines: Some(1),
+                content: vec![],
+            });
+            assert!(
+                matches!(result, Err(Error::InvalidRequest(message)) if message.contains("top_k"))
+            );
+        }
+    }
+
+    #[test]
+    fn chinese_comment_matches_without_a_chinese_embedding_signal() {
+        let (source, _cache, engine) = fixture();
+        fs::write(
+            source.path().join("z.rs"),
+            "// 保留未完成检查点\nfn z() {}\n",
+        )
+        .unwrap();
+        let mut request = SearchRequest::new("检查点", source.path());
+        request.top_k = 1;
+        let hits = engine.search(request).unwrap().results;
+        assert_eq!(hits[0].file_path, "z.rs");
+        assert!(hits[0].content.as_deref().unwrap().contains("检查点"));
+    }
+
+    #[test]
+    fn fenced_document_examples_do_not_claim_code_symbol_definitions() {
+        let (source, _cache, engine) = fixture();
+        fs::write(
+            source.path().join("aardvark.md"),
+            "```rust\nfn aardvark() {}\n```\n",
+        )
+        .unwrap();
+        fs::write(source.path().join("z.rs"), "fn aardvark() {}\n").unwrap();
+        let mut request = SearchRequest::new("aardvark", source.path());
+        request.content = vec![ContentType::Docs, ContentType::Code];
+        let hits = engine.search(request).unwrap().results;
+        assert_eq!(hits[0].file_path, "z.rs");
+    }
+
+    #[test]
+    fn related_search_prefers_equal_evidence_in_another_file_over_adjacent_chunks() {
+        let (source, cache, _) = fixture();
+        let mut config = SembleConfig::new(cache.path());
+        config.desired_chunk_bytes = 38;
+        fs::write(
+            source.path().join("a.rs"),
+            "fn one() { auth(); }\nfn two() { auth(); }\nfn three() { auth(); }\n",
+        )
+        .unwrap();
+        fs::write(source.path().join("z.rs"), "fn four() { auth(); }\n").unwrap();
+        let engine = SearchEngine::with_embedder(config, Arc::new(KeywordEmbedder));
+        let hits = engine
+            .find_related(FindRelatedRequest {
+                repo: source.path().into(),
+                file_path: "a.rs".into(),
+                line: 1,
+                top_k: 1,
+                max_snippet_lines: Some(2),
+                content: vec![],
+            })
+            .unwrap()
+            .results;
+        assert_ne!(hits[0].file_path, "a.rs");
+    }
+
+    #[test]
+    fn path_and_parent_headings_retrieve_the_original_passage_after_reopening() {
+        let (source, cache, _) = fixture();
+        fs::write(
+            source.path().join("a.md"),
+            "# Other\n## Steps\nAdd the receipt for scheduled service.\n",
+        )
+        .unwrap();
+        fs::write(
+            source.path().join("zeppelin.md"),
+            "# 归档\n## Steps\nAdd the receipt for scheduled service.\n",
+        )
+        .unwrap();
+        let mut config = SembleConfig::new(cache.path());
+        config.desired_chunk_bytes = 42;
+        for _ in 0..2 {
+            let engine = SearchEngine::with_embedder(config.clone(), Arc::new(KeywordEmbedder));
+            for query in ["归档 receipt", "zeppelin receipt"] {
+                let mut request = SearchRequest::new(query, source.path());
+                request.content = vec![ContentType::Docs];
+                request.top_k = 1;
+                let hit = engine.search(request).unwrap().results.remove(0);
+                assert_eq!(hit.file_path, "zeppelin.md", "{query}");
+                assert!(
+                    hit.content.as_deref().unwrap().contains("Add the receipt"),
+                    "{query}: {hit:?}"
+                );
+                assert!(!hit.content.as_deref().unwrap().contains("path:"));
+            }
+        }
+    }
+
+    #[test]
+    fn cached_snippets_respect_the_readers_file_size_limit() {
+        let (source, cache, engine) = fixture();
+        engine.refresh(source.path(), &[]).unwrap();
+        let mut config = SembleConfig::new(cache.path());
+        config.max_file_bytes = 64;
+        let engine = SearchEngine::with_embedder(config, Arc::new(KeywordEmbedder));
+        engine.prepare(source.path(), &[]).unwrap();
+        fs::write(source.path().join("src/auth.rs"), "x".repeat(65)).unwrap();
+        let result = engine.search(SearchRequest::new("authenticate_request", source.path()));
+        assert!(matches!(result, Err(Error::InvalidRequest(message)) if message.contains("64")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cached_snippets_reject_a_parent_redirected_outside_the_workspace() {
+        let (source, cache, engine) = fixture();
+        engine.refresh(source.path(), &[]).unwrap();
+        drop(engine);
+        let engine =
+            SearchEngine::with_embedder(SembleConfig::new(cache.path()), Arc::new(KeywordEmbedder));
+        engine.prepare(source.path(), &[]).unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        fs::write(outside.path().join("auth.rs"), "outside").unwrap();
+        fs::remove_dir_all(source.path().join("src")).unwrap();
+        std::os::unix::fs::symlink(outside.path(), source.path().join("src")).unwrap();
+        let result = engine.search(SearchRequest::new("authenticate_request", source.path()));
+        assert!(matches!(result, Err(Error::UnsafePath(_))));
+    }
+
+    #[test]
+    fn a_prepared_symbol_lookup_needs_no_embedding_model() {
+        struct IndexFixture;
+
+        impl Embedder for IndexFixture {
+            fn id(&self) -> &str {
+                "minishlab/potion-code-16M-v2"
+            }
+
+            fn dimensions(&self) -> usize {
+                256
+            }
+
+            fn encode(&self, texts: &[String]) -> Result<Vec<Vec<f32>>> {
+                Ok(vec![vec![0.0; self.dimensions()]; texts.len()])
+            }
+        }
+
+        let (source, cache, _) = fixture();
+        let config = SembleConfig::new(cache.path());
+        SearchEngine::with_embedder(config.clone(), Arc::new(IndexFixture))
+            .refresh(source.path(), &[])
+            .unwrap();
+        let engine = SearchEngine::with_default_model(config);
+        engine.refresh(source.path(), &[]).unwrap();
+        let results = engine
+            .search(SearchRequest::new("authenticate_request", source.path()))
+            .unwrap()
+            .results;
+        assert_eq!(results[0].file_path, "src/auth.rs");
+        assert!(!cache.path().join("models").exists());
     }
 
     #[test]
@@ -805,7 +1026,7 @@ mod tests {
             "// ZWorker.run AReporter.run\nexport const description = 'ZWorker.run';\n",
         )
         .unwrap();
-        engine.prepare(source.path(), &[ContentType::Code]).unwrap();
+        engine.prepare(source.path(), &[]).unwrap();
         drop(engine);
         let reopened =
             SearchEngine::with_embedder(SembleConfig::new(cache.path()), Arc::new(KeywordEmbedder));
@@ -1183,7 +1404,7 @@ mod tests {
             "pub struct Isolated {\n    id: u32,\n}\n",
         )
         .unwrap();
-        engine.prepare(source.path(), &[ContentType::Code]).unwrap();
+        engine.prepare(source.path(), &[]).unwrap();
         assert_eq!(
             paths(&engine, source.path(), "Isolated", 2),
             ["src/isolated.rs", "src/attempt.rs"]
@@ -1298,9 +1519,7 @@ mod tests {
         let mut config = SembleConfig::new(cache.path());
         config.desired_chunk_bytes = 120;
         let prepared = SearchEngine::with_embedder(config.clone(), Arc::new(KeywordEmbedder));
-        prepared
-            .prepare(source.path(), &[ContentType::Code])
-            .unwrap();
+        prepared.prepare(source.path(), &[]).unwrap();
         drop(prepared);
         for engine in [
             SearchEngine::with_embedder(config.clone(), Arc::new(KeywordEmbedder)),

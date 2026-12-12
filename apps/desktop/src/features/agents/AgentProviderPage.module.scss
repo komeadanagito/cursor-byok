@@ -62,10 +62,20 @@
 
 .providerMain {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
   min-width: 0;
   flex: 1;
+}
+
+.providerIcon {
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
 }
 
 .initialDot {
@@ -85,8 +95,9 @@
 .providerCopy {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   min-width: 0;
+  flex: 1;
 
   small {
     color: var(--vscode-descriptionForeground);
@@ -100,18 +111,32 @@
 .providerTitleRow {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 8px;
+  min-height: 22px;
+  min-width: 0;
 
   strong {
     font-size: type.$font-size-base;
     font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
+}
+
+.modelTagRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .officialTag {
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
+  white-space: nowrap;
   height: 19px;
   padding: 0 7px;
   border-radius: var(--q-radius-pill);
@@ -124,6 +149,8 @@
 .planTag {
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
+  white-space: nowrap;
   height: 19px;
   padding: 0 7px;
   border-radius: var(--q-radius-pill);
@@ -137,6 +164,8 @@
 .balanceTag {
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
+  white-space: nowrap;
   height: 19px;
   padding: 0 8px;
   border-radius: var(--q-radius-pill);
@@ -152,7 +181,14 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
-  margin-top: 6px;
+  min-height: 20px;
+  margin-top: 2px;
+}
+
+.quotaPlaceholder {
+  font-size: type.$font-size-2xs;
+  color: var(--vscode-descriptionForeground);
+  opacity: 0.72;
 }
 
 .quotaPill {

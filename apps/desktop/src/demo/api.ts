@@ -141,7 +141,21 @@ let proxySettings: ProxySettings = {
 };
 let tabSettings: TabSettings = { mode: "public", address: "" };
 let desktopSettings: DesktopSettings = { silent_start: false, show_dock_icon: true, language: "" };
-let storage: StatisticsStorage = { call_count: calls.length, trace_count: calls.length };
+let storage: StatisticsStorage = {
+  data_dir: "~/.cursor-byok-v3",
+  call_count: calls.length,
+  detailed_call_count: Math.max(1, Math.floor(calls.length / 2)),
+  trace_count: calls.length,
+  conversation_count: 24,
+  database_bytes: 312_475_648,
+  free_bytes: 6_291_456,
+  detail_bytes: 248_512_512,
+  conversation_bytes: 28_311_552,
+  summary_bytes: 29_360_128,
+  cache_bytes: 8_388_608,
+  log_bytes: 2_621_440,
+  plugin_bytes: 98_566_144,
+};
 
 export function installDemoApi() {
   const nativeFetch = window.fetch.bind(window);
@@ -253,6 +267,32 @@ export function installDemoApi() {
       detailed = Boolean((body as { detailed?: unknown } | null)?.detailed);
       return json({ detailed });
     }
+    if (path === "/desktop/open-data-dir" && method === "POST") return empty();
+    if (path === "/settings/storage/compact" && method === "POST") {
+      const reclaimed = storage.free_bytes;
+      storage = {
+        ...storage,
+        database_bytes: Math.max(0, storage.database_bytes - reclaimed),
+        free_bytes: 0,
+      };
+      return json({
+        before_bytes: storage.database_bytes + reclaimed,
+        after_bytes: storage.database_bytes,
+        reclaimed_bytes: reclaimed,
+      });
+    }
+    if (path === "/settings/storage/retention") {
+      return json({ policy: "90_days", custom_days: 90 });
+    }
+    if (path === "/settings/minimal-mode") {
+      return json({ enabled: false });
+    }
+    if (path === "/settings/cache-warmup") {
+      return json({ enabled: false });
+    }
+    if (path === "/settings/local-run") {
+      return json({ auto_allow_ssh_hosts: [], known_ssh_hosts: [] });
+    }
     if (path === "/settings/vision") {
       if (method === "PUT") visionSettings = body as VisionSettings;
       return json(visionSettings);
@@ -270,8 +310,35 @@ export function installDemoApi() {
     if (path === "/settings/storage/statistics" && method === "GET") return json(storage);
     if (path === "/settings/storage/statistics") {
       const scope = (body as { scope?: string } | null)?.scope ?? "details";
-      storage = scope === "all" ? { call_count: 0, trace_count: 0 } : storage;
-      return json(storage);
+      let reclaimed_bytes = 0;
+      if (scope === "cache") {
+        reclaimed_bytes = storage.cache_bytes;
+        storage = { ...storage, cache_bytes: 0 };
+      } else if (scope === "all") {
+        reclaimed_bytes = storage.detail_bytes + storage.free_bytes + storage.cache_bytes + Math.floor(storage.summary_bytes * 0.6);
+        const remainingSummary = Math.max(4_194_304, storage.summary_bytes - Math.floor(storage.summary_bytes * 0.6));
+        storage = {
+          ...storage,
+          call_count: 0,
+          detailed_call_count: 0,
+          trace_count: 0,
+          detail_bytes: 0,
+          free_bytes: 0,
+          summary_bytes: remainingSummary,
+          database_bytes: storage.conversation_bytes + remainingSummary,
+          cache_bytes: 0,
+        };
+      } else {
+        reclaimed_bytes = storage.detail_bytes + storage.free_bytes;
+        storage = {
+          ...storage,
+          detailed_call_count: 0,
+          detail_bytes: 0,
+          free_bytes: 0,
+          database_bytes: storage.conversation_bytes + storage.summary_bytes,
+        };
+      }
+      return json({ storage, reclaimed_bytes });
     }
     if (path === "/settings/proxy" && method === "GET") return json(proxySettings);
     if (path === "/settings/proxy") {

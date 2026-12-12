@@ -1,4 +1,5 @@
 //! Renders Tool calls and results as Cursor Tool cards.
+use crate::cursor::tools::normalized;
 use serde_json::Value;
 
 use crate::{
@@ -266,6 +267,18 @@ pub fn render_tool_call(call: &ToolCall, completed: bool) -> Result<pb::ToolCall
             })),
         });
     }
+    if crate::cursor::tools::devtools::is_local_run_call(call) {
+        let timestamp = now_ms();
+        return Ok(pb::ToolCall {
+            hook_additional_contexts: Vec::new(),
+            tool_call_id: Some(call.call_id.clone()),
+            started_at_ms: Some(timestamp),
+            completed_at_ms: completed.then_some(timestamp),
+            tool: Some(pb::tool_call::Tool::ShellToolCall(
+                crate::cursor::tools::devtools::local_run_shell_call(call, None),
+            )),
+        });
+    }
     let mut output = tool_placeholder(&call.name, &call.call_id)?;
     let timestamp = now_ms();
     output.started_at_ms = Some(timestamp);
@@ -390,18 +403,34 @@ pub fn render_tool_call(call: &ToolCall, completed: bool) -> Result<pb::ToolCall
             })
         }
         Some(pb::tool_call::Tool::McpToolCall(tool)) => {
-            tool.description = optional("description");
+            let server = string("server");
+            let name = optional("toolName").unwrap_or_default();
+            let raw_args = call.arguments.get("arguments").and_then(Value::as_object);
+            let card = crate::cursor::tools::devtools::card_presentation(&server, &name, raw_args);
+            let (display_name, tool_name, args, description) = match card {
+                Some(card) => (
+                    card.display_name,
+                    card.tool_name,
+                    codec::json_object_to_prost(&card.args),
+                    Some(card.description),
+                ),
+                None => (
+                    name.clone(),
+                    name,
+                    raw_args
+                        .map(codec::json_object_to_prost)
+                        .unwrap_or_default(),
+                    optional("description"),
+                ),
+            };
+            tool.description = description;
             tool.args = Some(pb::McpArgs {
-                name: optional("toolName").unwrap_or_default(),
-                args: call
-                    .arguments
-                    .get("arguments")
-                    .and_then(Value::as_object)
-                    .map(codec::json_object_to_prost)
-                    .unwrap_or_default(),
+                name: display_name,
+                args,
                 tool_call_id: call.call_id.clone(),
-                tool_name: optional("toolName").unwrap_or_default(),
-                server_identifier: string("server"),
+                provider_identifier: server.clone(),
+                tool_name,
+                server_identifier: server,
                 ..Default::default()
             });
         }
@@ -545,14 +574,6 @@ fn execution_environment(value: Option<&str>) -> i32 {
         Some("local") | None => pb::SubagentExecutionEnvironment::Local as i32,
         Some(_) => pb::SubagentExecutionEnvironment::Unspecified as i32,
     }
-}
-
-fn normalized(value: &str) -> String {
-    value
-        .chars()
-        .filter(|character| character.is_ascii_alphanumeric())
-        .flat_map(char::to_lowercase)
-        .collect()
 }
 
 fn now_ms() -> u64 {

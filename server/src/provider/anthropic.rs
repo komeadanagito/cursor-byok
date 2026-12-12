@@ -364,7 +364,19 @@ fn apply_model(body: &mut Value, model: &crate::model::ModelSpec) -> Result<()> 
 }
 
 fn merge_usage(total: &mut Usage, update: Usage) {
-    merge_usage_field(&mut total.input_tokens, update.input_tokens);
+    // Official Anthropic streams omit `input_tokens` from `message_delta`,
+    // whereas Anthropic-compatible gateways (e.g. Zhipu / zcode) send a rough
+    // pre-call estimate in `message_start` and the authoritative uncached
+    // `input_tokens` alongside `cache_read_input_tokens` in `message_delta`.
+    // Replace the earlier estimate when a later event reports `input_tokens`,
+    // unless it is a bare 0 placeholder without any cache breakdown.
+    let update_has_cache = update.cache_read_tokens.unwrap_or_default() > 0
+        || update.cache_write_tokens.unwrap_or_default() > 0;
+    if let Some(input) = update.input_tokens {
+        if input > 0 || update_has_cache || total.input_tokens.is_none() {
+            total.input_tokens = Some(input);
+        }
+    }
     merge_usage_field(&mut total.output_tokens, update.output_tokens);
     merge_usage_field(&mut total.total_tokens, update.total_tokens);
     merge_usage_field(&mut total.cache_read_tokens, update.cache_read_tokens);
@@ -1219,5 +1231,82 @@ mod tests {
         assert_eq!(usage.context_input_tokens, Some(100_766));
         assert_eq!(usage.output_tokens, Some(191));
         assert_eq!(usage.total_tokens, Some(100_957));
+    }
+
+    #[test]
+    fn message_delta_uncached_input_replaces_message_start_estimate() {
+        let mut usage = Usage::default();
+        merge_usage(
+            &mut usage,
+            anthropic_usage(&serde_json::json!({
+                "input_tokens": 4483,
+                "output_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "cache_creation_input_tokens": 0
+            })),
+        );
+        merge_usage(
+            &mut usage,
+            anthropic_usage(&serde_json::json!({
+                "input_tokens": 17,
+                "output_tokens": 3,
+                "cache_read_input_tokens": 5440
+            })),
+        );
+
+        assert_eq!(usage.input_tokens, Some(17));
+        assert_eq!(usage.cache_read_tokens, Some(5440));
+        assert_eq!(usage.context_input_tokens, Some(5457));
+        assert_eq!(usage.output_tokens, Some(3));
+        assert_eq!(usage.total_tokens, Some(5460));
+    }
+
+    #[test]
+    fn message_delta_zero_uncached_input_with_cache_hit_replaces_estimate() {
+        let mut usage = Usage::default();
+        merge_usage(
+            &mut usage,
+            anthropic_usage(&serde_json::json!({
+                "input_tokens": 4483,
+                "output_tokens": 0,
+                "cache_read_input_tokens": 0
+            })),
+        );
+        merge_usage(
+            &mut usage,
+            anthropic_usage(&serde_json::json!({
+                "input_tokens": 0,
+                "output_tokens": 3,
+                "cache_read_input_tokens": 5457
+            })),
+        );
+
+        assert_eq!(usage.input_tokens, Some(0));
+        assert_eq!(usage.cache_read_tokens, Some(5457));
+        assert_eq!(usage.context_input_tokens, Some(5457));
+    }
+
+    #[test]
+    fn message_delta_bare_zero_input_without_cache_preserves_message_start_input() {
+        let mut usage = Usage::default();
+        merge_usage(
+            &mut usage,
+            anthropic_usage(&serde_json::json!({
+                "input_tokens": 414,
+                "output_tokens": 0,
+                "cache_read_input_tokens": 100_352
+            })),
+        );
+        merge_usage(
+            &mut usage,
+            anthropic_usage(&serde_json::json!({
+                "input_tokens": 0,
+                "output_tokens": 50
+            })),
+        );
+
+        assert_eq!(usage.input_tokens, Some(414));
+        assert_eq!(usage.cache_read_tokens, Some(100_352));
+        assert_eq!(usage.context_input_tokens, Some(100_766));
     }
 }

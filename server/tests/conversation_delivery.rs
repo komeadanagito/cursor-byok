@@ -383,6 +383,80 @@ async fn finished_background_subagents_leave_the_backgrounded_state_in_the_woken
 }
 
 #[tokio::test]
+async fn a_completion_without_subagent_id_recovers_the_run_identity_from_the_checkpoint() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    provider.push(stop_response("model-call", "followed up"));
+    let registry = delivery_registry(store, &provider);
+    let handle = registry
+        .get_or_create("idless-completion-request")
+        .await
+        .unwrap();
+    let mut completion = subagent_completion("child", "task-call");
+    completion.subagent_id = None;
+    let (checkpoint, _) = drive_completion(
+        &handle,
+        completions_run(
+            "idless-parent-run",
+            backgrounded_state(&[("task-call", "child")]),
+            vec![completion],
+        ),
+    )
+    .await;
+
+    let requests = provider.requests();
+    assert_eq!(
+        requests.len(),
+        1,
+        "a missing subagent_id must not fail the parent Run"
+    );
+    let history = serde_json::to_string(&requests[0].history).unwrap();
+    assert!(
+        history.contains("agent_id: child"),
+        "the checkpoint identity must fill the notification: {history}"
+    );
+    assert_eq!(
+        checkpoint.subagent_runs_by_parent_tool_call_id["task-call"].status(),
+        pb::SubagentRunStatus::Success
+    );
+}
+
+#[tokio::test]
+async fn a_completion_without_any_recoverable_identity_still_reaches_the_parent() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    provider.push(stop_response("model-call", "followed up"));
+    let registry = delivery_registry(store, &provider);
+    let handle = registry
+        .get_or_create("unmatched-completion-request")
+        .await
+        .unwrap();
+    let mut completion = subagent_completion("orphan-child", "unknown-call");
+    completion.subagent_id = None;
+    let (checkpoint, _) = drive_completion(
+        &handle,
+        completions_run(
+            "unmatched-parent-run",
+            backgrounded_state(&[("other-call", "child")]),
+            vec![completion],
+        ),
+    )
+    .await;
+
+    let requests = provider.requests();
+    assert_eq!(
+        requests.len(),
+        1,
+        "an unmatched completion must be delivered instead of failing the parent Run"
+    );
+    assert_eq!(
+        checkpoint.subagent_runs_by_parent_tool_call_id["other-call"].status(),
+        pb::SubagentRunStatus::Backgrounded,
+        "an unrecovered completion must not settle an unrelated run"
+    );
+}
+
+#[tokio::test]
 async fn only_the_finished_subagent_run_is_settled() {
     let mut progress = subagent_completion("in-progress", "progress-call");
     progress.reason = pb::BackgroundTaskCompletionReason::TaskProgress as i32;

@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api, pluginText, type CommitSettingsView } from "../../shared/api";
+import { api, type CommitSettingsView } from "../../shared/api";
 import { commitPromptLocale } from "../../i18n/runtime";
 import { useI18n } from "../../i18n/store";
 import { useAppStore } from "../../shared/store/appStore";
 import { Button } from "../../shared/ui/Button";
 import { Modal } from "../../shared/ui/Modal";
 import { ModelSelect, type ModelSelectOption } from "../../shared/ui/ModelSelect";
-import { flatColorOrganizationIcon, providerIcon } from "../../shared/ui/icons";
+import { providerIcon } from "../../shared/ui/icons";
 import { modelLogo } from "../../shared/utils/brandIcons";
 import { TitledCard } from "../../shared/ui/TitledCard";
 import { useMessage } from "../../shared/ui/message";
 import controls from "../../shared/ui/Controls.module.scss";
 import { modelProviderName } from "../../shared/utils/modelProvider";
+import { pluginModelOptions } from "../../shared/utils/pluginModelOptions";
 import styles from "./CommitSettingsCard.module.scss";
 
 function errorText(cause: unknown) {
@@ -71,21 +72,9 @@ export function CommitSettingsCard() {
         icon: providerIcon,
       });
     }
-    for (const plugin of plugins) {
-      for (const provider of plugin.providers) {
-        if (!provider.configured) continue;
-        const group = pluginText(provider.displayName, locale) || plugin.name;
-        for (const model of provider.models.filter((model) => model.enabled)) {
-          seen.add(model.id);
-          options.push({
-            value: model.id,
-            label: model.displayName,
-            group,
-            iconSrc: model.icon || undefined,
-            icon: model.icon ? undefined : flatColorOrganizationIcon,
-          });
-        }
-      }
+    for (const option of pluginModelOptions(plugins, locale)) {
+      seen.add(option.value);
+      options.push(option);
     }
     if (view?.model_id && !seen.has(view.model_id)) {
       options.push({ value: view.model_id, label: view.model_id, group: "Grok Build" });
@@ -173,12 +162,12 @@ export function CommitSettingsCard() {
     </div>
   ) : (
     <div className={styles.actionGroup}>
-      <button type="button" className={styles.textButton} disabled={!view} onClick={openPrompt}>
+      <Button size="small" disabled={!view} onClick={openPrompt}>
         {t("提示词设置")}
-      </button>
-      <button type="button" className={styles.textButton} disabled={!view} onClick={editModel}>
+      </Button>
+      <Button size="small" disabled={!view} onClick={editModel}>
         {t("编辑")}
-      </button>
+      </Button>
     </div>
   );
 

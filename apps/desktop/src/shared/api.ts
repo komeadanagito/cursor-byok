@@ -187,11 +187,27 @@ export interface ExternalApiSettings {
 export type ExternalApiView = ExternalApiSettings & { base_url: string | null };
 
 export interface StatisticsStorage {
+  data_dir: string | null;
   call_count: number;
+  detailed_call_count: number;
   trace_count: number;
+  conversation_count: number;
+  database_bytes: number;
+  free_bytes: number;
+  detail_bytes: number;
+  conversation_bytes: number;
+  summary_bytes: number;
+  cache_bytes: number;
+  log_bytes: number;
+  plugin_bytes: number;
 }
 
-export type StatisticsStorageScope = "details" | "all";
+export type StatisticsStorageScope = "details" | "cache" | "all";
+
+export interface ClearStorageResult {
+  storage: StatisticsStorage;
+  reclaimed_bytes: number;
+}
 
 export type ProxyMode = "default" | "custom";
 
@@ -277,7 +293,7 @@ export interface PairingQr {
   svg: string;
 }
 
-export type AgentId = "claude_code" | "codex";
+export type AgentId = "claude_code" | "codex" | "antigravity";
 export type AgentMode = "direct" | "gateway";
 
 export interface ClaudeModelSlot {
@@ -306,6 +322,7 @@ export interface AgentProvider {
   id: string;
   name: string;
   is_official: boolean;
+  plugin_id: string;
   base_url: string;
   api_key: string;
   auth_field: string;
@@ -323,6 +340,7 @@ export interface AgentProvider {
 export interface UpsertAgentProviderInput {
   id: string;
   name: string;
+  plugin_id?: string;
   base_url: string;
   api_key: string;
   auth_field: string;
@@ -350,6 +368,26 @@ export interface AgentStatus {
   config_path: string | null;
   live_model: string | null;
   live_base_url: string | null;
+}
+
+export type CliToolId = "cursor" | "claude_code" | "codex" | "antigravity";
+
+export interface CliToolStatus {
+  id: CliToolId;
+  installed: boolean;
+  binary_path: string | null;
+  installed_version: string | null;
+  latest_version: string | null;
+  update_available: boolean;
+  can_update: boolean;
+  install_hint: string | null;
+  download_url: string | null;
+  error: string | null;
+}
+
+export interface CliToolUpdateResult {
+  status: CliToolStatus;
+  output: string;
 }
 
 export interface AgentToolSnapshot {
@@ -696,6 +734,43 @@ export interface CallDetail {
   } | null;
 }
 
+export interface CallPageQuery {
+  limit?: number;
+  offset?: number;
+  status?: string;
+  model?: string;
+  error_kind?: string;
+  q?: string;
+  from_ms?: number;
+  to_ms?: number;
+}
+
+export type RetentionPolicy = "90_days" | "180_days" | "unlimited" | "custom";
+
+export interface RetentionSettings {
+  policy: RetentionPolicy;
+  custom_days: number;
+}
+
+export interface StorageCompaction {
+  before_bytes: number;
+  after_bytes: number;
+  reclaimed_bytes: number;
+}
+
+export interface LocalRunSettingsView {
+  auto_allow_ssh_hosts: string[];
+  known_ssh_hosts: string[];
+}
+
+export interface MinimalModeSettings {
+  enabled: boolean;
+}
+
+export interface CacheWarmupSettings {
+  enabled: boolean;
+}
+
 const packagedDesktop = "__TAURI_INTERNALS__" in window
   || window.location.protocol === "tauri:"
   || window.location.hostname === "tauri.localhost";
@@ -799,7 +874,23 @@ export const api = {
   antigravityConfig: () => request<AntigravitySnapshot>("/agents/antigravity/config"),
   saveAntigravityConfig: (input: { config_json: string; default_model: string }) =>
     request<AntigravitySnapshot>("/agents/antigravity/config", { method: "PUT", body: JSON.stringify(input) }),
-  calls: () => request<LlmCall[]>("/llm-calls?limit=500"),
+  cliToolStatus: (id: CliToolId, checkLatest = true) =>
+    request<CliToolStatus>(`/agents/${encodeURIComponent(id)}/cli-status?check_latest=${checkLatest ? "true" : "false"}`),
+  updateCliTool: (id: CliToolId) =>
+    request<CliToolUpdateResult>(`/agents/${encodeURIComponent(id)}/cli-update`, { method: "POST" }),
+  calls: (query?: CallPageQuery) => {
+    const params = new URLSearchParams();
+    params.set("limit", String(query?.limit ?? 500));
+    if (query?.offset) params.set("offset", String(query.offset));
+    if (query?.status && query.status !== "all") params.set("status", query.status);
+    if (query?.model) params.set("model", query.model);
+    if (query?.error_kind) params.set("error_kind", query.error_kind);
+    if (query?.q) params.set("q", query.q);
+    if (query?.from_ms !== undefined) params.set("from_ms", String(query.from_ms));
+    if (query?.to_ms !== undefined) params.set("to_ms", String(query.to_ms));
+    return request<LlmCall[]>(`/llm-calls?${params.toString()}`);
+  },
+  callDiagnosticUrl: (id: string) => `${API_ROOT}/llm-calls/${encodeURIComponent(id)}/diagnostic`,
   remote: () => request<RemoteStatus>("/remote"),
   setRemote: (enabled: boolean) => request<RemoteStatus>("/remote", { method: "PUT", body: JSON.stringify({ enabled }) }),
   loginRemoteWebTunnel: (input: { server_url: string; email: string; password: string }) =>
@@ -817,6 +908,7 @@ export const api = {
     await request<void>("/desktop/open-external-url", { method: "POST", body: JSON.stringify({ url: url.toString() }) });
   },
   openExternalUrl: (url: string) => request<void>("/desktop/open-external-url", { method: "POST", body: JSON.stringify({ url }) }),
+  openDataDirectory: () => request<void>("/desktop/open-data-dir", { method: "POST" }),
   observability: () => request<{ detailed: boolean }>("/settings/observability"),
   setObservability: (detailed: boolean) => request<{ detailed: boolean }>("/settings/observability", { method: "PUT", body: JSON.stringify({ detailed }) }),
   ports: () => request<PortSettings>("/settings/ports"),
@@ -824,7 +916,16 @@ export const api = {
   externalApiSettings: () => request<ExternalApiView>("/settings/external-api"),
   setExternalApiSettings: (settings: ExternalApiSettings) => request<ExternalApiView>("/settings/external-api", { method: "PUT", body: JSON.stringify(settings) }),
   statisticsStorage: () => request<StatisticsStorage>("/settings/storage/statistics"),
-  clearStatisticsStorage: (scope: StatisticsStorageScope) => request<StatisticsStorage>("/settings/storage/statistics", { method: "DELETE", body: JSON.stringify({ scope }) }),
+  clearStatisticsStorage: (scope: StatisticsStorageScope) => request<ClearStorageResult>("/settings/storage/statistics", { method: "DELETE", body: JSON.stringify({ scope }) }),
+  compactStorage: () => request<StorageCompaction>("/settings/storage/compact", { method: "POST" }),
+  retentionSettings: () => request<RetentionSettings>("/settings/storage/retention"),
+  setRetentionSettings: (settings: RetentionSettings) => request<RetentionSettings>("/settings/storage/retention", { method: "PUT", body: JSON.stringify(settings) }),
+  minimalModeSettings: () => request<MinimalModeSettings>("/settings/minimal-mode"),
+  setMinimalModeSettings: (settings: MinimalModeSettings) => request<MinimalModeSettings>("/settings/minimal-mode", { method: "PUT", body: JSON.stringify(settings) }),
+  cacheWarmupSettings: () => request<CacheWarmupSettings>("/settings/cache-warmup"),
+  setCacheWarmupSettings: (settings: CacheWarmupSettings) => request<CacheWarmupSettings>("/settings/cache-warmup", { method: "PUT", body: JSON.stringify(settings) }),
+  localRunSettings: () => request<LocalRunSettingsView>("/settings/local-run"),
+  setLocalRunSettings: (settings: { auto_allow_ssh_hosts: string[] }) => request<LocalRunSettingsView>("/settings/local-run", { method: "PUT", body: JSON.stringify(settings) }),
   proxySettings: () => request<ProxySettings>("/settings/proxy"),
   setProxySettings: (settings: ProxySettingsInput) => request<ProxySettings>("/settings/proxy", { method: "PUT", body: JSON.stringify(settings) }),
   tabSettings: () => request<TabSettings>("/settings/tab"),

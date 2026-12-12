@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Grok Build DevTools Bridge",
+  "description": "Lets Grok Build, through BYOK on this computer, use the pages it puts in Chrome's blue Grok Build group.",
+  "version": "0.3.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsaP6CcyvwFOeVYE0JrA+a15B8rzqxURV9L27RBCY4tSzZLgwwj9De1RywbYu3y/5XIoA1fhe2zzmAN3lbOyzfBvG9gqLeTGNLp9qBA+meSHpY/FYDYahVtmOCDtpybsXECdDuLFXc/By85lp5TyiurnGdMPaM3QQUPZGSlTeul1J7zC9M3vZlnFDL+4lrNO/RVgEX9fc9wICGb6g2EoHhxWQiELSI64y9roCNMPh6m4bVJ9WVGzxJWRp8gCAIBWRjHfnMGdg6FaBDH5Rcx78wMPFAy+Xxvz89pPOCfWsv2CWb8Z1sHGQjZNy991FpIvdoAFFTd9fEHRgmNmpvfNeqQIDAQAB",
+  "minimum_chrome_version": "120",
+  "permissions": ["alarms", "debugger", "nativeMessaging", "storage", "tabGroups", "tabs"],
+  "host_permissions": ["http://127.0.0.1/*", "http://[::1]/*"],
+  "background": {"service_worker": "background.js", "type": "module"},
+  "action": {"default_popup": "popup.html"}
+}

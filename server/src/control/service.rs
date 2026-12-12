@@ -15,16 +15,17 @@ use url::Url;
 use crate::{
     local_app::CursorHarness,
     model::{
-        ContentPart, CursorRunTraceArtifact, CursorRunTraceSummary, LlmCallRequest,
-        LlmCallResponseChunk, LlmCallSummary, ModelConfig, ModelConfigInput, ModelInvocation,
-        ModelPrice, ModelPriceEntry, ModelRequest, ModelSpec, ModelType, Overview,
+        ContentPart, CredentialRedactor, CursorRunTraceArtifact, CursorRunTraceSummary,
+        LlmCallRequest, LlmCallResponseChunk, LlmCallSummary, ModelConfig, ModelConfigInput,
+        ModelInvocation, ModelPrice, ModelPriceEntry, ModelRequest, ModelSpec, ModelType, Overview,
         ProjectedContent, ProjectedMessage, PromptSpec, ProviderType, Role,
     },
     plugin::{PluginDescriptor, PluginRegistry, PluginRuntime, PluginRuntimeStatus},
     provider::{is_valid_response_event, ModelEvent, Provider},
     store::{
-        CommitSettings, DesktopSettings, ExternalApiSettings, PortSettings, ProxySettings,
-        ProxySettingsInput, StatisticsStorage, Store, TabSettings,
+        ClearStorageResult, CommitSettings, DesktopSettings, ExternalApiSettings, PortSettings,
+        ProxySettings, ProxySettingsInput, StatisticsStorage, StatisticsStorageScope, Store,
+        TabSettings,
     },
     Error, Result,
 };
@@ -691,61 +692,104 @@ impl ControlService {
         })
     }
 
-    pub async fn calls(&self, limit: i64) -> Result<Vec<CallSummary>> {
-        let mut calls = self
+    pub(super) async fn calls(&self, query: &super::calls::CallQuery) -> Result<Vec<CallSummary>> {
+        let calls = self
             .store
-            .llm_calls(limit)
-            .await?
+            .llm_call_page(
+                (query.limit, query.offset),
+                query.from_ms.unwrap_or(i64::MIN)..=query.to_ms.unwrap_or(i64::MAX),
+                &query.status,
+                query
+                    .model
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty()),
+                query
+                    .error_kind
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty()),
+                query
+                    .q
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty()),
+            )
+            .await?;
+        let redactor = self.call_redactor(None).await?;
+        Ok(calls
             .into_iter()
-            .map(|call| {
-                let route = call_route(&call.run_id);
-                CallSummary {
-                    call,
-                    call_kind: "provider_llm",
-                    route,
-                }
+            .map(|mut call| {
+                scrub_call_summary(&mut call, &redactor);
+                call_summary(call)
             })
-            .collect::<Vec<_>>();
-        calls.extend(
-            self.store
-                .official_cursor_traces(limit)
-                .await?
-                .into_iter()
-                .map(official_call),
-        );
-        calls.sort_by_key(|call| std::cmp::Reverse(call.call.created_at_ms));
-        calls.truncate(limit.clamp(1, 500) as usize);
-        Ok(calls)
+            .collect())
     }
 
     pub async fn call(&self, call_id: &str) -> Result<CallDetail> {
-        if let Some(call) = self.store.llm_call(call_id).await? {
-            let cursor_trace = self.cursor_trace_detail(&call.run_id).await?;
-            let route = call_route(&call.run_id);
-            return Ok(CallDetail {
-                request: self.store.llm_call_request(call_id).await?,
-                response_chunks: self.store.llm_call_chunks(call_id).await?,
-                call: CallSummary {
-                    call,
-                    call_kind: "provider_llm",
-                    route,
-                },
-                cursor_trace,
-            });
-        }
-        let request_id = call_id.strip_prefix("cursor:").unwrap_or(call_id);
-        let trace = self
+        let mut call = self
             .store
-            .cursor_trace(request_id)
+            .diagnostic_call(call_id)
             .await?
-            .filter(|trace| trace.route == "cursor_official")
             .ok_or_else(|| Error::RunNotFound(format!("call {call_id}")))?;
+        let (mut request, mut response_chunks) = if call.provider_type == "cursor-official" {
+            (None, Vec::new())
+        } else {
+            (
+                self.store.llm_call_request(call_id).await?,
+                self.store.llm_call_chunks(call_id).await?,
+            )
+        };
+        let redactor = self.call_redactor(request.as_ref()).await?;
+        scrub_call_summary(&mut call, &redactor);
+        if let Some(request) = request.as_mut() {
+            scrub_recorded_headers(&mut request.headers, &redactor);
+            scrub_recorded_json(&mut request.body, &redactor);
+        }
+        scrub_text_parts(
+            response_chunks.iter_mut().map(|chunk| &mut chunk.data),
+            &redactor,
+        );
+        let mut cursor_trace = self.cursor_trace_detail(&call.run_id).await?;
+        if let Some(trace) = cursor_trace.as_mut() {
+            scrub_error(&mut trace.trace.error_message, &redactor);
+            for artifact in &mut trace.artifacts {
+                scrub_recorded_json(&mut artifact.metadata, &redactor);
+            }
+            scrub_text_parts(
+                trace
+                    .artifacts
+                    .iter_mut()
+                    .filter(|artifact| artifact.encoding == "utf8")
+                    .map(|artifact| &mut artifact.data),
+                &redactor,
+            );
+        }
         Ok(CallDetail {
-            call: official_call(trace.clone()),
-            request: None,
-            response_chunks: Vec::new(),
-            cursor_trace: Some(self.cursor_trace_detail_from(trace).await?),
+            call: call_summary(call),
+            request,
+            response_chunks,
+            cursor_trace,
         })
+    }
+
+    async fn call_redactor(&self, request: Option<&LlmCallRequest>) -> Result<CredentialRedactor> {
+        let models = self.store.configured_models().await?;
+        let external = self.store.external_api_settings().await?;
+        Ok(CredentialRedactor::new(
+            models
+                .iter()
+                .flat_map(|model| {
+                    std::iter::once(model.api_key.as_str())
+                        .chain(sensitive_headers(&model.custom_headers))
+                })
+                .chain(std::iter::once(external.api_key.as_str()))
+                .chain(
+                    request
+                        .into_iter()
+                        .flat_map(|request| sensitive_headers(&request.headers)),
+                ),
+        ))
     }
 
     async fn cursor_trace_detail(&self, request_id: &str) -> Result<Option<CursorTraceDetail>> {
@@ -822,12 +866,32 @@ impl ControlService {
         self.store.statistics_storage().await
     }
 
-    pub async fn clear_statistics_storage(&self) -> Result<StatisticsStorage> {
-        self.store.clear_statistics_storage().await
+    pub async fn clear_statistics_storage(
+        &self,
+        scope: StatisticsStorageScope,
+    ) -> Result<ClearStorageResult> {
+        self.store.clear_statistics_storage(scope).await
     }
 
-    pub async fn clear_all_statistics_storage(&self) -> Result<StatisticsStorage> {
-        self.store.clear_all_statistics_storage().await
+    pub async fn compact_storage(&self) -> Result<crate::store::Compaction> {
+        self.store.compact().await
+    }
+
+    pub async fn retention_settings(&self) -> Result<crate::store::RetentionSettings> {
+        self.store.retention_settings().await
+    }
+
+    /// Saving a policy also applies it now, so shrinking the window frees
+    /// space without waiting for the hourly prune.
+    pub async fn set_retention_settings(
+        &self,
+        settings: crate::store::RetentionSettings,
+    ) -> Result<crate::store::RetentionSettings> {
+        let saved = self.store.set_retention_settings(settings).await?;
+        self.store
+            .prune_expired_calls(saved, crate::store::now_ms())
+            .await?;
+        Ok(saved)
     }
 
     pub async fn proxy_settings(&self) -> Result<ProxySettings> {
@@ -873,6 +937,33 @@ impl ControlService {
 
     pub async fn set_semantic_search_enabled(&self, enabled: bool) -> Result<()> {
         self.store.set_semantic_search_enabled(enabled).await
+    }
+
+    pub async fn cache_warmup_enabled(&self) -> Result<bool> {
+        self.store.cache_warmup_enabled().await
+    }
+
+    pub async fn set_cache_warmup_enabled(&self, enabled: bool) -> Result<()> {
+        self.store.set_cache_warmup_enabled(enabled).await
+    }
+
+    pub async fn minimal_mode_enabled(&self) -> Result<bool> {
+        self.store.minimal_mode_enabled().await
+    }
+
+    pub async fn set_minimal_mode_enabled(&self, enabled: bool) -> Result<()> {
+        self.store.set_minimal_mode_enabled(enabled).await
+    }
+
+    pub async fn local_run_settings(&self) -> Result<crate::store::LocalRunSettings> {
+        self.store.local_run_settings().await
+    }
+
+    pub async fn set_local_run_settings(
+        &self,
+        settings: crate::store::LocalRunSettings,
+    ) -> Result<crate::store::LocalRunSettings> {
+        self.store.set_local_run_settings(settings).await
     }
 
     pub async fn vision_settings(&self) -> Result<crate::store::VisionSettings> {
@@ -938,72 +1029,6 @@ fn call_route(run_id: &str) -> &'static str {
         "external_api"
     } else {
         "local_byok"
-    }
-}
-
-fn official_call(trace: CursorRunTraceSummary) -> CallSummary {
-    let model_id = trace.model_id.clone().unwrap_or_else(|| "Cursor".into());
-    let ttfb = trace
-        .first_response_at_ms
-        .map(|value| (value - trace.received_at_ms).max(0));
-    let duration = trace
-        .finished_at_ms
-        .map(|value| (value - trace.received_at_ms).max(0));
-    let error = trace.error_message.clone();
-    CallSummary {
-        call: LlmCallSummary {
-            call_id: format!("cursor:{}", trace.request_id),
-            run_id: trace.request_id.clone(),
-            conversation_id: trace
-                .conversation_id
-                .clone()
-                .unwrap_or_else(|| trace.request_id.clone()),
-            provider_call_index: 0,
-            model_hash: None,
-            provider_type: "cursor-official".into(),
-            provider_url: "https://api2.cursor.sh".into(),
-            request_type: "cursor-run-sse".into(),
-            request_url: "https://api2.cursor.sh/agent.v1.AgentService/RunSSE".into(),
-            model_id: model_id.clone(),
-            display_name: model_id,
-            reasoning_effort: None,
-            fast: None,
-            status: trace.status.clone(),
-            finish_reason: None,
-            created_at_ms: trace.received_at_ms,
-            request_started_at_ms: Some(trace.received_at_ms),
-            response_headers_at_ms: trace.first_response_at_ms,
-            first_event_at_ms: trace.first_response_at_ms,
-            first_text_at_ms: None,
-            first_valid_response_at_ms: None,
-            finished_at_ms: trace.finished_at_ms,
-            queue_ms: None,
-            ttfb_ms: ttfb,
-            ttft_ms: None,
-            ttfr_ms: None,
-            duration_ms: duration,
-            input_tokens: None,
-            output_tokens: None,
-            total_tokens: None,
-            cache_read_tokens: None,
-            cache_write_tokens: None,
-            reasoning_tokens: None,
-            usage: None,
-            message_count: 0,
-            tool_count: 0,
-            launched_tool_count: None,
-            run_kind: None,
-            subagent_kind: None,
-            request_bytes: Some(trace.request_bytes),
-            response_bytes: trace.response_bytes,
-            stream_event_count: trace.response_event_count,
-            http_status: trace.http_status,
-            error_kind: error.as_ref().map(|_| "cursor_official".into()),
-            error_message: error,
-            detailed: true,
-        },
-        call_kind: "cursor_official",
-        route: "cursor_official",
     }
 }
 
@@ -1304,4 +1329,128 @@ fn apply_discovery_headers(
         request = request.header(name, value);
     }
     Ok(request)
+}
+
+fn call_summary(call: LlmCallSummary) -> CallSummary {
+    if call.provider_type == "cursor-official" {
+        CallSummary {
+            call,
+            call_kind: "cursor_official",
+            route: "cursor_official",
+        }
+    } else {
+        let route = call_route(&call.run_id);
+        CallSummary {
+            call,
+            call_kind: "provider_llm",
+            route,
+        }
+    }
+}
+
+fn sensitive_headers(headers: &serde_json::Value) -> impl Iterator<Item = &str> {
+    headers
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(name, value)| {
+            crate::model::is_sensitive_header(name)
+                .then(|| value.as_str())
+                .flatten()
+        })
+}
+
+fn scrub_call_summary(call: &mut LlmCallSummary, redactor: &CredentialRedactor) {
+    scrub_error(&mut call.error_message, redactor);
+    for value in [&mut call.provider_url, &mut call.request_url] {
+        let credential_url = Url::parse(value).ok().filter(|url| {
+            !url.username().is_empty()
+                || url.password().is_some()
+                || url.query().is_some()
+                || url.fragment().is_some()
+        });
+        if let Some(mut url) = credential_url {
+            if !url.username().is_empty() || url.password().is_some() {
+                let _ = url.set_username("");
+                let _ = url.set_password(None);
+            }
+            url.set_query(None);
+            url.set_fragment(None);
+            *value = redactor.redact(url.as_str(), false);
+        } else {
+            *value = redactor.redact(value, false);
+        }
+    }
+}
+
+fn scrub_error(message: &mut Option<String>, redactor: &CredentialRedactor) {
+    if let Some(message) = message {
+        *message = redactor.redact(message, false);
+    }
+}
+
+fn scrub_recorded_headers(headers: &mut serde_json::Value, redactor: &CredentialRedactor) {
+    if let Some(headers) = headers.as_object_mut() {
+        headers.retain(|name, _| !crate::model::is_sensitive_header(name));
+        for value in headers.values_mut() {
+            scrub_recorded_json(value, redactor);
+        }
+    } else {
+        *headers = serde_json::json!({});
+    }
+}
+
+fn scrub_recorded_json(value: &mut serde_json::Value, redactor: &CredentialRedactor) {
+    match value {
+        serde_json::Value::String(text) => *text = redactor.redact(text, false),
+        serde_json::Value::Array(values) => {
+            for value in values {
+                scrub_recorded_json(value, redactor);
+            }
+        }
+        serde_json::Value::Object(fields) => {
+            for (name, value) in fields {
+                if crate::model::is_sensitive_header(name) {
+                    *value = "[redacted]".into();
+                } else {
+                    scrub_recorded_json(value, redactor);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn scrub_text_parts<'a>(
+    parts: impl Iterator<Item = &'a mut String>,
+    redactor: &CredentialRedactor,
+) {
+    let parts = parts.collect::<Vec<_>>();
+    let text: String = parts.iter().map(|part| part.as_str()).collect();
+    let mut ranges = redactor.ranges(&text, false).into_iter().peekable();
+    if ranges.peek().is_none() {
+        return;
+    }
+    let mut start = 0;
+    for part in parts {
+        let end = start + part.len();
+        let mut position = start;
+        let mut data = String::new();
+        while let Some(range) = ranges.peek().filter(|range| range.start < end) {
+            if range.start >= position {
+                data.push_str(&text[position..range.start]);
+                data.push_str("[redacted]");
+            }
+            position = range.end.min(end);
+            if range.end > end {
+                break;
+            }
+            ranges.next();
+        }
+        if position < end {
+            data.push_str(&text[position..end]);
+        }
+        *part = data;
+        start = end;
+    }
 }

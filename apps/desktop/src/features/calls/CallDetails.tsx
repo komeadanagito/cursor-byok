@@ -76,7 +76,17 @@ export function CallDetails({ call, dark }: { call: LlmCall; dark: boolean }) {
     </section>}
 
     <section className={styles.section}>
-      <h4>{t("请求与响应")}</h4>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+        <h4>{t("请求与响应")}</h4>
+        <a
+          href={api.callDiagnosticUrl(call.call_id)}
+          download={`byok-call-${call.call_id}.json`}
+          className={styles.note}
+          style={{ textDecoration: "underline" }}
+        >
+          {t("下载脱敏诊断 JSON")}
+        </a>
+      </div>
       {error ? <div className={styles.note}>{error}</div>
         : detail ? <TracePreview detail={detail} />
           : <div className={styles.note}>{t("正在加载记录…")}</div>}

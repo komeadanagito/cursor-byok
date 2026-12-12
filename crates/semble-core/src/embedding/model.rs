@@ -1,18 +1,70 @@
 //! Safetensors-backed mean-pooled and L2-normalized static embedding inference.
 
-use std::{fs, path::Path};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use half::f16;
+use parking_lot::Mutex;
 use rayon::prelude::*;
 use safetensors::{tensor::Dtype, SafeTensors};
 use tokenizers::Tokenizer;
 
 use crate::{Error, Result};
 
+use super::ModelAssets;
+
+const MODEL_ID: &str = "minishlab/potion-code-16M-v2";
+const MODEL_DIMENSIONS: usize = 256;
+
 pub trait Embedder: Send + Sync {
     fn id(&self) -> &str;
     fn dimensions(&self) -> usize;
     fn encode(&self, texts: &[String]) -> Result<Vec<Vec<f32>>>;
+}
+
+pub(crate) struct DefaultEmbedder {
+    cache: PathBuf,
+    loaded: Mutex<Option<Arc<StaticEmbedder>>>,
+}
+
+impl DefaultEmbedder {
+    pub(crate) fn new(cache: PathBuf) -> Self {
+        Self {
+            cache,
+            loaded: Mutex::default(),
+        }
+    }
+
+    pub(crate) fn load(&self) -> Result<Arc<StaticEmbedder>> {
+        let mut loaded = self.loaded.lock();
+        if let Some(model) = loaded.as_ref() {
+            return Ok(model.clone());
+        }
+        let assets = ModelAssets::ensure(&self.cache)?;
+        let model = Arc::new(StaticEmbedder::load(&assets.model, &assets.tokenizer)?);
+        if model.dimensions() != MODEL_DIMENSIONS {
+            return Err(Error::Model(format!(
+                "{MODEL_ID} must have {MODEL_DIMENSIONS} dimensions"
+            )));
+        }
+        *loaded = Some(model.clone());
+        Ok(model)
+    }
+}
+
+impl Embedder for DefaultEmbedder {
+    fn id(&self) -> &str {
+        MODEL_ID
+    }
+    fn dimensions(&self) -> usize {
+        MODEL_DIMENSIONS
+    }
+    fn encode(&self, texts: &[String]) -> Result<Vec<Vec<f32>>> {
+        self.load()?.encode(texts)
+    }
 }
 
 pub struct StaticEmbedder {
@@ -94,7 +146,7 @@ impl StaticEmbedder {
 
 impl Embedder for StaticEmbedder {
     fn id(&self) -> &str {
-        "minishlab/potion-code-16M-v2"
+        MODEL_ID
     }
     fn dimensions(&self) -> usize {
         self.dimensions
