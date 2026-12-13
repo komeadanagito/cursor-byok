@@ -269,7 +269,12 @@ pub fn normalize_model_input(input: &ModelConfigInput) -> Result<ModelConfigInpu
     };
     validate_object(&input.openai_extra_params, "OpenAI extra params")?;
     validate_object(&input.anthropic_extra_params, "Anthropic extra params")?;
-    validate_headers(&input.custom_headers)?;
+    let custom_headers = if input.custom_headers.is_null() {
+        empty_object()
+    } else {
+        input.custom_headers.clone()
+    };
+    validate_headers(&custom_headers)?;
 
     let normalized = ModelConfigInput {
         supports_images: input.supports_images,
@@ -294,7 +299,7 @@ pub fn normalize_model_input(input: &ModelConfigInput) -> Result<ModelConfigInpu
             empty_object()
         },
         custom_headers_enabled: input.custom_headers_enabled,
-        custom_headers: input.custom_headers.clone(),
+        custom_headers,
         anthropic_extra_params_enabled: input.model_type == ModelType::Anthropic
             && input.anthropic_extra_params_enabled,
         anthropic_extra_params: if input.model_type == ModelType::Anthropic {

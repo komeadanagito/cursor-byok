@@ -16,9 +16,17 @@ use super::{
     ModelConnectivityResult, ModelDiscoveryInput,
 };
 
+#[derive(Clone, Deserialize)]
+pub struct SaveModelItem {
+    #[serde(flatten)]
+    pub model: ModelConfigInput,
+    #[serde(default)]
+    pub source_model_hash: Option<String>,
+}
+
 #[derive(Deserialize)]
 pub struct SaveModels {
-    pub models: Vec<ModelConfigInput>,
+    pub models: Vec<SaveModelItem>,
 }
 
 #[derive(Deserialize)]
@@ -36,7 +44,7 @@ pub async fn create(
 ) -> Result<(StatusCode, Json<Vec<ModelConfig>>)> {
     Ok((
         StatusCode::CREATED,
-        Json(service.create_models(&input.models).await?),
+        Json(service.create_model_items(&input.models).await?),
     ))
 }
 
