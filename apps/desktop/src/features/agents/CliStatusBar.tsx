@@ -1,5 +1,5 @@
 //! Compact T3 Code-style CLI installation, version check, and one-click update strip for agent pages.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api, type CliToolId, type CliToolStatus } from "../../shared/api";
 import { Button } from "../../shared/ui/Button";
 import { Card } from "../../shared/ui/Card";
@@ -11,7 +11,15 @@ import styles from "./CliStatusBar.module.scss";
 
 const statusCache = new Map<CliToolId, CliToolStatus>();
 
-export function CliStatusBar({ toolId, label }: { toolId: CliToolId; label: string }) {
+export function CliStatusBar({
+  toolId,
+  label,
+  extraActions,
+}: {
+  toolId: CliToolId;
+  label: string;
+  extraActions?: ReactNode;
+}) {
   const message = useMessage();
   const [status, setStatus] = useState<CliToolStatus | null>(() => statusCache.get(toolId) ?? null);
   const [checking, setChecking] = useState(false);
@@ -128,6 +136,7 @@ export function CliStatusBar({ toolId, label }: { toolId: CliToolId; label: stri
       </div>
 
       <div className={styles.actions}>
+        {extraActions}
         <button
           type="button"
           className={styles.checkBtn}

@@ -18,9 +18,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/models/CursorGates.tsx",
-          "line": 37,
-          "column": 12
+          "file": "features/models/CursorSettingsPage.tsx",
+          "line": 57,
+          "column": 25
         }
       ]
     },
@@ -59,7 +59,7 @@
       "refs": [
         {
           "file": "features/agents/CliStatusBar.tsx",
-          "line": 116,
+          "line": 124,
           "column": 18
         }
       ]
@@ -116,6 +116,18 @@
           "file": "features/plugins/PluginResourcePanels.tsx",
           "line": 448,
           "column": 16
+        }
+      ]
+    },
+    "0447252c938487bb": {
+      "source": "点击右侧自动生成并复制",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/DeltaGuideModal.tsx",
+          "line": 257,
+          "column": 23
         }
       ]
     },
@@ -211,8 +223,8 @@
       ],
       "refs": [
         {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 187,
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 215,
           "column": 27
         }
       ]
@@ -304,8 +316,8 @@
           "column": 16
         },
         {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 427,
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 442,
           "column": 73
         }
       ]
@@ -337,14 +349,26 @@
         }
       ]
     },
+    "095b751a68e708b2": {
+      "source": "下拉选择",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/DeltaGuideModal.tsx",
+          "line": 229,
+          "column": 54
+        }
+      ]
+    },
     "099008ea7a42ebd1": {
       "source": "自定义 Headers 的值必须都是字符串",
       "kind": "text",
       "placeholders": [],
       "refs": [
         {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 438,
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 453,
           "column": 89
         }
       ]
@@ -361,7 +385,7 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 95,
+          "line": 96,
           "column": 45
         }
       ]
@@ -697,6 +721,18 @@
         }
       ]
     },
+    "1265191535dec096": {
+      "source": "隐藏密钥",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/DeltaGuideModal.tsx",
+          "line": 264,
+          "column": 47
+        }
+      ]
+    },
     "12ae77e6202d063e": {
       "source": "自定义 Headers",
       "kind": "text",
@@ -708,8 +744,8 @@
           "column": 16
         },
         {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 437,
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 452,
           "column": 36
         }
       ]
@@ -720,9 +756,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 358,
-          "column": 213
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 391,
+          "column": 207
         }
       ]
     },
@@ -830,6 +866,18 @@
         }
       ]
     },
+    "15582d1123c4355b": {
+      "source": "自动同步模型，再点",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/DeltaGuideModal.tsx",
+          "line": 199,
+          "column": 54
+        }
+      ]
+    },
     "156219e305f6cebc": {
       "source": "未安装",
       "kind": "text",
@@ -837,7 +885,7 @@
       "refs": [
         {
           "file": "features/agents/CliStatusBar.tsx",
-          "line": 124,
+          "line": 132,
           "column": 65
         },
         {
@@ -908,28 +956,33 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/models/CursorGates.tsx",
-          "line": 39,
-          "column": 77
-        },
-        {
           "file": "features/models/CursorModelCards.tsx",
           "line": 148,
           "column": 10
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 363,
-          "column": 51
+          "line": 53,
+          "column": 29
         },
         {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 363,
-          "column": 130
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 356,
+          "column": 112
         },
         {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 378,
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 396,
+          "column": 55
+        },
+        {
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 396,
+          "column": 118
+        },
+        {
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 399,
           "column": 74
         }
       ]
@@ -1140,8 +1193,8 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 400,
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 416,
           "column": 52
         }
       ]
@@ -1355,8 +1408,8 @@
       ],
       "refs": [
         {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 431,
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 446,
           "column": 89
         }
       ]
@@ -1415,8 +1468,8 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 356,
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 389,
           "column": 136
         }
       ]
@@ -1681,6 +1734,18 @@
         }
       ]
     },
+    "2b7d8d6ee044adf8": {
+      "source": "绑定后与 Zed 实时共用同一模型池，后续增删模型点 Fetch Models 即可同步",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/DeltaGuideModal.tsx",
+          "line": 287,
+          "column": 19
+        }
+      ]
+    },
     "2c70c67f92d400c1": {
       "source": "{conversations} 个会话（清理统计时保留）",
       "kind": "template",
@@ -1706,8 +1771,8 @@
           "column": 27
         },
         {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 430,
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 445,
           "column": 186
         }
       ]
@@ -1756,18 +1821,18 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 368,
-          "column": 20
-        },
-        {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 400,
-          "column": 76
+          "line": 79,
+          "column": 26
         },
         {
           "file": "features/models/LegacyModelImport.tsx",
           "line": 58,
           "column": 20
+        },
+        {
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 416,
+          "column": 76
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
@@ -1831,7 +1896,7 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 174,
+          "line": 181,
           "column": 20
         }
       ]
@@ -1949,8 +2014,8 @@
       ],
       "refs": [
         {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 444,
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 459,
           "column": 70
         }
       ]
@@ -2022,7 +2087,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 173,
+          "line": 180,
           "column": 14
         }
       ]
@@ -2068,8 +2133,8 @@
           "column": 102
         },
         {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 400,
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 416,
           "column": 99
         },
         {
@@ -2139,7 +2204,7 @@
       "refs": [
         {
           "file": "features/agents/CliStatusBar.tsx",
-          "line": 151,
+          "line": 160,
           "column": 17
         },
         {
@@ -2210,13 +2275,13 @@
           "column": 106
         },
         {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 393,
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 409,
           "column": 35
         },
         {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 396,
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 412,
           "column": 41
         }
       ]
@@ -2239,9 +2304,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/models/CursorGates.tsx",
-          "line": 40,
-          "column": 101
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 357,
+          "column": 124
         },
         {
           "file": "features/plugins/MagpieEntry.tsx",
@@ -2276,6 +2341,18 @@
           "file": "features/calls/CallDetails.tsx",
           "line": 92,
           "column": 43
+        }
+      ]
+    },
+    "367679d49833d6b5": {
+      "source": "已关闭接管并恢复 Zed 默认配置",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/ZedSettingsPage.tsx",
+          "line": 26,
+          "column": 65
         }
       ]
     },
@@ -2331,8 +2408,8 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 429,
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 444,
           "column": 137
         }
       ]
@@ -2375,6 +2452,18 @@
           "file": "shared/ui/Pagination.tsx",
           "line": 27,
           "column": 93
+        }
+      ]
+    },
+    "37aa6ad6a36d46fa": {
+      "source": "打开设置",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/DeltaGuideModal.tsx",
+          "line": 176,
+          "column": 26
         }
       ]
     },
@@ -2485,7 +2574,7 @@
       "refs": [
         {
           "file": "features/agents/CliStatusBar.tsx",
-          "line": 107,
+          "line": 115,
           "column": 45
         }
       ]
@@ -2729,9 +2818,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 358,
-          "column": 199
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 391,
+          "column": 193
         }
       ]
     },
@@ -2742,8 +2831,13 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 384,
-          "column": 80
+          "line": 89,
+          "column": 86
+        },
+        {
+          "file": "features/models/DeltaGuideModal.tsx",
+          "line": 164,
+          "column": 25
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
@@ -2824,7 +2918,7 @@
       "refs": [
         {
           "file": "features/agents/CliStatusBar.tsx",
-          "line": 119,
+          "line": 127,
           "column": 47
         }
       ]
@@ -2911,6 +3005,18 @@
         }
       ]
     },
+    "43ce1dc7ed8f283d": {
+      "source": "还没有可供 Zed / Delta 使用的模型",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/ZedSettingsPage.tsx",
+          "line": 59,
+          "column": 19
+        }
+      ]
+    },
     "44fb814b166ed6ae": {
       "source": "主题模式",
       "kind": "text",
@@ -2936,8 +3042,8 @@
       ],
       "refs": [
         {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 196,
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 224,
           "column": 27
         }
       ]
@@ -3131,8 +3237,8 @@
           "column": 25
         },
         {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 430,
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 445,
           "column": 34
         }
       ]
@@ -3158,9 +3264,9 @@
           "column": 92
         },
         {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 378,
-          "column": 703
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 399,
+          "column": 691
         }
       ]
     },
@@ -3270,6 +3376,18 @@
         }
       ]
     },
+    "4c1d524e561e4235": {
+      "source": "配置教程",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/ZedSettingsPage.tsx",
+          "line": 52,
+          "column": 18
+        }
+      ]
+    },
     "4d0680f9efaef147": {
       "source": "未读",
       "kind": "text",
@@ -3277,7 +3395,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 141,
+          "line": 142,
           "column": 67
         }
       ]
@@ -3417,6 +3535,18 @@
         }
       ]
     },
+    "518de6ca9fb93186": {
+      "source": "已开启 Zed / Delta 原生 Agent 接管",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/ZedSettingsPage.tsx",
+          "line": 26,
+          "column": 30
+        }
+      ]
+    },
     "51d04bc3d286f018": {
       "source": "近1自然日",
       "kind": "text",
@@ -3437,8 +3567,8 @@
       ],
       "refs": [
         {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 233,
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 263,
           "column": 13
         }
       ]
@@ -3461,14 +3591,19 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 342,
-          "column": 68
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 378,
+          "column": 62
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 161,
+          "line": 162,
           "column": 51
+        },
+        {
+          "file": "shell/AppLayout.tsx",
+          "line": 168,
+          "column": 39
         }
       ]
     },
@@ -3553,7 +3688,7 @@
       "refs": [
         {
           "file": "features/models/CursorGates.tsx",
-          "line": 22,
+          "line": 21,
           "column": 205
         }
       ]
@@ -3564,8 +3699,8 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 291,
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 325,
           "column": 47
         }
       ]
@@ -3611,6 +3746,18 @@
         }
       ]
     },
+    "55b32be540a6e6d2": {
+      "source": "开启接管 Zed / Delta",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/ZedSettingsPage.tsx",
+          "line": 19,
+          "column": 64
+        }
+      ]
+    },
     "55c561dc55460132": {
       "source": "前往下载",
       "kind": "text",
@@ -3618,7 +3765,7 @@
       "refs": [
         {
           "file": "features/agents/CliStatusBar.tsx",
-          "line": 161,
+          "line": 170,
           "column": 46
         }
       ]
@@ -3630,8 +3777,8 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 363,
-          "column": 63
+          "line": 53,
+          "column": 41
         }
       ]
     },
@@ -3651,8 +3798,8 @@
           "column": 27
         },
         {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 430,
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 445,
           "column": 83
         }
       ]
@@ -3725,7 +3872,7 @@
       "refs": [
         {
           "file": "features/agents/CliStatusBar.tsx",
-          "line": 63,
+          "line": 71,
           "column": 13
         }
       ]
@@ -3839,8 +3986,8 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 357,
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 390,
           "column": 124
         }
       ]
@@ -4149,6 +4296,21 @@
           "column": 70
         },
         {
+          "file": "features/models/DeltaGuideModal.tsx",
+          "line": 220,
+          "column": 58
+        },
+        {
+          "file": "features/models/DeltaGuideModal.tsx",
+          "line": 245,
+          "column": 57
+        },
+        {
+          "file": "features/models/DeltaGuideModal.tsx",
+          "line": 278,
+          "column": 57
+        },
+        {
           "file": "features/plugins/PluginResourcePanels.tsx",
           "line": 210,
           "column": 30
@@ -4195,7 +4357,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 855,
+          "line": 888,
           "column": 43
         }
       ]
@@ -4371,9 +4533,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/models/CursorGates.tsx",
-          "line": 40,
-          "column": 113
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 357,
+          "column": 136
         }
       ]
     },
@@ -4384,7 +4546,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 97,
+          "line": 98,
           "column": 47
         }
       ]
@@ -4461,6 +4623,18 @@
           "file": "shell/WindowControls.tsx",
           "line": 45,
           "column": 14
+        }
+      ]
+    },
+    "6b88fb20a373eb6f": {
+      "source": "显示密钥",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/DeltaGuideModal.tsx",
+          "line": 264,
+          "column": 59
         }
       ]
     },
@@ -4568,14 +4742,26 @@
         }
       ]
     },
+    "71d30b1b560d162a": {
+      "source": "本地网关连接参数",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/DeltaGuideModal.tsx",
+          "line": 206,
+          "column": 22
+        }
+      ]
+    },
     "72644ec4389da2f7": {
       "source": "默认平铺",
       "kind": "text",
       "placeholders": [],
       "refs": [
         {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 355,
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 388,
           "column": 105
         }
       ]
@@ -4587,12 +4773,12 @@
       "refs": [
         {
           "file": "shared/store/appStore.ts",
-          "line": 259,
+          "line": 278,
           "column": 23
         },
         {
           "file": "shared/store/appStore.ts",
-          "line": 266,
+          "line": 285,
           "column": 25
         }
       ]
@@ -4688,8 +4874,8 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 367,
-          "column": 14
+          "line": 78,
+          "column": 20
         }
       ]
     },
@@ -4724,7 +4910,7 @@
       "refs": [
         {
           "file": "features/models/CursorGates.tsx",
-          "line": 21,
+          "line": 20,
           "column": 65
         }
       ]
@@ -4784,7 +4970,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 850,
+          "line": 883,
           "column": 43
         }
       ]
@@ -4908,8 +5094,8 @@
           "column": 16
         },
         {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 425,
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 440,
           "column": 67
         }
       ]
@@ -4959,7 +5145,7 @@
       "refs": [
         {
           "file": "App.tsx",
-          "line": 70,
+          "line": 72,
           "column": 21
         }
       ]
@@ -5019,7 +5205,7 @@
       "refs": [
         {
           "file": "features/models/CursorGates.tsx",
-          "line": 22,
+          "line": 21,
           "column": 121
         }
       ]
@@ -5031,7 +5217,7 @@
       "refs": [
         {
           "file": "features/agents/CliStatusBar.tsx",
-          "line": 138,
+          "line": 147,
           "column": 35
         },
         {
@@ -5099,7 +5285,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 787,
+          "line": 820,
           "column": 21
         }
       ]
@@ -5137,8 +5323,8 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 376,
-          "column": 11
+          "line": 87,
+          "column": 17
         }
       ]
     },
@@ -5151,8 +5337,8 @@
       ],
       "refs": [
         {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 231,
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 261,
           "column": 11
         }
       ]
@@ -5446,6 +5632,18 @@
         }
       ]
     },
+    "8abe595b58fac829": {
+      "source": "在 Delta 按",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/DeltaGuideModal.tsx",
+          "line": 179,
+          "column": 18
+        }
+      ]
+    },
     "8acf6c36c03686fa": {
       "source": "额度加载中…",
       "kind": "text",
@@ -5559,6 +5757,20 @@
         }
       ]
     },
+    "8e72ac7893e31c2f": {
+      "source": "已复制 {label}",
+      "kind": "template",
+      "placeholders": [
+        "label"
+      ],
+      "refs": [
+        {
+          "file": "features/models/DeltaGuideModal.tsx",
+          "line": 107,
+          "column": 13
+        }
+      ]
+    },
     "8f6e058c06254dac": {
       "source": "下载脱敏诊断 JSON",
       "kind": "text",
@@ -5580,6 +5792,21 @@
           "file": "features/calls/CallDetails.tsx",
           "line": 132,
           "column": 19
+        },
+        {
+          "file": "features/models/DeltaGuideModal.tsx",
+          "line": 220,
+          "column": 47
+        },
+        {
+          "file": "features/models/DeltaGuideModal.tsx",
+          "line": 245,
+          "column": 46
+        },
+        {
+          "file": "features/models/DeltaGuideModal.tsx",
+          "line": 278,
+          "column": 46
         },
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
@@ -5613,8 +5840,8 @@
       ],
       "refs": [
         {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 445,
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 460,
           "column": 87
         }
       ]
@@ -5675,14 +5902,19 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 342,
-          "column": 79
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 378,
+          "column": 73
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 161,
+          "line": 162,
           "column": 62
+        },
+        {
+          "file": "shell/AppLayout.tsx",
+          "line": 168,
+          "column": 50
         }
       ]
     },
@@ -5709,8 +5941,8 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 389,
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 405,
           "column": 44
         }
       ]
@@ -5745,8 +5977,8 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 400,
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 416,
           "column": 250
         }
       ]
@@ -5845,7 +6077,7 @@
       "refs": [
         {
           "file": "features/agents/CliStatusBar.tsx",
-          "line": 161,
+          "line": 170,
           "column": 34
         }
       ]
@@ -5960,7 +6192,7 @@
       "refs": [
         {
           "file": "features/models/CursorGates.tsx",
-          "line": 22,
+          "line": 21,
           "column": 188
         }
       ]
@@ -5989,6 +6221,18 @@
         }
       ]
     },
+    "9aaf48d3e08d18ed": {
+      "source": "复制下方 3 项连接信息填入，协议模式选择",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/DeltaGuideModal.tsx",
+          "line": 189,
+          "column": 18
+        }
+      ]
+    },
     "9b1b7ed518ee401d": {
       "source": "将在系统浏览器中打开使用教程，是否继续？",
       "kind": "text",
@@ -5996,7 +6240,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 179,
+          "line": 186,
           "column": 11
         }
       ]
@@ -6019,9 +6263,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/models/CursorGates.tsx",
-          "line": 36,
-          "column": 14
+          "file": "features/models/CursorSettingsPage.tsx",
+          "line": 56,
+          "column": 19
         }
       ]
     },
@@ -6267,7 +6511,7 @@
       "refs": [
         {
           "file": "features/agents/CliStatusBar.tsx",
-          "line": 148,
+          "line": 157,
           "column": 17
         }
       ]
@@ -6280,8 +6524,8 @@
       ],
       "refs": [
         {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 242,
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 273,
           "column": 22
         }
       ]
@@ -6355,14 +6599,14 @@
           "column": 22
         },
         {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 378,
-          "column": 432
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 399,
+          "column": 426
         },
         {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 387,
-          "column": 193
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 403,
+          "column": 187
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
@@ -6453,7 +6697,7 @@
       "refs": [
         {
           "file": "features/models/CursorGates.tsx",
-          "line": 22,
+          "line": 21,
           "column": 153
         }
       ]
@@ -6490,8 +6734,8 @@
       ],
       "refs": [
         {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 170,
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 196,
           "column": 15
         }
       ]
@@ -6503,7 +6747,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 175,
+          "line": 182,
           "column": 21
         }
       ]
@@ -6562,9 +6806,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 378,
-          "column": 715
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 399,
+          "column": 703
         }
       ]
     },
@@ -6666,7 +6910,7 @@
       "refs": [
         {
           "file": "features/agents/CliStatusBar.tsx",
-          "line": 110,
+          "line": 118,
           "column": 60
         }
       ]
@@ -6724,7 +6968,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 52,
+          "line": 21,
           "column": 43
         }
       ]
@@ -6925,12 +7169,12 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 185,
+          "line": 192,
           "column": 64
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 185,
+          "line": 192,
           "column": 125
         }
       ]
@@ -6944,7 +7188,7 @@
       "refs": [
         {
           "file": "features/agents/CliStatusBar.tsx",
-          "line": 64,
+          "line": 72,
           "column": 13
         }
       ]
@@ -7095,8 +7339,8 @@
           "column": 10
         },
         {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 387,
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 403,
           "column": 49
         }
       ]
@@ -7306,8 +7550,8 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 384,
-          "column": 103
+          "line": 89,
+          "column": 109
         }
       ]
     },
@@ -7426,8 +7670,8 @@
       ],
       "refs": [
         {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 234,
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 264,
           "column": 13
         }
       ]
@@ -7474,13 +7718,13 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 392,
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 408,
           "column": 45
         },
         {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 395,
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 411,
           "column": 42
         }
       ]
@@ -7528,6 +7772,11 @@
       "kind": "text",
       "placeholders": [],
       "refs": [
+        {
+          "file": "features/models/DeltaGuideModal.tsx",
+          "line": 199,
+          "column": 98
+        },
         {
           "file": "features/models/MagpieProvider.tsx",
           "line": 120,
@@ -7687,7 +7936,7 @@
       "refs": [
         {
           "file": "features/agents/CliStatusBar.tsx",
-          "line": 150,
+          "line": 159,
           "column": 17
         }
       ]
@@ -7734,8 +7983,8 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 378,
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 399,
           "column": 62
         }
       ]
@@ -8213,8 +8462,8 @@
           "column": 70
         },
         {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 392,
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 408,
           "column": 27
         }
       ]
@@ -8225,14 +8474,14 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 378,
-          "column": 675
-        },
-        {
           "file": "features/models/MagpieProvider.tsx",
           "line": 129,
           "column": 25
+        },
+        {
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 399,
+          "column": 663
         },
         {
           "file": "shared/ui/Modal.tsx",
@@ -8286,6 +8535,18 @@
           "file": "features/plugins/PluginResourcePanels.tsx",
           "line": 344,
           "column": 32
+        }
+      ]
+    },
+    "d5f0877b8073bf44": {
+      "source": "Delta 原生 Agent 接入教程",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/DeltaGuideModal.tsx",
+          "line": 157,
+          "column": 33
         }
       ]
     },
@@ -8367,8 +8628,8 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 389,
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 405,
           "column": 27
         }
       ]
@@ -8419,7 +8680,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 117,
+          "line": 118,
           "column": 67
         }
       ]
@@ -8510,8 +8771,8 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 385,
-          "column": 47
+          "line": 90,
+          "column": 53
         }
       ]
     },
@@ -8614,6 +8875,23 @@
         }
       ]
     },
+    "dc71485f8ee9d471": {
+      "source": "点击",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/DeltaGuideModal.tsx",
+          "line": 179,
+          "column": 101
+        },
+        {
+          "file": "features/models/DeltaGuideModal.tsx",
+          "line": 199,
+          "column": 18
+        }
+      ]
+    },
     "dcf18d1a16fb30ed": {
       "source": "开启接管 Grok Build",
       "kind": "text",
@@ -8621,7 +8899,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 52,
+          "line": 21,
           "column": 66
         }
       ]
@@ -8650,6 +8928,18 @@
         {
           "file": "features/home/charts/DailyTokenUsageChart.tsx",
           "line": 111,
+          "column": 14
+        }
+      ]
+    },
+    "de32e20193ad1042": {
+      "source": "知道了",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/DeltaGuideModal.tsx",
+          "line": 289,
           "column": 14
         }
       ]
@@ -8748,7 +9038,7 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 94,
+          "line": 95,
           "column": 29
         }
       ]
@@ -8881,8 +9171,8 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 254,
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 285,
           "column": 26
         }
       ]
@@ -9226,8 +9516,20 @@
       "refs": [
         {
           "file": "features/models/CursorGates.tsx",
-          "line": 20,
+          "line": 19,
           "column": 33
+        }
+      ]
+    },
+    "e85a6c11268f4539": {
+      "source": "关闭接管 Zed / Delta",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/ZedSettingsPage.tsx",
+          "line": 19,
+          "column": 40
         }
       ]
     },
@@ -9252,6 +9554,18 @@
           "file": "features/plugins/WorkspaceSearchEntry.tsx",
           "line": 124,
           "column": 91
+        }
+      ]
+    },
+    "e9408869bee864e4": {
+      "source": "拉取并保存",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/DeltaGuideModal.tsx",
+          "line": 196,
+          "column": 26
         }
       ]
     },
@@ -9286,8 +9600,8 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 385,
-          "column": 77
+          "line": 90,
+          "column": 83
         }
       ]
     },
@@ -9333,8 +9647,8 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 354,
+          "file": "features/models/ModelWorkspace.tsx",
+          "line": 387,
           "column": 98
         }
       ]
@@ -9358,8 +9672,8 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 384,
-          "column": 53
+          "line": 89,
+          "column": 59
         }
       ]
     },
@@ -9547,6 +9861,18 @@
         }
       ]
     },
+    "f6aa9dcd710afe84": {
+      "source": "填入下方参数",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/DeltaGuideModal.tsx",
+          "line": 186,
+          "column": 26
+        }
+      ]
+    },
     "f6ab588521af0a74": {
       "source": "用手机相机扫码并在浏览器登录同一 QueryOne 账号。10 分钟内有效，只能配对一台手机；拿到它的人可以操作你这台电脑上的代理，不要转发。",
       "kind": "text",
@@ -9612,7 +9938,7 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 96,
+          "line": 97,
           "column": 46
         }
       ]
@@ -9664,6 +9990,18 @@
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
           "line": 136,
           "column": 19
+        }
+      ]
+    },
+    "f88182fcd575be3a": {
+      "source": "进入",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/DeltaGuideModal.tsx",
+          "line": 179,
+          "column": 64
         }
       ]
     },
@@ -9792,7 +10130,7 @@
       "refs": [
         {
           "file": "features/agents/CliStatusBar.tsx",
-          "line": 138,
+          "line": 147,
           "column": 23
         },
         {
@@ -9814,7 +10152,7 @@
       "refs": [
         {
           "file": "features/models/CursorGates.tsx",
-          "line": 20,
+          "line": 19,
           "column": 54
         }
       ]
@@ -9887,8 +10225,8 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 369,
-          "column": 21
+          "line": 80,
+          "column": 27
         }
       ]
     },
@@ -9964,6 +10302,30 @@
           "file": "features/calls/CallList.tsx",
           "line": 138,
           "column": 25
+        }
+      ]
+    },
+    "fd020ee58d2668f8": {
+      "source": "添加模型配置或在插件配置中登录账号后，即可在 Zed 与 Delta 原生 Agent 中直接使用。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/ZedSettingsPage.tsx",
+          "line": 60,
+          "column": 25
+        }
+      ]
+    },
+    "fd33d3fcc3400b50": {
+      "source": "仅需绑定一次本地网关，无需 ACP 直连共用下方全部直连与订阅模型",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/DeltaGuideModal.tsx",
+          "line": 158,
+          "column": 35
         }
       ]
     },
@@ -10070,7 +10432,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 98,
+          "line": 99,
           "column": 48
         }
       ]
@@ -10114,7 +10476,7 @@
       "refs": [
         {
           "file": "features/models/CursorGates.tsx",
-          "line": 21,
+          "line": 20,
           "column": 31
         }
       ]

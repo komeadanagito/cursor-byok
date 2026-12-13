@@ -544,6 +544,55 @@ async fn responses_stream_emits_complete_text_and_tool_item_lifecycles() {
         ]
     );
     assert!(body.contains("\"output_index\":1"), "{body}");
+
+    let payloads: Vec<Value> = body
+        .lines()
+        .filter_map(|line| line.strip_prefix("data: "))
+        .map(|raw| serde_json::from_str::<Value>(raw).unwrap())
+        .collect();
+    let msg_item_id = payloads
+        .iter()
+        .find(|p| p["type"] == "response.output_item.added" && p["output_index"] == 0)
+        .and_then(|p| p["item"]["id"].as_str())
+        .expect("message output_item.added must have item.id")
+        .to_owned();
+    for event_type in [
+        "response.content_part.added",
+        "response.output_text.delta",
+        "response.output_text.done",
+        "response.content_part.done",
+    ] {
+        let payload = payloads
+            .iter()
+            .find(|p| p["type"] == event_type)
+            .unwrap_or_else(|| panic!("missing {event_type} in {body}"));
+        assert_eq!(
+            payload["item_id"].as_str(),
+            Some(msg_item_id.as_str()),
+            "{event_type} must carry message item_id: {payload}"
+        );
+    }
+
+    let fc_item_id = payloads
+        .iter()
+        .find(|p| p["type"] == "response.output_item.added" && p["output_index"] == 1)
+        .and_then(|p| p["item"]["id"].as_str())
+        .expect("function_call output_item.added must have item.id")
+        .to_owned();
+    for event_type in [
+        "response.function_call_arguments.delta",
+        "response.function_call_arguments.done",
+    ] {
+        let payload = payloads
+            .iter()
+            .find(|p| p["type"] == event_type)
+            .unwrap_or_else(|| panic!("missing {event_type} in {body}"));
+        assert_eq!(
+            payload["item_id"].as_str(),
+            Some(fc_item_id.as_str()),
+            "{event_type} must carry function_call item_id: {payload}"
+        );
+    }
 }
 
 #[tokio::test]

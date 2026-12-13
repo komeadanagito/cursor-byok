@@ -5,6 +5,11 @@
   gap: 16px;
 }
 
+.statusBars {
+  display: grid;
+  gap: 10px;
+}
+
 .noteWarning {
   align-self: flex-start;
   padding: 4px 8px;

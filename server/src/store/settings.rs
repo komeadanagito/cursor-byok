@@ -21,6 +21,7 @@ const CACHE_WARMUP_ENABLED_KEY: &str = "cache_warmup_enabled";
 const MINIMAL_MODE_KEY: &str = "minimal_mode";
 const RETENTION_SETTINGS_KEY: &str = "retention";
 const LOCAL_RUN_SETTINGS_KEY: &str = "local_run";
+const ZED_HARNESS_SETTINGS_KEY: &str = "zed_harness";
 
 /// Embedded default system prompts for commit message generation.
 pub const DEFAULT_COMMIT_PROMPT_ZH_CN: &str = include_str!("../../prompt/cursor/commit/zh-CN.md");
@@ -40,6 +41,17 @@ pub struct PortSettings {
 pub struct ExternalApiSettings {
     pub enabled: bool,
     pub api_key: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+pub struct ZedHarnessSettings {
+    pub enabled: bool,
+    #[serde(default)]
+    pub default_model: String,
+    #[serde(default)]
+    pub effort: String,
+    #[serde(default)]
+    pub saved_zed_default_model: Option<serde_json::Value>,
 }
 
 /// Default self-hosted web tunnel relay for browser remote control.
@@ -535,6 +547,26 @@ impl Store {
         .execute(&self.pool)
         .await?;
         Ok(())
+    }
+
+    pub async fn zed_harness_settings(&self) -> Result<ZedHarnessSettings> {
+        let value = sqlx::query_scalar::<_, String>(
+            "SELECT value_json FROM service_settings WHERE setting_key = ?",
+        )
+        .bind(ZED_HARNESS_SETTINGS_KEY)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(value
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default())
+    }
+
+    pub async fn set_zed_harness_settings(
+        &self,
+        settings: &ZedHarnessSettings,
+    ) -> Result<ZedHarnessSettings> {
+        self.set_setting(ZED_HARNESS_SETTINGS_KEY, settings).await?;
+        Ok(settings.clone())
     }
 
     pub(crate) async fn proxy_settings_secret(&self) -> Result<ProxySettingsSecret> {

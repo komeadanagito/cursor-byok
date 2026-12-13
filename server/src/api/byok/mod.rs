@@ -32,6 +32,7 @@ use crate::{
 
 use self::protocol::Protocol;
 pub use direct::NativeForwarder;
+pub(crate) use models::{public_models, PublicGatewayModel};
 
 #[derive(Clone)]
 struct ApiState {
@@ -360,7 +361,7 @@ async fn generate(
     };
     let exact_match = models
         .iter()
-        .find(|model| model.public_id == lookup_model_id);
+        .find(|model| model.public_id == lookup_model_id || model.internal_id == lookup_model_id);
     let mut plugin_agent_match = None;
     if exact_match.is_none() {
         let agent = agent_kind(protocol, &headers);
@@ -475,6 +476,7 @@ fn resolve_active_plugin_listed_model<'a>(
     if let Some(direct) = models.iter().find(|model| {
         model.plugin_id.as_deref() == Some(bound_plugin_id)
             && (model.public_id == lookup_model_id
+                || model.internal_id == lookup_model_id
                 || model.upstream_model_id == lookup_model_id
                 || model.display_name == lookup_model_id)
     }) {
@@ -483,6 +485,7 @@ fn resolve_active_plugin_listed_model<'a>(
     let fallback = active_provider.fallback_plugin_model(agent_id, lookup_model_id)?;
     models.iter().find(|model| {
         model.public_id == fallback
+            || model.internal_id == fallback
             || (model.plugin_id.as_deref() == Some(bound_plugin_id)
                 && model.upstream_model_id == fallback)
     })
@@ -498,21 +501,21 @@ mod tests {
     ) {
         let models = vec![
             models::ListedModel {
-                public_id: "plugin:dev.cursorbyok.plugins.zed-auth/zed/claude-haiku-4-5".into(),
+                public_id: "zed/claude-haiku-4-5".into(),
                 internal_id: "plugin:dev.cursorbyok.plugins.zed-auth/zed/claude-haiku-4-5".into(),
                 display_name: "Claude Haiku 4.5 (Zed)".into(),
                 plugin_id: Some("dev.cursorbyok.plugins.zed-auth".into()),
                 upstream_model_id: "claude-haiku-4-5".into(),
             },
             models::ListedModel {
-                public_id: "plugin:dev.cursorbyok.plugins.zcode/zcode/glm-5.3".into(),
+                public_id: "zcode/glm-5.3".into(),
                 internal_id: "plugin:dev.cursorbyok.plugins.zcode/zcode/glm-5.3".into(),
                 display_name: "GLM-5.3".into(),
                 plugin_id: Some("dev.cursorbyok.plugins.zcode".into()),
                 upstream_model_id: "glm-5.3".into(),
             },
             models::ListedModel {
-                public_id: "plugin:dev.cursorbyok.plugins.zcode/zcode/glm-5.3-flash".into(),
+                public_id: "zcode/glm-5.3-flash".into(),
                 internal_id: "plugin:dev.cursorbyok.plugins.zcode/zcode/glm-5.3-flash".into(),
                 display_name: "GLM-5.3-Flash".into(),
                 plugin_id: Some("dev.cursorbyok.plugins.zcode".into()),

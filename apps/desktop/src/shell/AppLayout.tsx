@@ -12,7 +12,7 @@ import controls from "../shared/ui/Controls.module.scss";
 import { Icon } from "../shared/ui/Icon";
 import { TooltipTrigger } from "../shared/ui/TooltipTrigger";
 import { ErrorBoundary } from "../shared/ui/ErrorBoundary";
-import { claudeIcon, flatColorAboutIcon, flatColorAreaChartIcon, flatColorCrystalOscillatorIcon, flatColorSalesPerformanceIcon, flatColorSettingsIcon, flatColorSmartphoneIcon, openAiIcon, refreshIcon } from "../shared/ui/icons";
+import { claudeIcon, flatColorAboutIcon, flatColorAreaChartIcon, flatColorCrystalOscillatorIcon, flatColorSalesPerformanceIcon, flatColorSettingsIcon, flatColorSmartphoneIcon, openAiIcon, refreshIcon, zedIcon } from "../shared/ui/icons";
 import { useMessage } from "../shared/ui/message";
 import { VirtualList } from "../shared/virtual/VirtualList";
 import { appStore, useAppStore } from "../shared/store/appStore";
@@ -26,12 +26,12 @@ type MenuItem =
   | { kind: "external"; id: string; label: string; icon: IconifyIcon | string }
   | { kind: "group"; label: string };
 
-const keptAlivePages = ["/", "/calls", "/remote", "/settings", "/harness/cursor", "/harness/claude", "/harness/codex", "/harness/antigravity", "/plugins"];
+const keptAlivePages = ["/", "/calls", "/remote", "/settings", "/harness/cursor", "/harness/zed", "/harness/claude", "/harness/codex", "/harness/antigravity", "/plugins"];
 const tutorialReadStorageKey = "cursor-byok:tutorial-read";
 const tutorialUrl = "https://wcnyg8nymgmy.feishu.cn/docx/LSDydURQroJhpFxpgLcczfaNnBb?from=from_copylink";
 
 export function AppLayout() {
-  const { busy, cursorHarness, workspaceExtension } = useAppStore();
+  const { busy, cursorHarness, zedHarness, workspaceExtension } = useAppStore();
   const pluginsNeedAttention = workspaceExtensionNeedsAttention(workspaceExtension);
   const { availableVersion } = useUpdateStore();
   const message = useMessage();
@@ -75,7 +75,7 @@ export function AppLayout() {
       observer.disconnect();
       nav.removeEventListener("scroll", measure, { capture: true });
     };
-  }, [location.pathname, cursorHarness?.settings_applied, availableVersion, pluginsNeedAttention]);
+  }, [location.pathname, cursorHarness?.settings_applied, zedHarness?.enabled, availableVersion, pluginsNeedAttention]);
   const [tutorialRead, setTutorialRead] = useState(() => {
     try {
       return localStorage.getItem(tutorialReadStorageKey) === "true";
@@ -88,6 +88,7 @@ export function AppLayout() {
     { kind: "page", path: "/calls", label: t("调用详细"), icon: flatColorSalesPerformanceIcon },
     { kind: "group", label: t("模型配置") },
     { kind: "page", path: "/harness/cursor", label: "Grok Build", icon: cursorIconUrl },
+    { kind: "page", path: "/harness/zed", label: "Zed / Delta", icon: zedIcon },
     { kind: "page", path: "/harness/claude", label: "Claude Code", icon: claudeIcon },
     { kind: "page", path: "/harness/codex", label: "Codex", icon: openAiIcon },
     { kind: "page", path: "/harness/antigravity", label: "Antigravity", icon: antigravityIconUrl },
@@ -159,6 +160,12 @@ export function AppLayout() {
                 data-taken={cursorHarness.settings_applied || undefined}
               >
                 {cursorHarness.settings_applied ? t("已接管") : t("未接管")}
+              </span>}
+              {item.path === "/harness/zed" && zedHarness && <span
+                className={styles.menuStatusTag}
+                data-taken={zedHarness.enabled || undefined}
+              >
+                {zedHarness.enabled ? t("已接管") : t("未接管")}
               </span>}
               {item.path === "/settings" && availableVersion && <span className={styles.menuIndicatorDot} aria-hidden="true" />}
               {item.path === "/plugins" && pluginsNeedAttention && <span className={styles.menuIndicatorDot} aria-hidden="true" />}

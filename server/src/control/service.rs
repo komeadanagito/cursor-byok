@@ -25,7 +25,7 @@ use crate::{
     store::{
         ClearStorageResult, CommitSettings, DesktopSettings, ExternalApiSettings, PortSettings,
         ProxySettings, ProxySettingsInput, StatisticsStorage, StatisticsStorageScope, Store,
-        TabSettings,
+        TabSettings, ZedHarnessSettings,
     },
     Error, Result,
 };
@@ -201,7 +201,9 @@ impl ControlService {
         &self,
         session_id: &str,
     ) -> Result<crate::plugin::OAuthPollResponse> {
-        self.plugins.oauth_poll(session_id).await
+        let result = self.plugins.oauth_poll(session_id).await?;
+        super::zed::refresh_if_enabled(&self.store, &self.plugins).await;
+        Ok(result)
     }
 
     pub async fn plugin_import(
@@ -210,9 +212,12 @@ impl ControlService {
         resource_type: &str,
         files: serde_json::Value,
     ) -> Result<crate::plugin::ImportResponse> {
-        self.plugins
+        let result = self
+            .plugins
             .import_resources(plugin_id, resource_type, files)
-            .await
+            .await?;
+        super::zed::refresh_if_enabled(&self.store, &self.plugins).await;
+        Ok(result)
     }
 
     pub async fn migration_export(&self) -> Result<super::migration::MigrationFile> {
@@ -356,11 +361,15 @@ impl ControlService {
     ) -> Result<()> {
         self.plugins
             .delete_resource(plugin_id, resource_type, resource_id)
-            .await
+            .await?;
+        super::zed::refresh_if_enabled(&self.store, &self.plugins).await;
+        Ok(())
     }
 
     pub async fn plugin_sync_models(&self, plugin_id: &str, provider_id: &str) -> Result<usize> {
-        self.plugins.sync_models(plugin_id, provider_id).await
+        let count = self.plugins.sync_models(plugin_id, provider_id).await?;
+        super::zed::refresh_if_enabled(&self.store, &self.plugins).await;
+        Ok(count)
     }
 
     pub async fn plugin_set_model_enabled(
@@ -372,11 +381,15 @@ impl ControlService {
     ) -> Result<()> {
         self.plugins
             .set_model_enabled(plugin_id, provider_id, model_id, enabled)
-            .await
+            .await?;
+        super::zed::refresh_if_enabled(&self.store, &self.plugins).await;
+        Ok(())
     }
 
     pub async fn remove_plugin_configuration(&self, plugin_id: &str) -> Result<()> {
-        self.plugins.remove(plugin_id).await
+        self.plugins.remove(plugin_id).await?;
+        super::zed::refresh_if_enabled(&self.store, &self.plugins).await;
+        Ok(())
     }
 
     pub fn plugin_runtime_status(&self) -> PluginRuntimeStatus {
@@ -408,16 +421,21 @@ impl ControlService {
     }
 
     pub async fn create_models(&self, models: &[ModelConfigInput]) -> Result<Vec<ModelConfig>> {
-        self.store.create_models(models).await
+        let created = self.store.create_models(models).await?;
+        super::zed::refresh_if_enabled(&self.store, &self.plugins).await;
+        Ok(created)
     }
 
     pub async fn reorder_models(&self, model_hashes: &[String]) -> Result<Vec<ModelConfig>> {
         self.store.reorder_models(model_hashes).await?;
+        super::zed::refresh_if_enabled(&self.store, &self.plugins).await;
         self.models().await
     }
 
     pub async fn delete_model(&self, model_hash: &str) -> Result<()> {
-        self.store.delete_model(model_hash).await
+        self.store.delete_model(model_hash).await?;
+        super::zed::refresh_if_enabled(&self.store, &self.plugins).await;
+        Ok(())
     }
 
     pub async fn update_model(
@@ -425,7 +443,24 @@ impl ControlService {
         model_hash: &str,
         input: &ModelConfigInput,
     ) -> Result<ModelConfig> {
-        self.store.update_model(model_hash, input).await
+        let updated = self.store.update_model(model_hash, input).await?;
+        super::zed::refresh_if_enabled(&self.store, &self.plugins).await;
+        Ok(updated)
+    }
+
+    pub async fn zed_harness_settings(&self) -> Result<ZedHarnessSettings> {
+        self.store.zed_harness_settings().await
+    }
+
+    pub async fn set_zed_harness_settings(
+        &self,
+        settings: &ZedHarnessSettings,
+    ) -> Result<ZedHarnessSettings> {
+        self.store.set_zed_harness_settings(settings).await
+    }
+
+    pub async fn public_gateway_models(&self) -> Result<Vec<crate::api::byok::PublicGatewayModel>> {
+        crate::api::byok::public_models(&self.store, &self.plugins).await
     }
 
     pub async fn test_model(

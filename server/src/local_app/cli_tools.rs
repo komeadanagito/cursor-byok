@@ -1,4 +1,4 @@
-//! Detects installed versions, checks latest releases, and runs upgrades for Grok Build, Claude Code, Codex, and Antigravity.
+//! Detects installed versions, checks latest releases, and runs upgrades for Grok Build, Zed, Delta, Claude Code, Codex, and Antigravity.
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -20,6 +20,8 @@ const HTTP_CHECK_TIMEOUT: Duration = Duration::from_secs(6);
 #[serde(rename_all = "snake_case")]
 pub enum CliToolId {
     Cursor,
+    Zed,
+    Delta,
     ClaudeCode,
     Codex,
     Antigravity,
@@ -29,6 +31,8 @@ impl CliToolId {
     pub fn parse(value: &str) -> Result<Self> {
         match value {
             "cursor" | "grok_build" | "grok" => Ok(Self::Cursor),
+            "zed" => Ok(Self::Zed),
+            "delta" => Ok(Self::Delta),
             "claude" | "claude_code" => Ok(Self::ClaudeCode),
             "codex" => Ok(Self::Codex),
             "antigravity" | "agy" => Ok(Self::Antigravity),
@@ -232,6 +236,8 @@ pub async fn check_tool_status(
         CliToolId::Codex => check_codex(client, check_latest).await,
         CliToolId::Antigravity => check_antigravity(client, check_latest).await,
         CliToolId::Cursor => check_cursor(client, check_latest).await,
+        CliToolId::Zed => check_zed(client, check_latest).await,
+        CliToolId::Delta => check_delta(client, check_latest).await,
     }
 }
 
@@ -394,6 +400,14 @@ pub async fn update_tool(client: &reqwest::Client, id: CliToolId) -> Result<CliT
                 "Grok Build 为桌面应用，请通过官方安装包更新".into(),
             ));
         }
+        CliToolId::Zed => {
+            return Err(Error::Config("Zed 为桌面应用，请通过官方安装包更新".into()));
+        }
+        CliToolId::Delta => {
+            return Err(Error::Config(
+                "Delta 为桌面应用，请通过官方安装包更新".into(),
+            ));
+        }
     };
 
     let status = check_tool_status(client, id, true).await;
@@ -485,6 +499,274 @@ async fn fetch_agy_latest(client: &reqwest::Client) -> (Option<String>, Option<S
         return (None, None);
     };
     (parse_agy_cli_changelog_version(&text), None)
+}
+
+fn find_zed_install_in(base: &Path) -> Option<(PathBuf, Option<PathBuf>)> {
+    let app_candidates = ["Zed.exe", "zed.exe"];
+    let cli_candidates = ["bin/zed.exe", "bin/zed", "Contents/MacOS/cli"];
+    let app = app_candidates
+        .iter()
+        .map(|rel| base.join(rel))
+        .find(|p| p.is_file());
+    let cli = cli_candidates
+        .iter()
+        .map(|rel| base.join(rel))
+        .find(|p| p.is_file());
+    match (app, cli) {
+        (Some(app_path), cli_path) => Some((app_path, cli_path)),
+        (None, Some(cli_path)) => Some((cli_path.clone(), Some(cli_path))),
+        (None, None) => None,
+    }
+}
+
+fn find_zed_install() -> Option<(PathBuf, Option<PathBuf>)> {
+    if let Some(exe) = resolve_executable("zed") {
+        return Some((exe.clone(), Some(exe)));
+    }
+    #[cfg(windows)]
+    {
+        let mut bases = Vec::new();
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            bases.push(PathBuf::from(local).join("Programs").join("Zed"));
+        }
+        if let Some(pf) = std::env::var_os("ProgramFiles") {
+            bases.push(PathBuf::from(pf).join("Zed"));
+        }
+        bases.push(PathBuf::from(r"D:\Zed"));
+        bases.push(PathBuf::from(r"C:\Zed"));
+        for base in bases {
+            if let Some(found) = find_zed_install_in(&base) {
+                return Some(found);
+            }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let mut bases = vec![PathBuf::from("/Applications/Zed.app")];
+        if let Some(home) = dirs::home_dir() {
+            bases.push(home.join("Applications/Zed.app"));
+        }
+        for app in bases {
+            if app.is_dir() {
+                let cli = app.join("Contents/MacOS/cli");
+                return Some((app, cli.is_file().then_some(cli)));
+            }
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if let Some(home) = dirs::home_dir() {
+            for rel in [".local/bin/zed", ".local/zed.app/bin/zed"] {
+                let cli = home.join(rel);
+                if cli.is_file() {
+                    return Some((cli.clone(), Some(cli)));
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Requires an actual Delta desktop app bundle (`delta-app.exe` / `Delta.app`) so a standalone
+/// `git-delta` syntax-highlighting binary on PATH is never misidentified as Zed Industries Delta.
+fn find_delta_install_in(base: &Path) -> Option<(PathBuf, Option<PathBuf>)> {
+    let app = ["delta-app.exe", "Delta.exe", "Contents/MacOS/Delta"]
+        .iter()
+        .map(|rel| base.join(rel))
+        .find(|p| p.is_file())?;
+    let cli = ["bin/delta.exe", "bin/delta", "Contents/MacOS/cli"]
+        .iter()
+        .map(|rel| base.join(rel))
+        .find(|p| p.is_file());
+    Some((app, cli))
+}
+
+fn find_delta_install() -> Option<(PathBuf, Option<PathBuf>)> {
+    if let Some(exe) = resolve_executable("delta") {
+        if let Some(base) = exe.parent().and_then(Path::parent) {
+            if let Some(found) = find_delta_install_in(base) {
+                return Some(found);
+            }
+        }
+    }
+    #[cfg(windows)]
+    {
+        let mut bases = Vec::new();
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            bases.push(PathBuf::from(local).join("Programs").join("Delta"));
+        }
+        if let Some(pf) = std::env::var_os("ProgramFiles") {
+            bases.push(PathBuf::from(pf).join("Delta"));
+        }
+        bases.push(PathBuf::from(r"D:\Delta"));
+        bases.push(PathBuf::from(r"C:\Delta"));
+        for base in bases {
+            if let Some(found) = find_delta_install_in(&base) {
+                return Some(found);
+            }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let mut bases = vec![PathBuf::from("/Applications/Delta.app")];
+        if let Some(home) = dirs::home_dir() {
+            bases.push(home.join("Applications/Delta.app"));
+        }
+        for app in bases {
+            if let Some(found) = find_delta_install_in(&app) {
+                return Some(found);
+            }
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if let Some(home) = dirs::home_dir() {
+            let base = home.join(".local/delta.app");
+            if let Some(found) = find_delta_install_in(&base) {
+                return Some(found);
+            }
+        }
+    }
+    None
+}
+
+async fn check_zed(client: &reqwest::Client, check_latest: bool) -> CliToolStatus {
+    let found = find_zed_install();
+    let installed_version = match &found {
+        Some((_, Some(cli))) => run_version_cmd(cli, &["--version"]).await,
+        Some((app, None)) => run_version_cmd(app, &["--version"]).await,
+        None => None,
+    };
+    let (latest_version, error) = if check_latest {
+        fetch_zed_latest(client).await
+    } else {
+        (None, None)
+    };
+    let update_available = match (&installed_version, &latest_version) {
+        (Some(cur), Some(lat)) => version_is_newer(cur, lat),
+        _ => false,
+    };
+    CliToolStatus {
+        id: CliToolId::Zed,
+        installed: found.is_some(),
+        binary_path: found.map(|(p, _)| p.to_string_lossy().into_owned()),
+        installed_version,
+        latest_version,
+        update_available,
+        can_update: false,
+        install_hint: None,
+        download_url: Some("https://zed.dev/download".into()),
+        error,
+    }
+}
+
+async fn check_delta(client: &reqwest::Client, check_latest: bool) -> CliToolStatus {
+    let found = find_delta_install();
+    let installed_version = match &found {
+        Some((_, Some(cli))) => run_version_cmd(cli, &["--version"]).await,
+        Some((_, None)) => None,
+        None => None,
+    };
+    let (latest_version, error) = if check_latest {
+        fetch_delta_latest(client).await
+    } else {
+        (None, None)
+    };
+    let update_available = match (&installed_version, &latest_version) {
+        (Some(cur), Some(lat)) => version_is_newer(cur, lat),
+        _ => false,
+    };
+    CliToolStatus {
+        id: CliToolId::Delta,
+        installed: found.is_some(),
+        binary_path: found.map(|(p, _)| p.to_string_lossy().into_owned()),
+        installed_version,
+        latest_version,
+        update_available,
+        can_update: false,
+        install_hint: None,
+        download_url: Some("https://delta.dev/download".into()),
+        error,
+    }
+}
+
+async fn fetch_zed_latest(client: &reqwest::Client) -> (Option<String>, Option<String>) {
+    let gh_url = "https://api.github.com/repos/zed-industries/zed/releases/latest";
+    if let Ok(resp) = client
+        .get(gh_url)
+        .timeout(HTTP_CHECK_TIMEOUT)
+        .header("accept", "application/vnd.github+json")
+        .header("user-agent", "QueryOne-BYOK")
+        .send()
+        .await
+    {
+        if resp.status().is_success() {
+            if let Ok(body) = resp.json::<Value>().await {
+                if let Some(version) = body
+                    .get("tag_name")
+                    .and_then(Value::as_str)
+                    .and_then(extract_semver)
+                {
+                    return (Some(version), None);
+                }
+            }
+        }
+    }
+    let fallback_url = "https://zed.dev/releases/stable";
+    let resp = match client
+        .get(fallback_url)
+        .timeout(HTTP_CHECK_TIMEOUT)
+        .send()
+        .await
+    {
+        Ok(r) if r.status().is_success() => r,
+        Ok(r) => return (None, Some(format!("检查更新失败: HTTP {}", r.status()))),
+        Err(err) => return (None, Some(format!("检查更新失败: {err}"))),
+    };
+    let Ok(text) = resp.text().await else {
+        return (None, None);
+    };
+    (extract_semver(&text), None)
+}
+
+async fn fetch_delta_latest(client: &reqwest::Client) -> (Option<String>, Option<String>) {
+    let url = "https://delta.dev/docs/whats-in-the-latest.md";
+    let resp = match client.get(url).timeout(HTTP_CHECK_TIMEOUT).send().await {
+        Ok(r) if r.status().is_success() => r,
+        Ok(r) => return (None, Some(format!("检查更新失败: HTTP {}", r.status()))),
+        Err(err) => return (None, Some(format!("检查更新失败: {err}"))),
+    };
+    let Ok(text) = resp.text().await else {
+        return (None, None);
+    };
+    (parse_delta_changelog_version(&text), None)
+}
+
+fn parse_delta_changelog_version(markdown: &str) -> Option<String> {
+    let mut in_frontmatter = false;
+    let mut seen_frontmatter_open = false;
+    for line in markdown.lines() {
+        let trimmed = line.trim();
+        if trimmed == "---" {
+            if !seen_frontmatter_open {
+                seen_frontmatter_open = true;
+                in_frontmatter = true;
+                continue;
+            } else if in_frontmatter {
+                in_frontmatter = false;
+                continue;
+            }
+        }
+        if in_frontmatter {
+            continue;
+        }
+        if let Some(heading) = trimmed.strip_prefix("## ") {
+            if let Some(version) = extract_semver(heading) {
+                return Some(version);
+            }
+        }
+    }
+    None
 }
 
 fn parse_agy_cli_changelog_version(markdown: &str) -> Option<String> {
@@ -680,6 +962,38 @@ mod tests {
         assert_eq!(
             parse_agy_cli_changelog_version(md).as_deref(),
             Some("1.5.16")
+        );
+    }
+
+    #[test]
+    fn zed_and_delta_tool_ids_parse_cleanly() {
+        assert_eq!(CliToolId::parse("zed").unwrap(), CliToolId::Zed);
+        assert_eq!(CliToolId::parse("delta").unwrap(), CliToolId::Delta);
+    }
+
+    #[test]
+    fn delta_changelog_parser_extracts_latest_release_version() {
+        let md = "---\ntitle: \"Release notes\"\ndescription: \"1.0.0 ignored in frontmatter\"\n---\n\n# Release notes\n\n## [0.32.3 Dec 11, 2026](#0.32.3)\n\n* Fixed sandbox\n\n## [0.32.2 Dec 8, 2026](#0.32.2)\n";
+        assert_eq!(parse_delta_changelog_version(md).as_deref(), Some("0.32.3"));
+    }
+
+    #[test]
+    fn delta_install_locator_requires_delta_app_bundle_not_standalone_git_delta() {
+        let fake_git_delta = tempfile::tempdir().unwrap();
+        let git_delta_bin = fake_git_delta.path().join("bin").join("delta.exe");
+        fs::create_dir_all(git_delta_bin.parent().unwrap()).unwrap();
+        fs::write(&git_delta_bin, b"").unwrap();
+        assert_eq!(find_delta_install_in(fake_git_delta.path()), None);
+
+        let real_delta = tempfile::tempdir().unwrap();
+        let app_exe = real_delta.path().join("delta-app.exe");
+        let cli_exe = real_delta.path().join("bin").join("delta.exe");
+        fs::create_dir_all(cli_exe.parent().unwrap()).unwrap();
+        fs::write(&app_exe, b"").unwrap();
+        fs::write(&cli_exe, b"").unwrap();
+        assert_eq!(
+            find_delta_install_in(real_delta.path()),
+            Some((app_exe, Some(cli_exe)))
         );
     }
 }
