@@ -210,10 +210,8 @@ fn parse_parts(value: Option<&Value>) -> Result<Vec<ContentPart>> {
                     let data = base64::engine::general_purpose::STANDARD
                         .decode(encoded)
                         .map_err(|_| Error::Protocol("invalid base64 image".into()))?;
-                    Ok(ContentPart::Image {
-                        mime_type: mime_type.into(),
-                        data,
-                    })
+                    let (mime_type, data, _) = normalize_vision_image(mime_type, data);
+                    Ok(ContentPart::Image { mime_type, data })
                 }
                 _ => Err(Error::Protocol(format!("unsupported content type: {kind}"))),
             }
@@ -699,4 +697,271 @@ fn tool_name(history: &[ProjectedMessage], call_id: &str) -> Option<String> {
                 .map(|call| call.name.clone()),
             _ => None,
         })
+}
+
+const MAX_VISION_IMAGE_BYTES: usize = 3 * 1024 * 1024;
+const MAX_VISION_DIMENSION: u32 = 2048;
+const VISION_JPEG_QUALITY: u8 = 85;
+
+// Vision models cap effective tile resolution at 2048px on the long edge while upstream APIs
+// reject multi-image payloads above ~20-50 MB. Keeping normal screenshots byte-for-byte untouched
+// and deterministically re-encoding oversized frames preserves multi-turn prompt prefix caching.
+fn normalize_vision_image(mime_type: &str, data: Vec<u8>) -> (String, Vec<u8>, bool) {
+    let Ok(reader) = image::ImageReader::new(std::io::Cursor::new(&data)).with_guessed_format()
+    else {
+        return (mime_type.to_owned(), data, false);
+    };
+    let Ok((width, height)) = reader.into_dimensions() else {
+        return (mime_type.to_owned(), data, false);
+    };
+    if data.len() <= MAX_VISION_IMAGE_BYTES
+        && width <= MAX_VISION_DIMENSION
+        && height <= MAX_VISION_DIMENSION
+    {
+        return (mime_type.to_owned(), data, false);
+    }
+    let Ok(mut decoded) = image::load_from_memory(&data) else {
+        return (mime_type.to_owned(), data, false);
+    };
+    let resized = width > MAX_VISION_DIMENSION || height > MAX_VISION_DIMENSION;
+    if resized {
+        decoded = decoded.resize(
+            MAX_VISION_DIMENSION,
+            MAX_VISION_DIMENSION,
+            image::imageops::FilterType::Triangle,
+        );
+    }
+    let rgb = if decoded.color().has_alpha() {
+        let rgba = decoded.into_rgba8();
+        image::RgbImage::from_fn(rgba.width(), rgba.height(), |x, y| {
+            let [r, g, b, a] = rgba.get_pixel(x, y).0;
+            let alpha = u16::from(a);
+            let inv = 255 - alpha;
+            image::Rgb([
+                ((u16::from(r) * alpha + 255 * inv + 127) / 255) as u8,
+                ((u16::from(g) * alpha + 255 * inv + 127) / 255) as u8,
+                ((u16::from(b) * alpha + 255 * inv + 127) / 255) as u8,
+            ])
+        })
+    } else {
+        decoded.into_rgb8()
+    };
+    let mut encoded = Vec::new();
+    if image::codecs::jpeg::JpegEncoder::new_with_quality(&mut encoded, VISION_JPEG_QUALITY)
+        .encode_image(&rgb)
+        .is_err()
+    {
+        return (mime_type.to_owned(), data, false);
+    }
+    if resized || encoded.len() < data.len() {
+        ("image/jpeg".to_owned(), encoded, true)
+    } else {
+        (mime_type.to_owned(), data, false)
+    }
+}
+
+pub(super) fn normalize_body_images(body: &mut Value) {
+    if let Some(messages) = body.get_mut("messages") {
+        normalize_json_images(messages);
+    }
+    if let Some(input) = body.get_mut("input") {
+        normalize_json_images(input);
+    }
+}
+
+fn normalize_json_images(value: &mut Value) {
+    match value {
+        Value::Array(items) => {
+            for item in items {
+                normalize_json_images(item);
+            }
+        }
+        Value::Object(map) => {
+            let kind = map.get("type").and_then(Value::as_str);
+            if matches!(kind, Some("image_url" | "input_image" | "image")) {
+                if let Some(image_url) = map.get_mut("image_url") {
+                    match image_url {
+                        Value::String(url) => normalize_data_url_in_place(url),
+                        Value::Object(inner) => {
+                            if let Some(Value::String(url)) = inner.get_mut("url") {
+                                normalize_data_url_in_place(url);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                if let Some(Value::Object(source)) = map.get_mut("source") {
+                    let media_type = source
+                        .get("media_type")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned);
+                    let raw_b64 = source.get("data").and_then(Value::as_str);
+                    if let (Some(mime), Some(encoded)) = (media_type, raw_b64) {
+                        if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(encoded)
+                        {
+                            let (new_mime, new_bytes, changed) =
+                                normalize_vision_image(&mime, bytes);
+                            if changed {
+                                source.insert("media_type".into(), Value::String(new_mime));
+                                source.insert(
+                                    "data".into(),
+                                    Value::String(
+                                        base64::engine::general_purpose::STANDARD
+                                            .encode(&new_bytes),
+                                    ),
+                                );
+                            }
+                        }
+                    }
+                }
+                return;
+            }
+            for child in map.values_mut() {
+                normalize_json_images(child);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn normalize_data_url_in_place(url: &mut String) {
+    let Some((prefix, encoded)) = url.split_once(',') else {
+        return;
+    };
+    let Some(mime_type) = prefix
+        .strip_prefix("data:")
+        .and_then(|prefix| prefix.strip_suffix(";base64"))
+    else {
+        return;
+    };
+    let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(encoded) else {
+        return;
+    };
+    let (new_mime, new_bytes, changed) = normalize_vision_image(mime_type, bytes);
+    if changed {
+        *url = format!(
+            "data:{new_mime};base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(&new_bytes)
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Cursor;
+
+    use base64::Engine;
+    use image::{ImageFormat, Rgba, RgbaImage};
+    use serde_json::json;
+
+    use super::{normalize_body_images, parse, Protocol};
+    use crate::model::{ContentPart, ProjectedContent};
+
+    fn encode_png(width: u32, height: u32) -> Vec<u8> {
+        let img = RgbaImage::from_fn(width, height, |x, y| {
+            Rgba([(x % 251) as u8, (y % 241) as u8, ((x ^ y) % 239) as u8, 255])
+        });
+        let mut out = Vec::new();
+        img.write_to(&mut Cursor::new(&mut out), ImageFormat::Png)
+            .expect("encode synthetic png");
+        out
+    }
+
+    #[test]
+    fn oversized_images_deterministically_downscale_to_vision_bounds_while_normal_images_stay_untouched(
+    ) {
+        let small_png = encode_png(64, 64);
+        let small_url = format!(
+            "data:image/png;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(&small_png)
+        );
+
+        let huge_png = encode_png(3600, 2400);
+        let huge_url = format!(
+            "data:image/png;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(&huge_png)
+        );
+
+        let request_body = json!({
+            "model": "codex/gpt-6.3-astra",
+            "input": [{
+                "type": "message",
+                "role": "user",
+                "content": [
+                    { "type": "input_image", "image_url": small_url },
+                    { "type": "input_image", "image_url": huge_url }
+                ]
+            }]
+        });
+
+        let first = parse(Protocol::Responses, &request_body).expect("parse responses request");
+        let second =
+            parse(Protocol::Responses, &request_body).expect("parse responses request again");
+
+        let ProjectedContent::Parts(first_parts) = &first.request.history[0].content else {
+            panic!("expected user parts");
+        };
+        let ProjectedContent::Parts(second_parts) = &second.request.history[0].content else {
+            panic!("expected user parts");
+        };
+
+        let ContentPart::Image {
+            mime_type: small_mime,
+            data: small_data,
+        } = &first_parts[0]
+        else {
+            panic!("expected first image part");
+        };
+        assert_eq!(small_mime, "image/png");
+        assert_eq!(
+            small_data, &small_png,
+            "normal images within vision bounds must stay byte-for-byte untouched"
+        );
+
+        let ContentPart::Image {
+            mime_type: huge_mime,
+            data: huge_data,
+        } = &first_parts[1]
+        else {
+            panic!("expected second image part");
+        };
+        assert_eq!(huge_mime, "image/jpeg");
+        assert!(
+            huge_data.len() < huge_png.len(),
+            "downscaled JPEG ({}) must shrink oversized image ({})",
+            huge_data.len(),
+            huge_png.len()
+        );
+        let decoded = image::load_from_memory(huge_data).expect("decode downscaled jpeg");
+        assert_eq!(decoded.width(), 2048);
+        assert_eq!(decoded.height(), 1365);
+
+        let ContentPart::Image {
+            data: second_huge_data,
+            ..
+        } = &second_parts[1]
+        else {
+            panic!("expected second run image part");
+        };
+        assert_eq!(
+            huge_data, second_huge_data,
+            "repeated turns must produce identical image bytes to preserve prompt prefix caching"
+        );
+
+        let mut forward_body = request_body.clone();
+        normalize_body_images(&mut forward_body);
+        assert_eq!(
+            forward_body["input"][0]["content"][0]["image_url"]
+                .as_str()
+                .unwrap(),
+            request_body["input"][0]["content"][0]["image_url"]
+                .as_str()
+                .unwrap(),
+            "native-forwarded normal image URL must stay untouched"
+        );
+        let normalized_huge_url = forward_body["input"][0]["content"][1]["image_url"]
+            .as_str()
+            .unwrap();
+        assert!(normalized_huge_url.starts_with("data:image/jpeg;base64,"));
+    }
 }

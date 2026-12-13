@@ -1614,3 +1614,39 @@ async fn claude_messages_round_trips_thinking_replay_tool_result_images_and_effo
         cursor_server::model::ContentPart::Image { mime_type, .. } if mime_type == "image/png"
     ));
 }
+
+#[tokio::test]
+async fn responses_endpoint_accepts_multi_megabyte_payloads_above_default_axum_limit() {
+    let (router, provider, store, _directory) = setup().await;
+    store
+        .set_external_api_settings(ExternalApiSettings {
+            enabled: true,
+            api_key: "secret".into(),
+        })
+        .await
+        .unwrap();
+    provider.push(vec![
+        ModelEvent::TextDelta("reviewed video frames".into()),
+        ModelEvent::Done(FinishReason::Stop),
+    ]);
+
+    // 3 MiB text/image history exceeds Axum's 2 MiB default Json body limit.
+    let large_context = "A".repeat(3 * 1024 * 1024);
+    let (status, body) = send(
+        router,
+        "POST",
+        "/byok/v1/responses",
+        Some("secret"),
+        json!({
+            "model": "work/qwen/model",
+            "input": large_context,
+            "stream": false
+        }),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "expected 200 OK, got {status}: {body}"
+    );
+}

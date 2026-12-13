@@ -8,7 +8,7 @@ mod replay;
 use std::sync::Arc;
 
 use axum::{
-    extract::State,
+    extract::{DefaultBodyLimit, State},
     http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -17,6 +17,7 @@ use axum::{
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
+use tower_http::decompression::RequestDecompressionLayer;
 
 use crate::{
     local_app::agents::AgentId,
@@ -54,6 +55,8 @@ pub fn router(
         .route("/byok/v1/responses", post(responses))
         .route("/byok/v1/messages", post(messages))
         .route("/byok/v1/messages/count_tokens", post(count_tokens))
+        .route_layer(DefaultBodyLimit::disable())
+        .route_layer(RequestDecompressionLayer::new())
         .with_state(ApiState {
             store,
             plugins,
