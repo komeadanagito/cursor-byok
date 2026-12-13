@@ -54,6 +54,7 @@ impl NativeForwarder {
         model: &ModelConfig,
     ) -> Result<Response> {
         let call_id = super::external_call_id(protocol, incoming_headers);
+        super::protocol::normalize_body_images(&mut body);
         let request_url = model.request_url()?;
         let new_call = NewLlmCall {
             call_id: call_id.clone(),
