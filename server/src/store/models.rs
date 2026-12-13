@@ -47,6 +47,32 @@ impl Store {
             .transpose()
     }
 
+    pub async fn inherit_same_origin_headers(
+        &self,
+        source_hash: &str,
+        input: &mut ModelConfigInput,
+    ) -> Result<()> {
+        if !input.custom_headers.is_null() {
+            return Ok(());
+        }
+        if let Some(source) = self.model(source_hash).await? {
+            let old_url = reqwest::Url::parse(&source.request_url()?).expect("validated model URL");
+            let new_url = crate::model::resolve_request_url(
+                input.model_type,
+                &input.base_url,
+                &input.openai_endpoint,
+                input.use_full_url,
+            )?;
+            let new_url = reqwest::Url::parse(&new_url).expect("validated model URL");
+            if old_url.origin() == new_url.origin() {
+                input.custom_headers = source.custom_headers;
+                return Ok(());
+            }
+        }
+        input.custom_headers = serde_json::json!({});
+        Ok(())
+    }
+
     pub async fn create_model(&self, input: &ModelConfigInput) -> Result<ModelConfig> {
         let mut models = self.create_models(std::slice::from_ref(input)).await?;
         Ok(models.remove(0))
@@ -492,5 +518,58 @@ mod tests {
             .unwrap();
         assert_eq!(cleared.model_hash, created.model_hash);
         assert_eq!(cleared.group_name, None);
+    }
+
+    #[tokio::test]
+    async fn duplicating_model_with_null_custom_headers_preserves_same_origin_headers_and_defaults_empty_object(
+    ) {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::connect(&format!(
+            "sqlite://{}",
+            directory.path().join("test.db").display()
+        ))
+        .await
+        .unwrap();
+
+        let mut source_input = model_input(Some("QueryOne API"));
+        source_input.custom_headers_enabled = true;
+        source_input.custom_headers = serde_json::json!({"x-org": "team-a"});
+        let source = store.create_model(&source_input).await.unwrap();
+
+        // Simulate desktop `duplicateModel`: `GET /api/models` redacts `custom_headers`,
+        // so the frontend sends `custom_headers: null` + `source_model_hash`.
+        let mut duplicate_json = serde_json::to_value(&source).unwrap();
+        duplicate_json["display_name"] = serde_json::json!("gpt-6.1-sol 副本");
+        duplicate_json["custom_headers"] = serde_json::Value::Null;
+        let mut duplicate_input: ModelConfigInput = serde_json::from_value(duplicate_json).unwrap();
+        store
+            .inherit_same_origin_headers(&source.model_hash, &mut duplicate_input)
+            .await
+            .unwrap();
+        let duplicated = store.create_model(&duplicate_input).await.unwrap();
+        assert_eq!(duplicated.display_name, "gpt-6.1-sol 副本");
+        assert_eq!(
+            duplicated.custom_headers,
+            serde_json::json!({"x-org": "team-a"})
+        );
+
+        // Changing origin when duplicating must NOT leak source custom headers.
+        let mut cross_origin = duplicate_input.clone();
+        cross_origin.display_name = "Cross Origin Copy".into();
+        cross_origin.base_url = "https://other.example.com/v1".into();
+        cross_origin.custom_headers = serde_json::Value::Null;
+        store
+            .inherit_same_origin_headers(&source.model_hash, &mut cross_origin)
+            .await
+            .unwrap();
+        let saved_cross = store.create_model(&cross_origin).await.unwrap();
+        assert_eq!(saved_cross.custom_headers, serde_json::json!({}));
+
+        // Without `source_model_hash`, `custom_headers: null` must normalize to `{}`.
+        let mut plain_null = model_input(None);
+        plain_null.display_name = "Plain Copy".into();
+        plain_null.custom_headers = serde_json::Value::Null;
+        let saved_plain = store.create_model(&plain_null).await.unwrap();
+        assert_eq!(saved_plain.custom_headers, serde_json::json!({}));
     }
 }

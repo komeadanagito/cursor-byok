@@ -279,6 +279,7 @@ export function ModelWorkspace({
     }
     const created = await appStore.createModels([{
       ...modelInput(model),
+      source_model_hash: model.model_hash,
       sort_order: models.length + 1,
       display_name: displayName,
     }]);

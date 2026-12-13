@@ -426,6 +426,27 @@ impl ControlService {
         Ok(created)
     }
 
+    pub(super) async fn create_model_items(
+        &self,
+        items: &[super::models::SaveModelItem],
+    ) -> Result<Vec<ModelConfig>> {
+        let mut resolved = Vec::with_capacity(items.len());
+        for item in items {
+            let mut input = item.model.clone();
+            if let Some(source_hash) = item
+                .source_model_hash
+                .as_deref()
+                .filter(|s| !s.trim().is_empty())
+            {
+                self.store
+                    .inherit_same_origin_headers(source_hash, &mut input)
+                    .await?;
+            }
+            resolved.push(input);
+        }
+        self.create_models(&resolved).await
+    }
+
     pub async fn reorder_models(&self, model_hashes: &[String]) -> Result<Vec<ModelConfig>> {
         self.store.reorder_models(model_hashes).await?;
         super::zed::refresh_if_enabled(&self.store, &self.plugins).await;
