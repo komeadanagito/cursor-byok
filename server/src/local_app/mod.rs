@@ -8,6 +8,7 @@ pub mod cli_tools;
 mod proxy;
 mod settings;
 pub mod workspace_extension;
+pub mod zed;
 
 use std::{net::SocketAddr, path::PathBuf, sync::Arc};
 

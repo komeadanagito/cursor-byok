@@ -28,6 +28,7 @@ pub struct App {
     harness: CursorHarness,
     magpie: crate::provider::magpie::Magpie,
     remote: crate::remote::RemoteControl,
+    plugins: PluginRegistry,
     store: Store,
 }
 
@@ -101,7 +102,7 @@ impl App {
             store.clone(),
             provider,
             plugin_runtime,
-            plugins,
+            plugins.clone(),
             clients.clone(),
             remote.clone(),
             config.app_version.clone(),
@@ -127,6 +128,7 @@ impl App {
             harness,
             magpie: control.magpie().clone(),
             remote,
+            plugins,
             store,
             config,
         })
@@ -209,7 +211,9 @@ impl App {
         let registry = self.registry;
         let harness = self.harness;
         let api_addr = control::InferenceAddress(inference_address);
-        control::agents::refresh_gateway_configs(&self.store, &api_addr.local_client_url()).await;
+        let gateway_url = api_addr.local_client_url();
+        control::agents::refresh_gateway_configs(&self.store, &gateway_url).await;
+        control::zed::refresh_on_startup(&self.store, &self.plugins, &gateway_url).await;
         let local = axum::serve(
             listeners.local,
             self.router.layer(axum::Extension(api_addr)),

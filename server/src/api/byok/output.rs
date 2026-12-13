@@ -264,8 +264,8 @@ pub(super) fn streamed(
         if matches!(protocol, Protocol::Chat) {
             yield Ok::<Event, Infallible>(Event::default().data(chat_chunk(&id, &model, json!({"role":"assistant"}), Value::Null).to_string()));
         } else if matches!(protocol, Protocol::Responses) {
-            yield Ok(Event::default().event("response.created").data(json!({"type":"response.created","response":{"id":id,"status":"in_progress","model":model}}).to_string()));
-            yield Ok(Event::default().event("response.in_progress").data(json!({"type":"response.in_progress","response":{"id":id,"status":"in_progress","model":model}}).to_string()));
+            yield Ok(Event::default().event("response.created").data(json!({"type":"response.created","response":{"id":id,"object":"response","created_at":0,"status":"in_progress","model":model,"output":[]}}).to_string()));
+            yield Ok(Event::default().event("response.in_progress").data(json!({"type":"response.in_progress","response":{"id":id,"object":"response","created_at":0,"status":"in_progress","model":model,"output":[]}}).to_string()));
         } else {
             yield Ok(Event::default().event("message_start").data(json!({"type":"message_start","message":{"id":id,"type":"message","role":"assistant","model":model,"content":[],"usage":{"input_tokens":0,"output_tokens":0}}}).to_string()));
         }
@@ -480,14 +480,15 @@ fn stream_events(
             }
             ModelEvent::TextStart if state.text_index.is_none() => {
                 let idx = state.ensure_text_index();
+                let item_id = format!("msg_{id}");
                 vec![
                     (
                         "response.output_item.added",
-                        json!({"type":"response.output_item.added","output_index":idx,"item":{"type":"message","id":format!("msg_{id}"),"status":"in_progress","role":"assistant","content":[]}}),
+                        json!({"type":"response.output_item.added","output_index":idx,"item":{"type":"message","id":item_id,"status":"in_progress","role":"assistant","content":[]}}),
                     ),
                     (
                         "response.content_part.added",
-                        json!({"type":"response.content_part.added","output_index":idx,"content_index":0,"part":{"type":"output_text","text":"","annotations":[]}}),
+                        json!({"type":"response.content_part.added","item_id":item_id,"output_index":idx,"content_index":0,"part":{"type":"output_text","text":"","annotations":[]}}),
                     ),
                 ]
             }
@@ -495,24 +496,25 @@ fn stream_events(
                 let idx = state.ensure_text_index();
                 vec![(
                     "response.output_text.delta",
-                    json!({"type":"response.output_text.delta","delta":delta,"output_index":idx,"content_index":0}),
+                    json!({"type":"response.output_text.delta","item_id":format!("msg_{id}"),"delta":delta,"output_index":idx,"content_index":0}),
                 )]
             }
             ModelEvent::TextEnd if state.text_index.is_some() && !state.text_closed => {
                 state.text_closed = true;
                 let idx = state.text_index.unwrap();
+                let item_id = format!("msg_{id}");
                 vec![
                     (
                         "response.output_text.done",
-                        json!({"type":"response.output_text.done","text":output.text,"output_index":idx,"content_index":0}),
+                        json!({"type":"response.output_text.done","item_id":item_id,"text":output.text,"output_index":idx,"content_index":0}),
                     ),
                     (
                         "response.content_part.done",
-                        json!({"type":"response.content_part.done","output_index":idx,"content_index":0,"part":{"type":"output_text","text":output.text,"annotations":[]}}),
+                        json!({"type":"response.content_part.done","item_id":item_id,"output_index":idx,"content_index":0,"part":{"type":"output_text","text":output.text,"annotations":[]}}),
                     ),
                     (
                         "response.output_item.done",
-                        json!({"type":"response.output_item.done","output_index":idx,"item":{"type":"message","id":format!("msg_{id}"),"status":"completed","role":"assistant","content":[{"type":"output_text","text":output.text,"annotations":[]}]}}),
+                        json!({"type":"response.output_item.done","output_index":idx,"item":{"type":"message","id":item_id,"status":"completed","role":"assistant","content":[{"type":"output_text","text":output.text,"annotations":[]}]}}),
                     ),
                 ]
             }
@@ -529,9 +531,14 @@ fn stream_events(
             }
             ModelEvent::ToolCallArgumentsDelta { index, delta } => {
                 let out_idx = state.ensure_tool_index(*index);
+                let call_id = output
+                    .tools
+                    .get(index)
+                    .map(|tool| tool.id.as_str())
+                    .unwrap_or_default();
                 vec![(
                     "response.function_call_arguments.delta",
-                    json!({"type":"response.function_call_arguments.delta","output_index":out_idx,"delta":delta}),
+                    json!({"type":"response.function_call_arguments.delta","item_id":format!("fc_{call_id}"),"output_index":out_idx,"delta":delta}),
                 )]
             }
             ModelEvent::ToolCallEnd { index } if state.closed_tools.insert(*index) => {
@@ -539,14 +546,15 @@ fn stream_events(
                 let tool = output.tools.get(index);
                 let arguments = tool.map(|tool| tool.arguments.as_str()).unwrap_or_default();
                 let call_id = tool.map(|tool| tool.id.as_str()).unwrap_or_default();
+                let item_id = format!("fc_{call_id}");
                 vec![
                     (
                         "response.function_call_arguments.done",
-                        json!({"type":"response.function_call_arguments.done","output_index":out_idx,"arguments":arguments}),
+                        json!({"type":"response.function_call_arguments.done","item_id":item_id,"output_index":out_idx,"arguments":arguments}),
                     ),
                     (
                         "response.output_item.done",
-                        json!({"type":"response.output_item.done","output_index":out_idx,"item":{"type":"function_call","id":format!("fc_{call_id}"),"call_id":call_id,"name":tool.map(|tool| tool.name.as_str()).unwrap_or("tool"),"arguments":arguments,"status":"completed"}}),
+                        json!({"type":"response.output_item.done","output_index":out_idx,"item":{"type":"function_call","id":item_id,"call_id":call_id,"name":tool.map(|tool| tool.name.as_str()).unwrap_or("tool"),"arguments":arguments,"status":"completed"}}),
                     ),
                 ]
             }
