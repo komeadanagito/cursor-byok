@@ -2,12 +2,12 @@
 pub(crate) mod account;
 pub mod agent_quota;
 pub mod agents;
-pub mod antigravity_sync;
 pub mod browser_host;
 mod ca;
 pub mod cli_tools;
 mod proxy;
 mod settings;
+pub mod transcript_sync;
 pub mod workspace_extension;
 pub mod zed;
 

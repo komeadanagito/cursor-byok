@@ -7,7 +7,7 @@ import { TooltipTrigger } from "../../shared/ui/TooltipTrigger";
 import { chevronRightIcon, eyeIcon } from "../../shared/ui/icons";
 import { CallDetails } from "./CallDetails";
 import { TokenBar } from "./TokenBar";
-import { agentLabel, compactTokens, duration, isFailed, outputSpeed, tokenTotal } from "./tokenParts";
+import { agentLabel, compactTokens, duration, isFailed, isOfficialProvider, outputSpeed, tokenTotal } from "./tokenParts";
 import { callTokens } from "./callMetrics";
 import styles from "./CallList.module.scss";
 
@@ -107,7 +107,7 @@ function CallRow({ call, scale, dark, open, onToggle, onOpenExternal }: {
       <span className={styles.modelCell}>
         <span className={styles.modelTop} title={call.model_id}>
           <span className={styles.modelName}>{call.display_name}</span>
-          {(call.route === "cursor_official" || call.provider_type === "antigravity-official") && <span className={`${styles.badge} ${styles.badgeOfficial}`}>{t("官方")}</span>}
+          {isOfficialProvider(call) && <span className={`${styles.badge} ${styles.badgeOfficial}`}>{t("官方")}</span>}
         </span>
         <span className={styles.modelMeta}>
           {agent && <span className={[styles.badge, call.run_kind === "subagent" && styles.badgeSubagent].filter(Boolean).join(" ")}>{agent}</span>}

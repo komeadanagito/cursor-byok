@@ -6,7 +6,7 @@ import { JsonEditor, formatStructuredText } from "../../shared/ui/JsonEditor";
 import { copyIcon } from "../../shared/ui/icons";
 import { useMessage } from "../../shared/ui/message";
 import { TokenBar } from "./TokenBar";
-import { agentLabel, duration, isFailed, outputSpeed, tokenColors, tokenLabel, tokenParts, tokenTotal } from "./tokenParts";
+import { agentLabel, duration, isFailed, officialRouteLabel, outputSpeed, tokenColors, tokenLabel, tokenParts, tokenTotal } from "./tokenParts";
 import styles from "./CallDetails.module.scss";
 
 type Preview = "headers" | "body" | "response" | "trace";
@@ -38,7 +38,7 @@ export function CallDetails({ call, dark }: { call: LlmCall; dark: boolean }) {
     [t("思考强度"), joined(call.reasoning_effort, call.fast && "fast")],
     [t("上游"), joined(call.provider_type, call.provider_url)],
     [t("最终请求"), joined(call.request_type, call.request_url)],
-    [t("路由"), call.provider_type === "antigravity-official" ? "Antigravity OAuth" : call.route === "cursor_official" ? t("Grok Build 官方") : "BYOK"],
+    [t("路由"), officialRouteLabel(call)],
     [t("代理"), agentLabel(call)],
     [t("会话"), call.conversation_id],
     [t("运行"), joined(call.run_id, `#${call.provider_call_index}`)],

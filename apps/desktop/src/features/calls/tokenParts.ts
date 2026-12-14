@@ -53,17 +53,46 @@ export function outputSpeed(call: LlmCall) {
 
 export const isFailed = (call: LlmCall) => call.status === "failed" || call.status === "error";
 
+export function isOfficialProvider(call: Pick<LlmCall, "route" | "provider_type">): boolean {
+  return (
+    call.route === "cursor_official" ||
+    call.provider_type === "cursor-official" ||
+    call.provider_type === "antigravity-official" ||
+    call.provider_type === "claude-official" ||
+    call.provider_type === "codex-official" ||
+    call.provider_type === "zed-official"
+  );
+}
+
+export function officialRouteLabel(call: Pick<LlmCall, "route" | "provider_type">): string {
+  if (call.provider_type === "antigravity-official") return "Antigravity OAuth";
+  if (call.provider_type === "claude-official") return "Claude Code OAuth";
+  if (call.provider_type === "codex-official") return "Codex OAuth";
+  if (call.provider_type === "zed-official") return "Zed Official";
+  if (call.route === "cursor_official" || call.provider_type === "cursor-official") {
+    return t("Grok Build 官方");
+  }
+  return "BYOK";
+}
+
 export function callAgentKey(call: LlmCall): string {
   if (call.call_id.startsWith("antigravity:") || call.provider_type === "antigravity-official") {
     return "antigravity";
   }
+  if (call.call_id.startsWith("zed:") || call.provider_type === "zed-official") {
+    return "zed";
+  }
   if (
+    call.call_id.startsWith("claude_code:") ||
+    call.provider_type === "claude-official" ||
     call.call_id.startsWith("external-api:claude_code:") ||
     (call.call_id.startsWith("external-api:") && call.request_type === "anthropic")
   ) {
     return "claude_code";
   }
   if (
+    call.call_id.startsWith("codex:") ||
+    call.provider_type === "codex-official" ||
     call.call_id.startsWith("external-api:codex:") ||
     (call.call_id.startsWith("external-api:") && call.request_type === "openai_responses")
   ) {
@@ -87,6 +116,7 @@ export function callAgentKey(call: LlmCall): string {
 export function agentLabel(call: LlmCall) {
   const key = callAgentKey(call);
   if (key === "antigravity") return "Antigravity";
+  if (key === "zed") return "Zed";
   if (key === "claude_code") return "Claude Code";
   if (key === "codex") return "Codex";
   if (key === "external_api") return t("外部接口");

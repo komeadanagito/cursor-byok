@@ -1,5 +1,5 @@
 //! Persists provider call payloads, timing, and usage.
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use sqlx::Row;
 
@@ -49,7 +49,7 @@ impl BufferedLlmChunk {
     }
 }
 
-/// Complete call record imported from an external agent's local transcript (e.g. Antigravity).
+/// Complete call record imported from an external agent's local transcript or upstream pass-through.
 #[derive(Clone, Debug)]
 pub(crate) struct ImportedLlmCall {
     pub(crate) call_id: String,
@@ -67,6 +67,11 @@ pub(crate) struct ImportedLlmCall {
     pub(crate) status: String,
     pub(crate) finish_reason: Option<String>,
     pub(crate) created_at_ms: i64,
+    pub(crate) ttfb_ms: Option<i64>,
+    pub(crate) ttft_ms: Option<i64>,
+    pub(crate) duration_ms: Option<i64>,
+    pub(crate) http_status: Option<i64>,
+    pub(crate) error_message: Option<String>,
     pub(crate) usage: Usage,
     pub(crate) message_count: i64,
     pub(crate) tool_count: i64,
@@ -361,7 +366,13 @@ impl Store {
                 SELECT 'cursor:' || request_id, 1, received_at_ms, status, NULL, COALESCE(model_id, 'Cursor'),
                     COALESCE(model_id, 'Cursor'), request_id, COALESCE(conversation_id, request_id), http_status,
                     first_response_at_ms, 'cursor_official', error_message
-                FROM cursor_run_traces WHERE route = 'cursor_official' AND received_at_ms BETWEEN ?1 AND ?2
+                FROM cursor_run_traces
+                WHERE route = 'cursor_official'
+                  AND received_at_ms BETWEEN ?1 AND ?2
+                  AND NOT EXISTS (
+                      SELECT 1 FROM llm_calls lc
+                      WHERE lc.call_id = 'cursor_official:' || cursor_run_traces.request_id
+                  )
             ), diagnosed AS (
                 SELECT call_id, official, created_at_ms, status, model_hash, model_id,
                     display_name, run_id, conversation_id, http_status, first_event_at_ms,
@@ -512,6 +523,22 @@ impl Store {
         Ok(map)
     }
 
+    /// Returns existing `call_id`s matching a prefix so restart syncs avoid redundant writes.
+    pub(crate) async fn imported_call_ids_with_prefix(
+        &self,
+        prefix: &str,
+    ) -> Result<HashSet<String>> {
+        let rows = sqlx::query("SELECT call_id FROM llm_calls WHERE call_id LIKE ? || '%'")
+            .bind(prefix)
+            .fetch_all(&self.pool)
+            .await?;
+        let mut set = HashSet::with_capacity(rows.len());
+        for row in rows {
+            set.insert(row.try_get("call_id")?);
+        }
+        Ok(set)
+    }
+
     /// Atomically upserts imported transcript calls with their request/response payloads.
     pub(crate) async fn upsert_imported_llm_calls(
         &self,
@@ -529,26 +556,39 @@ impl Store {
             let request_bytes = body_json.len() as i64;
             let response_bytes = call.response_payload.len() as i64;
             let stream_event_count = i64::from(!call.response_payload.is_empty());
+            let finished_at_ms = if call.status == "running" {
+                None
+            } else {
+                Some(
+                    call.created_at_ms
+                        .saturating_add(call.duration_ms.unwrap_or(0)),
+                )
+            };
+            let response_headers_at_ms =
+                call.ttfb_ms.map(|ms| call.created_at_ms.saturating_add(ms));
+            let first_text_at_ms = call.ttft_ms.map(|ms| call.created_at_ms.saturating_add(ms));
 
             sqlx::query(
                 r#"INSERT INTO llm_calls(
                     call_id, run_id, conversation_id, provider_call_index, model_hash,
                     provider_type, provider_url, request_type, request_url, model_id, display_name,
                     reasoning_effort, fast, status, finish_reason,
-                    created_at_ms, request_started_at_ms, finished_at_ms, queue_ms,
+                    created_at_ms, request_started_at_ms, response_headers_at_ms, first_text_at_ms,
+                    finished_at_ms, queue_ms, ttfb_ms, ttft_ms, duration_ms,
                     input_tokens, output_tokens, total_tokens,
                     cache_read_tokens, cache_write_tokens, reasoning_tokens, usage_json,
                     message_count, tool_count, request_bytes, response_bytes,
-                    stream_event_count, detailed
+                    stream_event_count, http_status, error_message, detailed
                 ) VALUES (
                     ?, ?, ?, ?, ?,
                     ?, ?, ?, ?, ?, ?,
                     ?, 0, ?, ?,
-                    ?, ?, ?, 0,
+                    ?, ?, ?, ?,
+                    ?, 0, ?, ?, ?,
                     ?, ?, ?,
                     ?, ?, ?, ?,
                     ?, ?, ?, ?,
-                    ?, 1
+                    ?, ?, ?, 1
                 )
                 ON CONFLICT(call_id) DO UPDATE SET
                     model_hash = excluded.model_hash,
@@ -557,7 +597,12 @@ impl Store {
                     reasoning_effort = excluded.reasoning_effort,
                     status = excluded.status,
                     finish_reason = excluded.finish_reason,
+                    response_headers_at_ms = COALESCE(excluded.response_headers_at_ms, llm_calls.response_headers_at_ms),
+                    first_text_at_ms = COALESCE(excluded.first_text_at_ms, llm_calls.first_text_at_ms),
                     finished_at_ms = excluded.finished_at_ms,
+                    ttfb_ms = COALESCE(excluded.ttfb_ms, llm_calls.ttfb_ms),
+                    ttft_ms = COALESCE(excluded.ttft_ms, llm_calls.ttft_ms),
+                    duration_ms = COALESCE(excluded.duration_ms, llm_calls.duration_ms),
                     input_tokens = excluded.input_tokens,
                     output_tokens = excluded.output_tokens,
                     total_tokens = excluded.total_tokens,
@@ -570,6 +615,8 @@ impl Store {
                     request_bytes = excluded.request_bytes,
                     response_bytes = excluded.response_bytes,
                     stream_event_count = excluded.stream_event_count,
+                    http_status = COALESCE(excluded.http_status, llm_calls.http_status),
+                    error_message = excluded.error_message,
                     detailed = 1"#,
             )
             .bind(&call.call_id)
@@ -588,7 +635,12 @@ impl Store {
             .bind(&call.finish_reason)
             .bind(call.created_at_ms)
             .bind(call.created_at_ms)
-            .bind(call.created_at_ms)
+            .bind(response_headers_at_ms)
+            .bind(first_text_at_ms)
+            .bind(finished_at_ms)
+            .bind(call.ttfb_ms)
+            .bind(call.ttft_ms)
+            .bind(call.duration_ms)
             .bind(as_i64(call.usage.input_tokens))
             .bind(as_i64(call.usage.output_tokens))
             .bind(as_i64(call.usage.total_tokens))
@@ -601,6 +653,8 @@ impl Store {
             .bind(request_bytes)
             .bind(response_bytes)
             .bind(stream_event_count)
+            .bind(call.http_status)
+            .bind(&call.error_message)
             .execute(&mut *tx)
             .await?;
 
@@ -1114,6 +1168,11 @@ mod tests {
             status: "completed".into(),
             finish_reason: Some("tool_calls".into()),
             created_at_ms: now_ms(),
+            ttfb_ms: None,
+            ttft_ms: None,
+            duration_ms: None,
+            http_status: None,
+            error_message: None,
             usage: Usage {
                 input_tokens: Some(21_043),
                 context_input_tokens: Some(21_043),
