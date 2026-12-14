@@ -3,7 +3,7 @@ use axum::{
     body::{to_bytes, Body, Bytes},
     extract::{DefaultBodyLimit, Extension, State},
     http::{header, HeaderMap, HeaderValue, Request, Response, StatusCode},
-    routing::{get, post},
+    routing::{any, get, post},
     Router,
 };
 use tower_http::decompression::RequestDecompressionLayer;
@@ -48,6 +48,8 @@ fn router_with_proxy(
     let free_entitlements = FreeEntitlementCache::default();
     Router::new()
         .route("/__byok-api__/healthz", get(health))
+        .route("/agent/v1/run", any(refuse_agent_websocket))
+        .route("/ws-reachability-probe", any(refuse_agent_websocket))
         .route("/agent.v1.AgentService/RunSSE", post(run_sse_handler))
         .route("/aiserver.v1.BidiService/BidiAppend", post(bidi_handler))
         .route(
@@ -175,6 +177,13 @@ fn router_with_proxy(
 
 async fn health() -> StatusCode {
     StatusCode::NO_CONTENT
+}
+
+/// Cursor 3.32+ upgrades HTTP/1.1 Agent runs to `/agent/v1/run` WebSocket and
+/// immediately falls back to `RunSSE` + `BidiAppend` when the upgrade receives
+/// HTTP 426 (`HTTP_UPGRADE_REQUIRED`).
+async fn refuse_agent_websocket() -> StatusCode {
+    StatusCode::UPGRADE_REQUIRED
 }
 
 /// `NetworkService/IsConnected` probe. Cursor's always-local extension checks
@@ -643,6 +652,66 @@ mod routing_tests {
             assert!(String::from_utf8_lossy(&body).contains("BYOK model is unavailable"));
         }
         assert_eq!(counter.load(Ordering::Relaxed), 0);
+        upstream_task.abort();
+    }
+
+    #[tokio::test]
+    async fn agent_websocket_routes_return_426_without_forwarding_upstream() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = crate::store::Store::connect(&format!(
+            "sqlite://{}",
+            temp.path().join("state.db").display()
+        ))
+        .await
+        .unwrap();
+        let upstream_hits = Arc::new(AtomicUsize::new(0));
+        let upstream = Router::new().fallback({
+            let upstream_hits = upstream_hits.clone();
+            move || {
+                let upstream_hits = upstream_hits.clone();
+                async move {
+                    upstream_hits.fetch_add(1, Ordering::Relaxed);
+                    StatusCode::IM_A_TEAPOT
+                }
+            }
+        });
+        let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = socket.local_addr().unwrap();
+        let upstream_task =
+            tokio::spawn(async move { axum::serve(socket, upstream).await.unwrap() });
+        let registry = TransportRegistry::new(
+            store.clone(),
+            Arc::new(NoProvider),
+            crate::cursor::prompting::PromptCompiler::new(
+                crate::cursor::prompting::PromptAssets::embedded().unwrap(),
+            ),
+        );
+        let proxy = CursorProxy::testing(
+            crate::network::NetworkClients::new(store),
+            format!("http://{addr}"),
+        );
+        let knowledge = knowledge::KnowledgeService::with_root(temp.path().join("rules")).unwrap();
+        let router = router_with_proxy(registry, proxy, knowledge);
+
+        for path in ["/agent/v1/run", "/ws-reachability-probe"] {
+            let response = router
+                .clone()
+                .oneshot(
+                    Request::get(path)
+                        .header(header::CONNECTION, "Upgrade")
+                        .header(header::UPGRADE, "websocket")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                response.status(),
+                StatusCode::UPGRADE_REQUIRED,
+                "{path} must return 426 so Cursor falls back to HTTP/1.1 RunSSE"
+            );
+        }
+        assert_eq!(upstream_hits.load(Ordering::Relaxed), 0);
         upstream_task.abort();
     }
 }

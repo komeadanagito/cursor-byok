@@ -3,7 +3,7 @@ use std::{net::SocketAddr, sync::Arc};
 
 use hudsucker::{
     certificate_authority::RcgenAuthority,
-    hyper::{Request, Uri},
+    hyper::{Request, Response, StatusCode, Uri},
     rustls::crypto::aws_lc_rs,
     Body, HttpContext, HttpHandler, Proxy, RequestOrResponse,
 };
@@ -113,8 +113,20 @@ impl HttpHandler for CursorRelay {
         mut request: Request<Body>,
     ) -> RequestOrResponse {
         let original = request.uri().clone();
+        let host = original.host().unwrap_or_default();
+        if is_cursor_host(host) && is_refused_websocket_path(original.path()) {
+            tracing::info!(
+                path = original.path(),
+                "refusing Cursor agent WebSocket upgrade with 426 so client falls back to RunSSE"
+            );
+            let response = Response::builder()
+                .status(StatusCode::UPGRADE_REQUIRED)
+                .body(Body::empty())
+                .expect("static 426 response");
+            return response.into();
+        }
         let locally_routed = should_route_locally(original.path(), *self.tab_mode.read());
-        if is_cursor_host(original.host().unwrap_or_default()) && locally_routed {
+        if is_cursor_host(host) && locally_routed {
             if let Ok(value) = original.to_string().parse() {
                 request.headers_mut().insert(UPSTREAM_URL_HEADER, value);
             }
@@ -190,6 +202,12 @@ fn is_local_path(path: &str) -> bool {
             | "/auth/full_stripe_profile"
             | "/auth/stripe_profile"
     )
+}
+
+/// Cursor 3.32+ dials these WebSocket endpoints when HTTP/2 is disabled and
+/// immediately falls back to HTTP/1.1 `RunSSE` + `BidiAppend` upon HTTP 426.
+pub(crate) fn is_refused_websocket_path(path: &str) -> bool {
+    matches!(path, "/agent/v1/run" | "/ws-reachability-probe")
 }
 
 /// Cursor's remote control stays here while BYOK is in front of Cursor: handed
@@ -320,5 +338,72 @@ mod tests {
         ] {
             assert!(is_local_path(path), "{path} must not reach Cursor upstream");
         }
+    }
+
+    #[tokio::test]
+    async fn agent_websocket_upgrade_is_refused_with_426_over_tls_tunnel() {
+        use hudsucker::rustls::{pki_types::ServerName, ClientConfig, RootCertStore};
+        use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let key = KeyPair::generate().unwrap();
+        let mut params = CertificateParams::new(Vec::new()).unwrap();
+        params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        let certificate = params.self_signed(&key).unwrap();
+        let mut roots = RootCertStore::empty();
+        roots.add(certificate.der().clone()).unwrap();
+        let ca = LoadedCa {
+            issuer: Issuer::new(params, key),
+        };
+        let mut proxy = ProxyRuntime::default();
+        let mode = Arc::new(RwLock::new(TabMode::Direct));
+        let backend = SocketAddr::from(([127, 0, 0, 1], 1));
+        let (_, port) = proxy.start(backend, ca, 0, mode).await.unwrap();
+
+        for path in ["/agent/v1/run", "/ws-reachability-probe"] {
+            let mut tunnel = tokio::net::TcpStream::connect(("127.0.0.1", port))
+                .await
+                .unwrap();
+            tunnel
+                .write_all(
+                    b"CONNECT api2.cursor.sh:443 HTTP/1.1\r\nhost: api2.cursor.sh:443\r\n\r\n",
+                )
+                .await
+                .unwrap();
+            let mut greeting = Vec::new();
+            while !greeting.ends_with(b"\r\n\r\n") {
+                greeting.push(tunnel.read_u8().await.unwrap());
+            }
+            assert!(greeting.starts_with(b"HTTP/1.1 200"));
+
+            let provider = Arc::new(aws_lc_rs::default_provider());
+            let mut tls = ClientConfig::builder_with_provider(provider)
+                .with_safe_default_protocol_versions()
+                .unwrap()
+                .with_root_certificates(roots.clone())
+                .with_no_client_auth();
+            tls.alpn_protocols = vec![b"http/1.1".to_vec()];
+            let mut tls = tokio_rustls::TlsConnector::from(Arc::new(tls))
+                .connect(ServerName::try_from("api2.cursor.sh").unwrap(), tunnel)
+                .await
+                .unwrap();
+            let request = format!(
+                "GET {path} HTTP/1.1\r\nHost: api2.cursor.sh\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
+            );
+            tls.write_all(request.as_bytes()).await.unwrap();
+            let mut head = Vec::new();
+            while !head.ends_with(b"\r\n\r\n") {
+                let mut byte = [0u8; 1];
+                let n = tls.read(&mut byte).await.unwrap();
+                assert!(n > 0, "proxy closed stream before sending 426 for {path}");
+                head.push(byte[0]);
+            }
+            let status_line = String::from_utf8_lossy(&head);
+            assert!(
+                status_line.starts_with("HTTP/1.1 426"),
+                "expected 426 Upgrade Required for {path}, got {status_line}"
+            );
+        }
+        proxy.stop().await;
     }
 }
