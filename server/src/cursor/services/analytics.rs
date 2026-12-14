@@ -36,6 +36,17 @@ const SELF_HOSTED_WORKERS_GATE: &str = "internal_cloud_project_remote_control";
 // subfolders, not `worktrees/`, so every match in a Cursor worktree is dropped
 // and the empty answer is final. Off, Grep and Glob always run ripgrep.
 const INDEXED_GREP_GATE: &str = "instant_grep_indexing";
+// Cursor 3.32+ upgrades HTTP/1.1 Agent runs to wss://api2.cursor.sh/agent/v1/run
+// whenever disableHttp2 is on and these gates are enabled, bypassing RunSSE and
+// BidiAppend so BYOK models hit Cursor's official upstream and fail.
+const AGENT_WEBSOCKET_GATES: [&str; 3] = [
+    "nal_websocket_client",
+    "agent_websocket_cold_pool_dial",
+    "ws_dark_durability_probe",
+];
+// RunInference WebSocket transport reads a Statsig dynamic config instead of a
+// feature gate.
+const RUN_INFERENCE_WEBSOCKET_CONFIG: &str = "run_inference_websocket_client";
 
 #[derive(Clone, PartialEq, Message)]
 struct BootstrapStatsigResponse {
@@ -86,7 +97,15 @@ fn patch_gates(config: &mut Value) -> Result<()> {
     force_gate(config, LONG_RUNNING_JOBS_GATE, true)?;
     force_gate(config, SELF_HOSTED_WORKERS_GATE, false)?;
     force_gate(config, INDEXED_GREP_GATE, false)?;
-    force_gate(config, LOCAL_LOOP_GATE, false)
+    force_gate(config, LOCAL_LOOP_GATE, false)?;
+    for name in AGENT_WEBSOCKET_GATES {
+        force_gate(config, name, false)?;
+    }
+    force_dynamic_config(
+        config,
+        RUN_INFERENCE_WEBSOCKET_CONFIG,
+        json!({ "enabled": false, "treatment_percent": 0 }),
+    )
 }
 
 fn force_gate(config: &mut Value, name: &str, value: bool) -> Result<()> {
@@ -100,6 +119,20 @@ fn force_gate(config: &mut Value, name: &str, value: bool) -> Result<()> {
         .as_object_mut()
         .ok_or_else(|| Error::Protocol("Statsig feature_gates must be an object".into()))?;
     gates.insert(gate_key.clone(), gate(&gate_key, value));
+    Ok(())
+}
+
+fn force_dynamic_config(config: &mut Value, name: &str, value: Value) -> Result<()> {
+    let config_key = statsig_key(config, name);
+    let root = config
+        .as_object_mut()
+        .ok_or_else(|| Error::Protocol("Statsig bootstrap config must be an object".into()))?;
+    let configs = root
+        .entry("dynamic_configs")
+        .or_insert_with(|| Value::Object(Map::new()))
+        .as_object_mut()
+        .ok_or_else(|| Error::Protocol("Statsig dynamic_configs must be an object".into()))?;
+    configs.insert(config_key.clone(), dynamic_config(&config_key, value));
     Ok(())
 }
 
@@ -173,6 +206,25 @@ fn djb2(value: &str) -> String {
 }
 
 fn gate(name: &str, value: bool) -> Value {
+    json!({
+        "name": name,
+        "value": value,
+        "rule_id": LOCAL_RULE,
+        "ruleID": LOCAL_RULE,
+        "group_name": LOCAL_RULE,
+        "groupName": LOCAL_RULE,
+        "secondary_exposures": [],
+        "secondaryExposures": [],
+        "undelegated_secondary_exposures": [],
+        "undelegatedSecondaryExposures": [],
+        "is_device_based": false,
+        "isDeviceBased": false,
+        "id_type": "userID",
+        "idType": "userID"
+    })
+}
+
+fn dynamic_config(name: &str, value: Value) -> Value {
     json!({
         "name": name,
         "value": value,
@@ -357,6 +409,50 @@ mod tests {
                     "{name}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn statsig_bootstrap_disables_agent_websocket_transports_across_hash_modes() {
+        for hash_used in ["djb2", "sha256", "none"] {
+            let mut config = json!({
+                "hash_used": hash_used,
+                "feature_gates": {},
+                "dynamic_configs": {},
+            });
+            for name in [
+                "nal_websocket_client",
+                "agent_websocket_cold_pool_dial",
+                "ws_dark_durability_probe",
+            ] {
+                let key = statsig_key(&config, name);
+                config["feature_gates"][&key] = gate(&key, true);
+            }
+            let ws_cfg_key = statsig_key(&config, "run_inference_websocket_client");
+            config["dynamic_configs"][&ws_cfg_key] = json!({
+                "name": ws_cfg_key,
+                "value": { "enabled": true, "treatment_percent": 100 },
+            });
+
+            patch_gates(&mut config).expect("patch config");
+
+            for name in [
+                "nal_websocket_client",
+                "agent_websocket_cold_pool_dial",
+                "ws_dark_durability_probe",
+            ] {
+                let key = statsig_key(&config, name);
+                assert_eq!(
+                    config["feature_gates"][&key]["value"],
+                    json!(false),
+                    "{name} must be forced false under {hash_used}"
+                );
+            }
+            assert_eq!(
+                config["dynamic_configs"][&ws_cfg_key]["value"]["enabled"],
+                json!(false),
+                "run_inference_websocket_client dynamic config must be forced disabled under {hash_used}"
+            );
         }
     }
 }
