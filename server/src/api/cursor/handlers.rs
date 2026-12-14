@@ -303,8 +303,27 @@ async fn bidi_handler(
         trace.resume();
     }
     if !local {
-        if first_model.is_some() {
+        if let Some(model_id) = first_model.as_deref() {
             registry.mark_upstream(&decoded.request_id).await;
+            let (user_text, message_count) = extract_official_user_context(&decoded.message);
+            let conv_id = conversation_id
+                .clone()
+                .unwrap_or_else(|| decoded.request_id.clone());
+            let meta = crate::cursor::transport::UpstreamCallMeta {
+                conversation_id: conv_id,
+                model_id: model_id.to_owned(),
+                user_text,
+                message_count,
+                started_at: std::time::Instant::now(),
+                created_at_ms: std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis() as i64)
+                    .unwrap_or(0),
+            };
+            registry
+                .record_upstream_meta(&decoded.request_id, meta.clone())
+                .await;
+            run_sse::record_upstream_start(registry.store().clone(), &decoded.request_id, &meta);
         }
         trace.request(
             "bidi_request",
@@ -376,6 +395,30 @@ async fn bidi_handler(
         HeaderValue::from_static("application/proto"),
     );
     Ok(response)
+}
+
+fn extract_official_user_context(message: &agent::AgentClientMessage) -> (String, i64) {
+    let Some(agent::agent_client_message::Message::RunRequest(request)) = message.message.as_ref()
+    else {
+        return (String::new(), 0);
+    };
+    let Some(agent::conversation_action::Action::UserMessageAction(action)) = request
+        .action
+        .as_ref()
+        .and_then(|action| action.action.as_ref())
+    else {
+        return (String::new(), 1);
+    };
+    let text = action
+        .user_message
+        .as_ref()
+        .map(|u| u.text.clone())
+        .unwrap_or_default();
+    let history_len = action
+        .conversation_history
+        .as_ref()
+        .map_or(0, |h| h.messages.len()) as i64;
+    (text, history_len.saturating_add(1))
 }
 
 fn trace_outcome(

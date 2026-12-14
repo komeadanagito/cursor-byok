@@ -6,6 +6,7 @@ use std::{
         atomic::{AtomicU64, Ordering},
         Arc,
     },
+    time::Instant,
 };
 
 use tokio::sync::{mpsc, Mutex, Notify};
@@ -33,6 +34,7 @@ struct RegistryInner {
     local: Mutex<HashMap<String, LocalTransport>>,
     next_local_generation: AtomicU64,
     upstream: Mutex<HashMap<String, u64>>,
+    upstream_meta: Mutex<HashMap<String, UpstreamCallMeta>>,
     route_changed: Notify,
     store: Store,
     traces: CursorTraceService,
@@ -46,6 +48,16 @@ struct RegistryInner {
 struct LocalTransport {
     generation: u64,
     handle: TransportHandle,
+}
+
+#[derive(Clone, Debug)]
+pub struct UpstreamCallMeta {
+    pub conversation_id: String,
+    pub model_id: String,
+    pub user_text: String,
+    pub message_count: i64,
+    pub started_at: Instant,
+    pub created_at_ms: i64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -128,6 +140,7 @@ impl TransportRegistry {
                 local: Mutex::new(HashMap::new()),
                 next_local_generation: AtomicU64::new(1),
                 upstream: Mutex::new(HashMap::new()),
+                upstream_meta: Mutex::new(HashMap::new()),
                 route_changed: Notify::new(),
                 traces: CursorTraceService::new(store.clone()),
                 message_modes: MessageModes::default(),
@@ -247,6 +260,18 @@ impl TransportRegistry {
         self.inner.route_changed.notify_waiters();
     }
 
+    pub async fn record_upstream_meta(&self, request_id: &str, meta: UpstreamCallMeta) {
+        self.inner
+            .upstream_meta
+            .lock()
+            .await
+            .insert(request_id.into(), meta);
+    }
+
+    pub async fn take_upstream_meta(&self, request_id: &str) -> Option<UpstreamCallMeta> {
+        self.inner.upstream_meta.lock().await.remove(request_id)
+    }
+
     pub async fn upstream(&self, request_id: &str) -> bool {
         self.inner.upstream.lock().await.contains_key(request_id)
     }
@@ -272,6 +297,12 @@ impl TransportRegistry {
             let mut upstream = registry.inner.upstream.lock().await;
             if upstream.get(&request_id) == Some(&generation) {
                 upstream.remove(&request_id);
+                registry
+                    .inner
+                    .upstream_meta
+                    .lock()
+                    .await
+                    .remove(&request_id);
             }
         });
     }

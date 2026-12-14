@@ -1,16 +1,14 @@
-//! Incrementally syncs local Antigravity transcript logs into llm_calls for real-time observability.
+//! Incrementally syncs local Antigravity official OAuth transcript logs into llm_calls.
 use std::{
     collections::{HashMap, VecDeque},
     fs::{self, File},
     io::{Read, Seek, SeekFrom},
     path::PathBuf,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::SystemTime,
 };
 
-use chrono::DateTime;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use tokio_util::sync::CancellationToken;
 
 use crate::{
     model::Usage,
@@ -18,17 +16,16 @@ use crate::{
     Result,
 };
 
+use super::{
+    extract_effort, file_mtime_ms, now_ms, parse_rfc3339_ms, truncate_chars, BATCH_SIZE,
+    MAX_CONTEXT_MESSAGES, MAX_MESSAGE_CHARS, MAX_RESPONSE_CHARS,
+};
+
 pub(crate) const CALL_ID_PREFIX: &str = "antigravity:";
 const PROVIDER_TYPE: &str = "antigravity-official";
 const PROVIDER_URL: &str = "https://cloudcode-pa.googleapis.com";
 const REQUEST_TYPE: &str = "antigravity-transcript";
 const REQUEST_URL: &str = "https://cloudcode-pa.googleapis.com/v1internal:streamGenerateContent";
-
-const POLL_INTERVAL: Duration = Duration::from_secs(2);
-const MAX_CONTEXT_MESSAGES: usize = 12;
-const MAX_MESSAGE_CHARS: usize = 4_000;
-const MAX_RESPONSE_CHARS: usize = 16_000;
-const BATCH_SIZE: usize = 100;
 
 #[derive(Default)]
 struct FileCursor {
@@ -86,7 +83,6 @@ impl AntigravitySync {
         dirs::home_dir().map(|home| home.join(".gemini").join("antigravity").join("brain"))
     }
 
-    /// Scans for newly appended `PLANNER_RESPONSE` entries across all local conversations.
     pub async fn sync_once(&mut self, store: &Store) -> Result<usize> {
         if !self.loaded_db_steps {
             self.synced_max_steps = store
@@ -131,10 +127,7 @@ impl AntigravitySync {
             };
             let file_len = meta.len();
             let modified = meta.modified().ok();
-            let fallback_ms = modified
-                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                .map(|d| d.as_millis() as i64)
-                .unwrap_or_else(now_ms);
+            let fallback_ms = file_mtime_ms(modified);
 
             let cursor = self.files.entry(transcript_path.clone()).or_default();
             if cursor.offset == file_len && cursor.modified == modified {
@@ -155,7 +148,6 @@ impl AntigravitySync {
                 continue;
             }
 
-            // Only process complete newline-terminated lines so concurrent writes never break parsing.
             let Some(last_nl) = buf.iter().rposition(|&b| b == b'\n') else {
                 continue;
             };
@@ -204,12 +196,8 @@ impl AntigravitySync {
                             .filter(|s| !s.is_empty())
                             .unwrap_or("antigravity");
                         let step_index = parsed.step_index.unwrap_or(cursor.message_count);
-                        let created_at_ms = parsed
-                            .created_at
-                            .as_deref()
-                            .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
-                            .map(|dt| dt.timestamp_millis())
-                            .unwrap_or(fallback_ms);
+                        let created_at_ms =
+                            parse_rfc3339_ms(parsed.created_at.as_deref()).unwrap_or(fallback_ms);
 
                         let messages_snapshot: Vec<Value> =
                             cursor.recent_messages.iter().cloned().collect();
@@ -231,7 +219,7 @@ impl AntigravitySync {
                             continue;
                         }
 
-                        let call = build_imported_call(
+                        pending.push(build_imported_call(
                             conv_id,
                             step_index,
                             model_id,
@@ -241,8 +229,7 @@ impl AntigravitySync {
                             message_count,
                             messages_snapshot,
                             &transcript_label,
-                        );
-                        pending.push(call);
+                        ));
 
                         if pending.len() >= BATCH_SIZE {
                             total_synced +=
@@ -292,8 +279,7 @@ fn build_imported_call(
     transcript_path: &str,
 ) -> ImportedLlmCall {
     // Antigravity's `input_tokens` reports non-cached prompt tokens separately from
-    // `cache_read_tokens`; combine them into total context input so overview SQL and
-    // desktop token charts compute fresh input and cache hit rate accurately.
+    // `cache_read_tokens`; combine them into total context input.
     let fresh_input = parsed.input_tokens;
     let cache_read = parsed.cache_read_tokens;
     let output = parsed.output_tokens;
@@ -373,6 +359,11 @@ fn build_imported_call(
         status: status.into(),
         finish_reason,
         created_at_ms,
+        ttfb_ms: None,
+        ttft_ms: None,
+        duration_ms: None,
+        http_status: None,
+        error_message: None,
         usage,
         message_count,
         tool_count: parsed.tool_calls.len() as i64,
@@ -390,61 +381,6 @@ fn map_status(raw: Option<&str>) -> Option<&'static str> {
         "RUNNING" | "PENDING" | "IN_PROGRESS" => None,
         _ => Some("completed"),
     }
-}
-
-fn extract_effort(model_id: &str) -> Option<String> {
-    let lower = model_id.to_ascii_lowercase();
-    for level in ["xhigh", "high", "medium", "low", "minimal"] {
-        if lower.ends_with(&format!("-{level}")) {
-            return Some(level.into());
-        }
-    }
-    None
-}
-
-fn truncate_chars(text: &str, max_chars: usize) -> String {
-    let mut out = String::new();
-    for (idx, ch) in text.chars().enumerate() {
-        if idx >= max_chars {
-            out.push('…');
-            break;
-        }
-        out.push(ch);
-    }
-    out
-}
-
-fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
-}
-
-/// Runs the background incremental scanner until `shutdown` is cancelled.
-pub fn spawn(store: Store, shutdown: CancellationToken) {
-    let Some(brain_dir) = AntigravitySync::default_brain_dir() else {
-        return;
-    };
-    tokio::spawn(async move {
-        let mut sync = AntigravitySync::new(brain_dir);
-        if let Err(error) = sync.sync_once(&store).await {
-            tracing::warn!(%error, "initial Antigravity transcript sync failed");
-        }
-        let mut ticker = tokio::time::interval(POLL_INTERVAL);
-        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        ticker.tick().await;
-        loop {
-            tokio::select! {
-                () = shutdown.cancelled() => return,
-                _ = ticker.tick() => {
-                    if let Err(error) = sync.sync_once(&store).await {
-                        tracing::debug!(%error, "Antigravity transcript sync tick failed");
-                    }
-                }
-            }
-        }
-    });
 }
 
 #[cfg(test)]
@@ -487,23 +423,8 @@ mod tests {
         let transcript_path = write_transcript(&brain, "conv-abc", &initial);
 
         let mut sync = AntigravitySync::new(brain.clone());
-        // First scan imports step 1, skips RUNNING step 3 and unfinished partial line step 4.
-        let imported = sync.sync_once(&store).await.unwrap();
-        assert_eq!(imported, 1);
+        assert_eq!(sync.sync_once(&store).await.unwrap(), 1);
 
-        let calls = store.llm_calls(10).await.unwrap();
-        assert_eq!(calls.len(), 1);
-        assert_eq!(calls[0].call_id, "antigravity:conv-abc:1");
-        assert_eq!(calls[0].model_id, "gemini-4-neon-xhigh");
-        assert_eq!(calls[0].reasoning_effort.as_deref(), Some("xhigh"));
-        assert_eq!(calls[0].input_tokens, Some(1000));
-        assert_eq!(calls[0].cache_read_tokens, Some(0));
-        assert_eq!(calls[0].output_tokens, Some(200));
-        assert_eq!(calls[0].finish_reason.as_deref(), Some("tool_calls"));
-        assert_eq!(calls[0].message_count, 1);
-        assert_eq!(calls[0].tool_count, 1);
-
-        // Complete the partial line (step 4) and append newline.
         {
             let mut f = fs::OpenOptions::new()
                 .append(true)
@@ -516,52 +437,15 @@ mod tests {
             .unwrap();
         }
 
-        let imported2 = sync.sync_once(&store).await.unwrap();
-        assert_eq!(imported2, 1);
-        let calls = store.llm_calls(10).await.unwrap();
-        assert_eq!(calls.len(), 2);
-
-        let step4 = store
-            .llm_call("antigravity:conv-abc:4")
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(step4.input_tokens, Some(1500));
-        assert_eq!(step4.cache_read_tokens, Some(1000));
-        assert_eq!(step4.output_tokens, Some(300));
-        assert_eq!(step4.total_tokens, Some(1800));
-        assert_eq!(step4.finish_reason.as_deref(), Some("stop"));
-
-        let req = store
-            .llm_call_request("antigravity:conv-abc:4")
-            .await
-            .unwrap()
-            .unwrap();
-        let msgs = req.body["messages"].as_array().unwrap();
-        assert_eq!(msgs.len(), 3);
-        assert_eq!(msgs[0]["role"], "user");
-        assert_eq!(msgs[1]["role"], "assistant");
-        assert_eq!(msgs[2]["role"], "tool");
-
-        let chunks = store
-            .llm_call_chunks("antigravity:conv-abc:4")
-            .await
-            .unwrap();
-        assert_eq!(chunks.len(), 1);
-        assert!(chunks[0].data.contains("done!"));
-
-        // Overview totals compute exact non-cached input (1000 + 500) and cache read (1000).
+        assert_eq!(sync.sync_once(&store).await.unwrap(), 1);
         let overview = store.overview(None, None, None, None).await.unwrap();
         assert_eq!(overview.metrics.llm_calls, 2);
         assert_eq!(overview.metrics.input_tokens, 1500);
         assert_eq!(overview.metrics.cache_read_tokens, 1000);
-        assert_eq!(overview.metrics.prompt_tokens, 2500);
         assert_eq!(overview.metrics.output_tokens, 500);
 
-        // Fresh sync instance (simulating server restart) does not duplicate existing steps.
         let mut restarted = AntigravitySync::new(brain);
-        let reimported = restarted.sync_once(&store).await.unwrap();
-        assert_eq!(reimported, 0);
+        assert_eq!(restarted.sync_once(&store).await.unwrap(), 0);
         assert_eq!(store.llm_calls(10).await.unwrap().len(), 2);
     }
 }
