@@ -46,6 +46,7 @@ struct MessageAccum {
 struct FileCursor {
     offset: u64,
     modified: Option<SystemTime>,
+    initialized: bool,
     message_count: i64,
     call_seq: i64,
     recent_messages: VecDeque<Value>,
@@ -153,6 +154,7 @@ impl ClaudeSync {
             if cursor.offset == file_len && cursor.modified == modified {
                 continue;
             }
+            let initial_scan = !cursor.initialized;
             if file_len < cursor.offset {
                 *cursor = FileCursor::default();
             }
@@ -174,6 +176,7 @@ impl ClaudeSync {
             let complete = &buf[..=last_nl];
             cursor.offset += complete.len() as u64;
             cursor.modified = modified;
+            cursor.initialized = true;
 
             let file_stem = path
                 .file_stem()
@@ -303,10 +306,9 @@ impl ClaudeSync {
                     continue;
                 }
                 let call_id = format!("{CALL_ID_PREFIX}{session_id}:{msg_id}");
-                // Skip already-persisted historical messages on initial restart pass when no new
-                // lines arrived after startup; if new blocks arrived later in the same session,
-                // upsert updates the row cleanly.
-                if self.persisted_ids.contains(&call_id) && acc.stop_reason.is_none() {
+                // On the first scan after startup, skip messages already persisted in SQLite;
+                // after startup, any newly appended blocks update the row even mid-stream.
+                if initial_scan && self.persisted_ids.contains(&call_id) {
                     continue;
                 }
                 if !has_any_usage(&acc.usage) && acc.texts.is_empty() && acc.tool_calls.is_empty() {
@@ -621,5 +623,37 @@ mod tests {
         assert_eq!(overview.metrics.cache_read_tokens, 4000);
         assert_eq!(overview.metrics.cache_write_tokens, 200);
         assert_eq!(overview.metrics.output_tokens, 80);
+
+        // Restarting ClaudeSync must skip already-persisted historical messages (0 redundant writes).
+        let mut restarted = ClaudeSync::new(tmp.path().join("projects"));
+        assert_eq!(
+            restarted.sync_once(&store).await.unwrap(),
+            0,
+            "restart must not redundantly re-upsert already-persisted completed Claude messages"
+        );
+
+        // Live streaming multi-block updates with stop_reason=None must still upsert newly appended blocks.
+        let live_path = proj.join("sess-live.jsonl");
+        let line1 = format!(
+            "{{\"type\":\"assistant\",\"timestamp\":\"{ts}\",\"sessionId\":\"sess-live\",\"message\":{{\"id\":\"msg_live\",\"model\":\"claude-sonnet-4-6\",\"content\":[{{\"type\":\"thinking\",\"thinking\":\"step 1\"}}],\"usage\":{{\"input_tokens\":100,\"output_tokens\":10}}}}}}\n"
+        );
+        fs::write(&live_path, &line1).unwrap();
+        assert_eq!(restarted.sync_once(&store).await.unwrap(), 1);
+
+        let line2 = format!(
+            "{{\"type\":\"assistant\",\"timestamp\":\"{ts}\",\"sessionId\":\"sess-live\",\"message\":{{\"id\":\"msg_live\",\"model\":\"claude-sonnet-4-6\",\"content\":[{{\"type\":\"text\",\"text\":\"partial answer\"}}],\"usage\":{{\"input_tokens\":100,\"output_tokens\":45}}}}}}\n"
+        );
+        fs::write(&live_path, format!("{line1}{line2}")).unwrap();
+        assert_eq!(
+            restarted.sync_once(&store).await.unwrap(),
+            1,
+            "newly appended block on an active streaming message must update the row even while stop_reason is None"
+        );
+        let updated = store
+            .llm_call("claude_code:sess-live:msg_live")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(updated.output_tokens, Some(45));
     }
 }

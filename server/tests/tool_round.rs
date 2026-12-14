@@ -1593,3 +1593,199 @@ fn approve_desktop_command(id: u32) -> pb::AgentClientMessage {
         )),
     }
 }
+
+#[tokio::test]
+async fn read_image_pushes_blob_to_cursor_before_tool_call_completed() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let model = store
+        .create_model(&ModelConfigInput {
+            supports_images: true,
+            sort_order: 0,
+            display_name: "Vision Read Model".into(),
+            group_name: None,
+            model_type: ModelType::OpenAi,
+            base_url: "https://example.com/v1/chat/completions".into(),
+            use_full_url: true,
+            api_key: "test-key".into(),
+            tooltip_data: "Vision Read Model".into(),
+            model_id: "vision-read-model".into(),
+            reasoning_effort: None,
+            openai_endpoint: OPENAI_CHAT_ENDPOINT.into(),
+            openai_extra_params_enabled: false,
+            openai_extra_params: json!({}),
+            custom_headers_enabled: false,
+            custom_headers: json!({}),
+            anthropic_extra_params_enabled: false,
+            anthropic_extra_params: json!({}),
+            context_window_tokens: Some(128_000),
+            max_completion_tokens: None,
+            anthropic_max_tokens: None,
+            anthropic_thinking_effort: None,
+            thinking_budget_tokens: None,
+        })
+        .await
+        .unwrap();
+    let provider = fake_provider::FakeProvider::default();
+    provider.push(vec![
+        ModelEvent::Start {
+            model_call_id: "m-read-img".into(),
+        },
+        ModelEvent::ToolCallStart {
+            index: 0,
+            call_id: "read-img-call".into(),
+            name: "Read".into(),
+        },
+        ModelEvent::ToolCallArgumentsDelta {
+            index: 0,
+            delta: json!({ "path": "/repo/shot.png" }).to_string(),
+        },
+        ModelEvent::ToolCallEnd { index: 0 },
+        ModelEvent::Done(FinishReason::ToolUse),
+    ]);
+    provider.push(text_events("looks good"));
+    let assets = PromptAssets::load(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("prompt/cursor")
+            .as_path(),
+    )
+    .unwrap();
+    let registry = TransportRegistry::new(
+        store,
+        Arc::new(provider.clone()),
+        PromptCompiler::new(assets),
+    );
+    let handle = registry.get_or_create("read-image-request").await.unwrap();
+    let mut output = handle.subscribe();
+    let mut start = client_run();
+    if let Some(pb::agent_client_message::Message::RunRequest(ref mut run)) = start.message {
+        run.requested_model = Some(pb::RequestedModel {
+            model_id: model.model_hash.clone(),
+            ..Default::default()
+        });
+    }
+    handle
+        .command(TransportCommand::Append {
+            seqno: 0,
+            message: Box::new(start),
+        })
+        .await
+        .unwrap();
+
+    // Build a valid >32 KiB PNG so gate_read's 32 KiB binary limit is also exercised.
+    let mut png_bytes = Vec::new();
+    let mut img = image::RgbaImage::new(256, 256);
+    for (x, y, pixel) in img.enumerate_pixels_mut() {
+        *pixel = image::Rgba([
+            (x ^ y) as u8,
+            x.wrapping_mul(3) as u8,
+            y.wrapping_mul(7) as u8,
+            255,
+        ]);
+    }
+    image::DynamicImage::ImageRgba8(img)
+        .write_to(
+            &mut std::io::Cursor::new(&mut png_bytes),
+            image::ImageFormat::Png,
+        )
+        .unwrap();
+    assert!(
+        png_bytes.len() > 32 * 1024,
+        "test PNG must exceed READ_BINARY_LIMIT"
+    );
+
+    let mut seqno = 1;
+    let mut cursor_kv_blobs: BTreeMap<Vec<u8>, Vec<u8>> = BTreeMap::new();
+    let mut saw_read_completed = false;
+    loop {
+        let frame = tokio::time::timeout(std::time::Duration::from_secs(10), output.recv())
+            .await
+            .expect("the run stalled")
+            .expect("RunSSE closed before EndStream");
+        let (flags, payload) = connect::decode_frames(&frame).unwrap().pop().unwrap();
+        if flags & connect::END_STREAM_FLAG != 0 {
+            assert_eq!(payload.as_ref(), b"{}");
+            break;
+        }
+        let reply = match pb::AgentServerMessage::decode(payload).unwrap().message {
+            Some(pb::agent_server_message::Message::KvServerMessage(kv)) => {
+                if let Some(pb::kv_server_message::Message::SetBlobArgs(set)) = kv.message {
+                    cursor_kv_blobs.insert(set.blob_id, set.blob_data);
+                }
+                Some(kv_ack(kv.id))
+            }
+            Some(pb::agent_server_message::Message::ExecServerMessage(exec)) => {
+                Some(pb::AgentClientMessage {
+                    message: Some(pb::agent_client_message::Message::ExecClientMessage(
+                        pb::ExecClientMessage {
+                            id: exec.id,
+                            exec_id: exec.exec_id,
+                            message: Some(pb::exec_client_message::Message::ReadResult(
+                                pb::ReadResult {
+                                    result: Some(pb::read_result::Result::Success(
+                                        pb::ReadSuccess {
+                                            path: "/repo/shot.png".into(),
+                                            total_lines: 0,
+                                            file_size: png_bytes.len() as i64,
+                                            truncated: false,
+                                            output: Some(pb::read_success::Output::Data(
+                                                png_bytes.clone(),
+                                            )),
+                                            ..Default::default()
+                                        },
+                                    )),
+                                },
+                            )),
+                            ..Default::default()
+                        },
+                    )),
+                })
+            }
+            Some(pb::agent_server_message::Message::InteractionUpdate(update)) => {
+                if let Some(pb::interaction_update::Message::ToolCallCompleted(done)) =
+                    update.message
+                {
+                    if done.call_id == "read-img-call" {
+                        let Some(pb::tool_call::Tool::ReadToolCall(read)) =
+                            done.tool_call.as_ref().and_then(|t| t.tool.as_ref())
+                        else {
+                            panic!("expected ReadToolCall completion");
+                        };
+                        let Some(pb::read_tool_result::Result::Success(success)) =
+                            read.result.as_ref().and_then(|r| r.result.as_ref())
+                        else {
+                            panic!("expected ReadToolSuccess");
+                        };
+                        assert!(
+                            !success.exceeded_limit,
+                            "persisted Read image must not report exceeded_limit=true"
+                        );
+                        let Some(pb::read_tool_success::Output::DataBlobId(blob_id)) =
+                            success.output.as_ref()
+                        else {
+                            panic!("expected DataBlobId on ReadToolSuccess");
+                        };
+                        assert_eq!(
+                            cursor_kv_blobs.get(blob_id),
+                            Some(&png_bytes),
+                            "Read image blob must be synced to Cursor KV via SetBlobArgs before ToolCallCompleted"
+                        );
+                        saw_read_completed = true;
+                    }
+                }
+                None
+            }
+            _ => None,
+        };
+        if let Some(message) = reply {
+            handle
+                .command(TransportCommand::Append {
+                    seqno,
+                    message: Box::new(message),
+                })
+                .await
+                .unwrap();
+            seqno += 1;
+        }
+    }
+    assert!(saw_read_completed, "expected Read ToolCallCompleted");
+}

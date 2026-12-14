@@ -35,7 +35,8 @@ impl CheckpointBuilder {
         for step in &presentation.steps {
             let mut encoded = Vec::new();
             step.encode(&mut encoded)?;
-            let id = self.sync.persist(&encoded, &[]).await?;
+            let edges = step_blob_edges(step)?;
+            let id = self.sync.persist(&encoded, &edges).await?;
             turn.current.steps.push(id.as_bytes().to_vec());
         }
         if changed || turn.current_id.is_none() {
@@ -123,5 +124,59 @@ impl CheckpointBuilder {
             current,
         });
         Ok(())
+    }
+}
+
+fn step_blob_edges(step: &pb::ConversationStep) -> Result<Vec<BlobEdge>> {
+    let Some(pb::conversation_step::Message::ToolCall(call)) = step.message.as_ref() else {
+        return Ok(Vec::new());
+    };
+    let Some(pb::tool_call::Tool::ReadToolCall(read)) = call.tool.as_ref() else {
+        return Ok(Vec::new());
+    };
+    let Some(pb::read_tool_result::Result::Success(success)) = read
+        .result
+        .as_ref()
+        .and_then(|result| result.result.as_ref())
+    else {
+        return Ok(Vec::new());
+    };
+    let Some(pb::read_tool_success::Output::DataBlobId(raw)) = success.output.as_ref() else {
+        return Ok(Vec::new());
+    };
+    Ok(vec![BlobEdge {
+        child: BlobId::from_bytes(raw)?,
+        field_name: "conversation_step.read_tool_data".into(),
+    }])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn read_tool_image_step_links_its_data_blob_as_an_edge() {
+        let blob_id = BlobId::digest(b"png-bytes");
+        let step = pb::ConversationStep {
+            message: Some(pb::conversation_step::Message::ToolCall(pb::ToolCall {
+                tool: Some(pb::tool_call::Tool::ReadToolCall(pb::ReadToolCall {
+                    args: None,
+                    result: Some(pb::ReadToolResult {
+                        result: Some(pb::read_tool_result::Result::Success(pb::ReadToolSuccess {
+                            path: "/repo/shot.png".into(),
+                            output: Some(pb::read_tool_success::Output::DataBlobId(
+                                blob_id.as_bytes().to_vec(),
+                            )),
+                            ..Default::default()
+                        })),
+                    }),
+                })),
+                ..Default::default()
+            })),
+        };
+        let edges = step_blob_edges(&step).unwrap();
+        assert_eq!(edges.len(), 1);
+        assert_eq!(edges[0].child, blob_id);
+        assert_eq!(edges[0].field_name, "conversation_step.read_tool_data");
     }
 }
