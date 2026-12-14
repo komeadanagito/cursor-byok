@@ -174,6 +174,11 @@ pub async fn upstream(
     let ttfb_ms = meta
         .as_ref()
         .map(|m| m.started_at.elapsed().as_millis() as i64);
+    let connect_encoding = parts
+        .headers
+        .get("connect-content-encoding")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.trim().to_ascii_lowercase());
 
     let stream = async_stream::stream! {
         let mut observer = meta.map(|meta| OfficialStreamObserver::new(
@@ -182,6 +187,7 @@ pub async fn upstream(
             meta,
             i64::from(http_status),
             ttfb_ms,
+            connect_encoding,
         ));
         let _guard = UpstreamRunGuard {
             registry,
@@ -284,6 +290,7 @@ struct OfficialStreamObserver {
     http_status: i64,
     ttfb_ms: Option<i64>,
     ttft_ms: Option<i64>,
+    connect_encoding: Option<String>,
     buffer: Vec<u8>,
     text: String,
     thinking: String,
@@ -301,6 +308,7 @@ impl OfficialStreamObserver {
         meta: UpstreamCallMeta,
         http_status: i64,
         ttfb_ms: Option<i64>,
+        connect_encoding: Option<String>,
     ) -> Self {
         Self {
             store,
@@ -309,6 +317,7 @@ impl OfficialStreamObserver {
             http_status,
             ttfb_ms,
             ttft_ms: None,
+            connect_encoding,
             buffer: Vec::new(),
             text: String::new(),
             thinking: String::new(),
@@ -321,6 +330,11 @@ impl OfficialStreamObserver {
     }
 
     fn push(&mut self, chunk: &[u8]) {
+        // Bound buffer on non-2xx plain-text/HTML error bodies that are not Connect frames.
+        const MAX_ERROR_BUFFER_BYTES: usize = 64 * 1024;
+        if self.http_status >= 400 && self.buffer.len() >= MAX_ERROR_BUFFER_BYTES {
+            return;
+        }
         self.buffer.extend_from_slice(chunk);
         loop {
             if self.buffer.len() < 5 {
@@ -340,13 +354,12 @@ impl OfficialStreamObserver {
             self.buffer.drain(..5 + len);
 
             let payload = if flags & 0x01 != 0 {
-                let mut dec = GzDecoder::new(raw_payload.as_slice());
-                let mut out = Vec::new();
-                if dec.read_to_end(&mut out).is_ok() {
-                    out
-                } else {
+                let Some(decoded) =
+                    decompress_connect_payload(&raw_payload, self.connect_encoding.as_deref())
+                else {
                     continue;
-                }
+                };
+                decoded
             } else {
                 raw_payload
             };
@@ -446,7 +459,16 @@ impl OfficialStreamObserver {
         }
         self.finished = true;
         let duration_ms = Some(self.meta.started_at.elapsed().as_millis() as i64);
-        let err = error.or_else(|| self.stream_error.take());
+        let fallback_http_error = if self.http_status >= 400 && !self.buffer.is_empty() {
+            let preview = String::from_utf8_lossy(&self.buffer);
+            let trimmed = preview.trim();
+            (!trimmed.is_empty()).then(|| truncate_utf8(trimmed, 500))
+        } else {
+            None
+        };
+        let err = error
+            .or_else(|| self.stream_error.take())
+            .or(fallback_http_error);
         let status = if err.is_some() || self.http_status >= 400 {
             "error"
         } else {
@@ -513,6 +535,23 @@ impl Drop for OfficialStreamObserver {
             self.finish(Some("response stream dropped before completion".into()));
         }
     }
+}
+
+fn decompress_connect_payload(raw: &[u8], encoding: Option<&str>) -> Option<Vec<u8>> {
+    let is_zstd_magic = raw.len() >= 4 && raw[..4] == [0x28, 0xb5, 0x2f, 0xfd];
+    let is_gzip_magic = raw.len() >= 2 && raw[..2] == [0x1f, 0x8b];
+    if matches!(encoding, Some("zstd")) || (encoding.is_none() && is_zstd_magic) {
+        return zstd::stream::decode_all(raw).ok();
+    }
+    if matches!(encoding, Some("gzip")) || is_gzip_magic {
+        let mut dec = GzDecoder::new(raw);
+        let mut out = Vec::new();
+        return dec.read_to_end(&mut out).ok().map(|_| out);
+    }
+    if is_zstd_magic {
+        return zstd::stream::decode_all(raw).ok();
+    }
+    None
 }
 
 fn append_capped(target: &mut String, delta: &str, max_bytes: usize) {
@@ -608,7 +647,7 @@ mod tests {
             created_at_ms: 1_797_200_000_000,
         };
         let mut obs =
-            OfficialStreamObserver::new(store.clone(), "req-99".into(), meta, 200, Some(12));
+            OfficialStreamObserver::new(store.clone(), "req-99".into(), meta, 200, Some(12), None);
 
         let f1 = connect::encode_message(
             &events::response_event(
@@ -674,5 +713,83 @@ mod tests {
         assert_eq!(chunks.len(), 1);
         assert!(chunks[0].data.contains("hello cursor"));
         assert!(chunks[0].data.contains("hmm"));
+    }
+
+    #[tokio::test]
+    async fn official_stream_observer_decodes_zstd_connect_frames_and_records_tokens() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::connect(&format!(
+            "sqlite://{}",
+            tmp.path().join("state.db").display()
+        ))
+        .await
+        .unwrap();
+
+        let meta = UpstreamCallMeta {
+            conversation_id: "conv-zstd".into(),
+            model_id: "claude-4.5-sonnet".into(),
+            user_text: "hello zstd".into(),
+            message_count: 1,
+            started_at: std::time::Instant::now(),
+            created_at_ms: 1_797_200_100_000,
+        };
+        let mut obs = OfficialStreamObserver::new(
+            store.clone(),
+            "req-zstd".into(),
+            meta,
+            200,
+            Some(10),
+            Some("zstd".into()),
+        );
+
+        let encode_zstd_frame = |msg: &pb::AgentServerMessage| {
+            let raw = msg.encode_to_vec();
+            let compressed = zstd::stream::encode_all(raw.as_slice(), 1).unwrap();
+            let mut frame = Vec::with_capacity(5 + compressed.len());
+            frame.push(0x01);
+            frame.extend_from_slice(&(compressed.len() as u32).to_be_bytes());
+            frame.extend_from_slice(&compressed);
+            frame
+        };
+
+        let f1 = encode_zstd_frame(
+            &events::response_event(
+                &crate::provider::ModelEvent::TextDelta("zstd reply".into()),
+                "mc1",
+                &Default::default(),
+            )
+            .unwrap()
+            .unwrap(),
+        );
+        let f2 = encode_zstd_frame(&events::turn_ended(Some(Usage {
+            input_tokens: Some(300),
+            output_tokens: Some(40),
+            cache_read_tokens: Some(700),
+            ..Default::default()
+        })));
+        let f3 = connect::encode_end_stream();
+
+        obs.push(&f1);
+        obs.push(&f2);
+        obs.push(&f3);
+        obs.finish(None);
+        tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+
+        let call = store
+            .llm_call("cursor_official:req-zstd")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(call.status, "completed");
+        assert_eq!(call.input_tokens, Some(1000));
+        assert_eq!(call.cache_read_tokens, Some(700));
+        assert_eq!(call.output_tokens, Some(40));
+
+        let chunks = store
+            .llm_call_chunks("cursor_official:req-zstd")
+            .await
+            .unwrap();
+        assert_eq!(chunks.len(), 1);
+        assert!(chunks[0].data.contains("zstd reply"));
     }
 }

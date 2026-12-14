@@ -626,13 +626,11 @@ fn gate_generate_image(tool: &mut pb::GenerateImageToolCall) {
     else {
         return;
     };
-    if !success.image_data.trim().is_empty()
-        && !success
-            .image_data
-            .starts_with("[base64 image data omitted from replay; bytes=")
-    {
-        let original = success.image_data.trim().len();
-        success.image_data = format!("[base64 image data omitted from replay; bytes={original}]");
+    // Clear inline base64 when a file path is present so Cursor/Molten loads
+    // the image from `file_path` instead of trying to decode a non-empty
+    // placeholder string as `data:image/png;base64,...`.
+    if !success.file_path.trim().is_empty() && !success.image_data.is_empty() {
+        success.image_data.clear();
     }
 }
 
@@ -893,5 +891,50 @@ mod tests {
                  showing 200 of 250 resources]"
             )
         );
+    }
+
+    #[test]
+    fn generate_image_gate_clears_inline_base64_when_file_path_is_present() {
+        let mut with_file = pb::GenerateImageToolCall {
+            args: None,
+            result: Some(pb::GenerateImageResult {
+                result: Some(pb::generate_image_result::Result::Success(
+                    pb::GenerateImageSuccess {
+                        file_path: "/repo/out.png".into(),
+                        image_data: "iVBORw0KGgoAAAANSUhEUg==".into(),
+                    },
+                )),
+            }),
+        };
+        gate_generate_image(&mut with_file);
+        let pb::generate_image_result::Result::Success(success) =
+            with_file.result.unwrap().result.unwrap()
+        else {
+            panic!("expected GenerateImage success");
+        };
+        assert!(
+            success.image_data.is_empty(),
+            "inline image_data must be cleared (not replaced with invalid base64 text) so UI loads file_path: {:?}",
+            success.image_data
+        );
+
+        let mut without_file = pb::GenerateImageToolCall {
+            args: None,
+            result: Some(pb::GenerateImageResult {
+                result: Some(pb::generate_image_result::Result::Success(
+                    pb::GenerateImageSuccess {
+                        file_path: String::new(),
+                        image_data: "iVBORw0KGgoAAAANSUhEUg==".into(),
+                    },
+                )),
+            }),
+        };
+        gate_generate_image(&mut without_file);
+        let pb::generate_image_result::Result::Success(inline) =
+            without_file.result.unwrap().result.unwrap()
+        else {
+            panic!("expected GenerateImage success");
+        };
+        assert_eq!(inline.image_data, "iVBORw0KGgoAAAANSUhEUg==");
     }
 }

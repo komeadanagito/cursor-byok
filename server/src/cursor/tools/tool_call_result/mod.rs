@@ -81,6 +81,9 @@ impl ToolCompletion {
         success.output = Some(pb::read_tool_success::Output::DataBlobId(
             blob_id.as_bytes().to_vec(),
         ));
+        // `gate_read` marks binary reads over 32 KiB as `exceeded_limit = true`;
+        // once persisted as a full image blob, the read is no longer truncated.
+        success.exceeded_limit = false;
         Ok(())
     }
 

@@ -813,7 +813,14 @@ impl ConversationOutput {
             return Ok(None);
         }
         if let Some(image) = completion.take_read_image() {
-            let blob_id = self.store.put_blob(&image.data, &[]).await?;
+            // Cursor UI resolves `ReadToolSuccess::DataBlobId` from its own KV
+            // store (`session.sqlite`), so the image blob must be synced via
+            // `SetBlobArgs` before `ToolCallCompleted` is emitted.
+            let blob_id = tokio::select! {
+                biased;
+                _ = self.superseded.cancelled() => return Ok(None),
+                result = self.blob_sync.persist(&image.data, &[]) => result?,
+            };
             completion.persist_read_image(&blob_id, &image)?;
         }
         let result = completion.result();
