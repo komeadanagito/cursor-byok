@@ -6,9 +6,22 @@ import type { ResourcePatch, ResourceSnapshot } from "./resource.ts";
  * LLM 请求契约。宿主把它的规范会话(ProjectedMessage)投影成这个形状;
  * 插件负责把它适配成上游 Provider 的协议。
  */
+export type LlmMediaKind = "image" | "audio" | "video" | "file";
+
+export type LlmMediaSource =
+  | { type: "inline"; mediaType: string; dataBase64: string }
+  | { type: "url"; url: string; mediaType: string | null }
+  | { type: "file_id"; fileId: string };
+
 export type LlmContentPart =
   | { type: "text"; text: string }
-  | { type: "image"; mediaType: string; dataBase64: string };
+  | { type: "image"; mediaType: string; dataBase64: string }
+  | {
+    type: "media";
+    kind: LlmMediaKind;
+    source: LlmMediaSource;
+    filename: string | null;
+  };
 
 /** 不透明的 Provider 回放状态(如加密推理项);回放时按 providerKind 过滤。 */
 export type LlmReplayState = {

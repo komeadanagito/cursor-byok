@@ -196,6 +196,7 @@ impl App {
                 }
             }
         });
+        crate::local_app::antigravity_sync::spawn(self.store.clone(), shutdown.clone());
         let maintenance_store = self.store.clone();
         let maintenance_shutdown = shutdown.clone();
         tokio::spawn(async move {

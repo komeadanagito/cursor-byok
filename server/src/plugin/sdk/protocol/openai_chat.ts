@@ -1,5 +1,12 @@
 import type { JsonValue, PluginContext } from "../plugin.ts";
-import type { LlmContentPart, LlmRequest, ModelEvent, ProviderOutput } from "../provider.ts";
+import type {
+  LlmContentPart,
+  LlmMediaKind,
+  LlmMediaSource,
+  LlmRequest,
+  ModelEvent,
+  ProviderOutput,
+} from "../provider.ts";
 
 /** 本协议产生的回放状态种类;与宿主内置 Chat Provider 一致,可互相回放。 */
 export const REPLAY_KIND = "openai_chat";
@@ -40,17 +47,96 @@ function count(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-/** 纯文本消息保持字符串形式;混合图片时展开为分块数组。 */
+function mimeToAudioFormat(mimeType: string): string {
+  const normalized = mimeType.trim().toLowerCase();
+  if (normalized === "audio/mpeg" || normalized === "audio/mp3") return "mp3";
+  if (normalized === "audio/wav" || normalized === "audio/x-wav" || normalized === "audio/wave") {
+    return "wav";
+  }
+  if (normalized === "audio/ogg") return "ogg";
+  if (normalized === "audio/flac") return "flac";
+  if (normalized === "audio/aac") return "aac";
+  if (normalized === "audio/mp4" || normalized === "audio/m4a") return "m4a";
+  if (normalized === "audio/webm") return "webm";
+  if (normalized === "audio/pcm") return "pcm16";
+  return normalized.startsWith("audio/") ? normalized.slice("audio/".length) : "wav";
+}
+
+function mediaChatPart(
+  kind: LlmMediaKind,
+  source: LlmMediaSource,
+  filename: string | null,
+): JsonValue {
+  if (kind === "image") {
+    if (source.type === "inline") {
+      return {
+        type: "image_url",
+        image_url: { url: `data:${source.mediaType};base64,${source.dataBase64}` },
+      };
+    }
+    if (source.type === "url") {
+      return { type: "image_url", image_url: { url: source.url } };
+    }
+    return { type: "file", file: { file_id: source.fileId } };
+  }
+  if (kind === "audio") {
+    if (source.type === "inline") {
+      return {
+        type: "input_audio",
+        input_audio: {
+          data: source.dataBase64,
+          format: mimeToAudioFormat(source.mediaType),
+        },
+      };
+    }
+    if (source.type === "url") {
+      return { type: "audio_url", audio_url: { url: source.url } };
+    }
+    return { type: "file", file: { file_id: source.fileId } };
+  }
+  if (kind === "video") {
+    if (source.type === "inline") {
+      return {
+        type: "video_url",
+        video_url: { url: `data:${source.mediaType};base64,${source.dataBase64}` },
+      };
+    }
+    if (source.type === "url") {
+      return { type: "video_url", video_url: { url: source.url } };
+    }
+    return { type: "video_url", video_url: { file_id: source.fileId } };
+  }
+  const withName: Record<string, JsonValue> = filename ? { filename } : {};
+  if (source.type === "inline") {
+    return {
+      type: "file",
+      file: {
+        ...withName,
+        file_data: `data:${source.mediaType};base64,${source.dataBase64}`,
+      },
+    };
+  }
+  if (source.type === "url") {
+    return { type: "file", file: { ...withName, file_url: source.url } };
+  }
+  return { type: "file", file: { file_id: source.fileId } };
+}
+
+/** 纯文本消息保持字符串形式;混合多模态时展开为分块数组。 */
 function chatContent(parts: LlmContentPart[]): JsonValue {
   if (parts.every((part) => part.type === "text")) {
     return parts.map((part) => part.type === "text" ? part.text : "").join("");
   }
-  return parts.map((part): JsonValue =>
-    part.type === "text" ? { type: "text", text: part.text } : {
-      type: "image_url",
-      image_url: { url: `data:${part.mediaType};base64,${part.dataBase64}` },
+  return parts.map((part): JsonValue => {
+    if (part.type === "text") return { type: "text", text: part.text };
+    if (part.type === "image") {
+      return {
+        type: "image_url",
+        image_url: { url: `data:${part.mediaType};base64,${part.dataBase64}` },
+      };
     }
-  );
+    return mediaChatPart(part.kind, part.source, part.filename);
+  });
 }
 
 export function buildChatBody(call: OpenAiChatCall): Record<string, JsonValue> {

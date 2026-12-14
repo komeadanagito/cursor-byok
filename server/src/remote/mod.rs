@@ -1,6 +1,9 @@
 //! Lets paired browsers follow and steer Cursor's Agents Window and local CLI agents over the authenticated web tunnel.
 mod access;
 mod agents;
+mod checkpoint;
+mod git;
+mod handoff;
 mod kept;
 mod markdown;
 mod models;
@@ -12,6 +15,7 @@ mod transcript;
 mod tunnel;
 mod web;
 mod wire;
+mod worktree;
 
 use std::sync::Arc;
 

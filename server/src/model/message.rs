@@ -126,6 +126,33 @@ fn merge_replay_values(first: Value, second: Value) -> Value {
     }
 }
 
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum MediaKind {
+    Image,
+    Audio,
+    Video,
+    File,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "source_type", rename_all = "snake_case")]
+pub enum MediaSource {
+    Inline {
+        mime_type: String,
+        #[serde(with = "base64_bytes")]
+        data: Vec<u8>,
+    },
+    Url {
+        url: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mime_type: Option<String>,
+    },
+    FileId {
+        file_id: String,
+    },
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ContentPart {
@@ -136,6 +163,13 @@ pub enum ContentPart {
         mime_type: String,
         #[serde(with = "base64_bytes")]
         data: Vec<u8>,
+    },
+    Media {
+        kind: MediaKind,
+        #[serde(flatten)]
+        source: MediaSource,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        filename: Option<String>,
     },
 }
 

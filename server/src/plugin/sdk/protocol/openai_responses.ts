@@ -1,5 +1,12 @@
 import type { JsonValue, PluginContext } from "../plugin.ts";
-import type { LlmContentPart, LlmRequest, ModelEvent, ProviderOutput } from "../provider.ts";
+import type {
+  LlmContentPart,
+  LlmMediaKind,
+  LlmMediaSource,
+  LlmRequest,
+  ModelEvent,
+  ProviderOutput,
+} from "../provider.ts";
 
 /** 本协议产生的回放状态种类;与宿主内置 Responses Provider 一致,可互相回放。 */
 export const REPLAY_KIND = "openai_responses";
@@ -32,17 +39,75 @@ function count(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
+function mediaResponsesPart(
+  kind: LlmMediaKind,
+  source: LlmMediaSource,
+  filename: string | null,
+): JsonValue {
+  if (kind === "image") {
+    if (source.type === "inline") {
+      return {
+        type: "input_image",
+        detail: "auto",
+        image_url: `data:${source.mediaType};base64,${source.dataBase64}`,
+      };
+    }
+    if (source.type === "url") {
+      return { type: "input_image", detail: "auto", image_url: source.url };
+    }
+    return { type: "input_image", detail: "auto", file_id: source.fileId };
+  }
+  if (kind === "audio") {
+    if (source.type === "inline") {
+      return {
+        type: "input_audio",
+        audio_url: `data:${source.mediaType};base64,${source.dataBase64}`,
+      };
+    }
+    if (source.type === "url") {
+      return { type: "input_audio", audio_url: source.url };
+    }
+    return { type: "input_audio", file_id: source.fileId };
+  }
+  if (kind === "video") {
+    if (source.type === "inline") {
+      return {
+        type: "input_video",
+        video_url: `data:${source.mediaType};base64,${source.dataBase64}`,
+      };
+    }
+    if (source.type === "url") {
+      return { type: "input_video", video_url: source.url };
+    }
+    return { type: "input_video", file_id: source.fileId };
+  }
+  const withName: Record<string, JsonValue> = filename ? { filename } : {};
+  if (source.type === "inline") {
+    return {
+      type: "input_file",
+      ...withName,
+      file_data: `data:${source.mediaType};base64,${source.dataBase64}`,
+    };
+  }
+  if (source.type === "url") {
+    return { type: "input_file", ...withName, file_url: source.url };
+  }
+  return { type: "input_file", file_id: source.fileId };
+}
+
 function contentParts(parts: LlmContentPart[], textType: "input_text" | "output_text"): JsonValue[] {
   const content: JsonValue[] = [];
   for (const part of parts) {
     if (part.type === "text") {
       if (part.text) content.push({ type: textType, text: part.text });
-    } else {
+    } else if (part.type === "image") {
       content.push({
         type: "input_image",
         detail: "auto",
         image_url: `data:${part.mediaType};base64,${part.dataBase64}`,
       });
+    } else {
+      content.push(mediaResponsesPart(part.kind, part.source, part.filename));
     }
   }
   return content;

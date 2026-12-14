@@ -343,8 +343,7 @@ fn handle_notification(state: &Arc<CodexState>, method: &str, params: &Value) {
                 .pointer("/turn/error/message")
                 .and_then(Value::as_str)
                 .map(ToOwned::to_owned);
-            guard.transcript.finish_turn(error);
-            guard.updated_ms = now_ms();
+            guard.finish_turn(error);
         }
         "item/agentMessage/delta" => {
             if let Some(delta) = params.get("delta").and_then(Value::as_str) {

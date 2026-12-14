@@ -6,7 +6,10 @@ pub(super) mod process;
 
 use std::{
     collections::{BTreeMap, HashMap},
-    sync::Arc,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc,
+    },
     time::Duration,
 };
 
@@ -18,6 +21,7 @@ use tokio::sync::{mpsc, watch};
 use crate::{Error, Result};
 
 use super::{
+    checkpoint::{self, TurnCheckpoint},
     sessions::Verdict,
     transcript::{AskedItem, Row, Transcript},
 };
@@ -97,6 +101,7 @@ pub(crate) struct AgentChatSnapshot {
     pub model_name: Option<String>,
     pub effort: Option<String>,
     pub open: bool,
+    pub checkpoint_rev: u64,
 }
 
 pub(crate) struct AgentSessionState {
@@ -115,6 +120,8 @@ pub(crate) struct AgentSessionState {
     pub available_efforts: Vec<Value>,
     pub thought_config_id: Option<String>,
     pub pending_responders: HashMap<String, mpsc::UnboundedSender<Verdict>>,
+    pub pending_checkpoint: Option<TurnCheckpoint>,
+    pub checkpoint_rev: Arc<AtomicU64>,
     pub notify: watch::Sender<u64>,
 }
 
@@ -136,6 +143,8 @@ impl AgentSessionState {
             available_efforts: Vec::new(),
             thought_config_id: None,
             pending_responders: HashMap::new(),
+            pending_checkpoint: None,
+            checkpoint_rev: Arc::new(AtomicU64::new(0)),
             notify: watch::channel(0).0,
         }
     }
@@ -143,6 +152,49 @@ impl AgentSessionState {
     pub fn bump(&self) {
         let next = self.notify.borrow().wrapping_add(1);
         let _ = self.notify.send(next);
+    }
+
+    pub fn set_pending_checkpoint(&mut self, baseline: TurnCheckpoint) {
+        self.pending_checkpoint = Some(baseline);
+        self.checkpoint_rev.fetch_add(1, Ordering::Relaxed);
+        self.bump();
+    }
+
+    pub fn finish_turn(&mut self, error: Option<String>) {
+        self.transcript.finish_turn(error);
+        self.updated_ms = now_ms();
+        self.finalize_pending_checkpoint();
+        self.bump();
+    }
+
+    fn finalize_pending_checkpoint(&mut self) {
+        let Some(baseline) = self.pending_checkpoint.take() else {
+            return;
+        };
+        let workspace = self.workspace.clone();
+        let session_id = self.id.clone();
+        let notify = self.notify.clone();
+        let rev = Arc::clone(&self.checkpoint_rev);
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            handle.spawn(async move {
+                match checkpoint::capture_after(
+                    std::path::Path::new(&workspace),
+                    &session_id,
+                    baseline,
+                )
+                .await
+                {
+                    Ok(_) => {
+                        rev.fetch_add(1, Ordering::Relaxed);
+                        let next = notify.borrow().wrapping_add(1);
+                        let _ = notify.send(next);
+                    }
+                    Err(error) => {
+                        tracing::debug!(%error, session_id, "capture after-turn checkpoint failed");
+                    }
+                }
+            });
+        }
     }
 
     pub fn state_label(&self) -> &'static str {
@@ -164,6 +216,7 @@ impl AgentSessionState {
             model_name: self.model.clone(),
             effort: self.effort.clone(),
             open: self.open,
+            checkpoint_rev: self.checkpoint_rev.load(Ordering::Relaxed),
         }
     }
 

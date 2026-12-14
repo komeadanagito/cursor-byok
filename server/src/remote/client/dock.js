@@ -91,13 +91,22 @@ export function drawPanel(root, chat) {
 const chip = (kind, mark, text, onclick, ...end) => h("button", { type: "button", class: `chip chip-${kind}`, "aria-label": `${copy[kind]}: ${text}`, onclick }, mark, h("span", {}, text), ...end);
 
 /** In one line that slides: the mode, the model, and to its right what is set of it. */
-export function drawChips(root, chat, { menu, tune }) {
+export function drawChips(root, chat, { menu, tune, worktree, onWorktree }) {
   const { mode, model, modelName, tuning } = chat ?? {};
-  redraw(root, JSON.stringify([mode, model, modelName, tuning]), () => [
+  const wtKey = worktree ? [worktree.enabled, worktree.branch ?? ""] : null;
+  redraw(root, JSON.stringify([mode, model, modelName, tuning, wtKey]), () => [
     mode ? chip("mode", icon("infinity"), copy.modes[mode] ?? mode, () => menu("mode"), icon("down")) : null,
     model ? chip("model", logo(modelName, model), model, () => menu("model"), icon("down")) : null,
     tuning?.context ? chip("context", icon("context"), contextName(tuning.context), tune) : null,
     tuning?.effort ? chip("effort", bars(tuning.effort.items.length, levelOf(tuning.effort)), effortName(tuning.effort), tune) : null,
+    worktree
+      ? chip(
+          "worktree",
+          icon("branch"),
+          worktree.enabled ? copy.git.worktreeOn(worktree.branch) : copy.git.worktreeOff,
+          onWorktree,
+        )
+      : null,
   ]);
 }
 
@@ -145,6 +154,13 @@ export class Composer {
     }
     this.#running = running;
     this.#show();
+  }
+
+  setDraft(text) {
+    this.field.value = text ?? "";
+    if (this.#place) this.#drafts.set(this.#place, this.field.value);
+    this.#show();
+    this.field.focus();
   }
 
   #stops = () => this.#running && !this.field.value.trim();

@@ -135,7 +135,22 @@ export class Link {
       }
       this.#computers.forget(this.#computers.current?.id);
       this.#on.unpaired();
-    } else if (["done", "refused", "menu"].includes(message.type)) this.#waiting.shift()?.(message);
+    } else if (
+      [
+        "done",
+        "refused",
+        "menu",
+        "git_status",
+        "git_diff",
+        "git_commit",
+        "worktree_removed",
+        "checkpoints",
+        "checkpoint_diff",
+        "checkpoint_reverted",
+        "handoff_prepared",
+        "handoff_done",
+      ].includes(message.type)
+    ) this.#waiting.shift()?.(message);
     else this.#on.message(message);
   }
 

@@ -71,6 +71,19 @@ fn estimate_parts_tokens(parts: &[ContentPart]) -> u64 {
             ContentPart::Image { mime_type, .. } => {
                 TOKENS_PER_IMAGE.saturating_add(estimate_text_tokens(mime_type))
             }
+            ContentPart::Media { source, .. } => match source {
+                crate::model::MediaSource::Inline {
+                    mime_type, data, ..
+                } => TOKENS_PER_IMAGE
+                    .saturating_add((data.len() as u64) / 4096)
+                    .saturating_add(estimate_text_tokens(mime_type)),
+                crate::model::MediaSource::Url { url, .. } => {
+                    TOKENS_PER_IMAGE.saturating_add(estimate_text_tokens(url))
+                }
+                crate::model::MediaSource::FileId { file_id } => {
+                    TOKENS_PER_IMAGE.saturating_add(estimate_text_tokens(file_id))
+                }
+            },
         };
         total.saturating_add(tokens)
     })

@@ -116,6 +116,11 @@ impl Overview {
         open.is_some_and(|open| open.ssh.iter().any(|chat| chat.id == session))
     }
 
+    pub fn workspace_of(&self, session: &str) -> Option<String> {
+        let session = self.open.as_ref()?.sessions.get(session)?;
+        workspace_path(session.workspace.as_ref()).map(ToOwned::to_owned)
+    }
+
     pub fn model(&self, session: &str) -> Option<pb::RequestedModel> {
         let session = self.open.as_ref()?.sessions.get(session)?;
         match &session.requested_model {

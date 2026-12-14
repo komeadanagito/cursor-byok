@@ -31,6 +31,28 @@ pub(super) struct Row {
     status: Option<&'static str>,
 }
 
+impl Row {
+    pub(super) fn kind(&self) -> &'static str {
+        self.kind
+    }
+
+    pub(super) fn text(&self) -> &str {
+        &self.text
+    }
+
+    pub(super) fn tool(&self) -> Option<&ToolView> {
+        self.tool.as_ref()
+    }
+
+    pub(super) fn todos(&self) -> &[Todo] {
+        &self.todos
+    }
+
+    pub(super) fn status(&self) -> Option<&'static str> {
+        self.status
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub(super) struct ToolView {
     /// What the step does: run, edit, read, search or tool.

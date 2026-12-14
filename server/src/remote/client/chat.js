@@ -73,14 +73,44 @@ const stepIcon = (name) => {
   return element;
 };
 
+/** Aligns chronologically recorded turn checkpoints to matching human message groups. */
+function matchCheckpoints(groups, checkpoints) {
+  const byGroupKey = new Map();
+  if (!checkpoints?.length) return byGroupKey;
+  const humanGroups = groups.filter((group) => group.kind === "human" && group.rows[0]?.status !== "sending");
+  let cursor = 0;
+  for (const cp of checkpoints) {
+    const prefix = (cp.prompt ?? "").replace(/…$/, "").trim();
+    let matched = -1;
+    if (prefix) {
+      for (let i = cursor; i < humanGroups.length; i++) {
+        const text = (humanGroups[i].rows[0]?.text ?? "").trim();
+        if (text.startsWith(prefix)) {
+          matched = i;
+          break;
+        }
+      }
+    }
+    if (matched >= 0) {
+      byGroupKey.set(humanGroups[matched].key, cp);
+      cursor = matched + 1;
+    }
+  }
+  return byGroupKey;
+}
+
 export class Transcript {
   #drawn = new Map();
   #open = new Set();
   #onPreview;
+  #onCheckpointDiff;
+  #onCheckpointRevert;
 
-  constructor(root, { onPreview = null } = {}) {
+  constructor(root, { onPreview = null, onCheckpointDiff = null, onCheckpointRevert = null } = {}) {
     this.root = root;
     this.#onPreview = onPreview;
+    this.#onCheckpointDiff = onCheckpointDiff;
+    this.#onCheckpointRevert = onCheckpointRevert;
   }
 
   forget() {
@@ -90,21 +120,23 @@ export class Transcript {
   }
 
   /** Groups that read the same keep their elements, so selections and scroll stay. */
-  draw(rows) {
+  draw(rows, checkpoints = []) {
     const groups = groupRows(rows);
+    const cpByKey = matchCheckpoints(groups, checkpoints);
     const gone = (key) => this.#drawn.has(key) && !groups.some((group) => group.key === key);
     // What takes the place of a message or a wait shown early is not new to the eye.
     const replaces = { human: gone("sending"), steps: gone("thinking"), assistant: gone("thinking") };
     const live = this.#drawn.size > 0;
     const next = new Map();
     for (const group of groups) {
-      const signature = JSON.stringify(group);
+      const cp = cpByKey.get(group.key) ?? null;
+      const signature = JSON.stringify([group, cp]);
       const last = this.#drawn.get(group.key);
       if (last?.signature === signature) {
         next.set(group.key, last);
         continue;
       }
-      const element = last && group.kind === "assistant" ? this.#prose(last.element, group.rows[0]) : this.#group(group);
+      const element = last && group.kind === "assistant" ? this.#prose(last.element, group.rows[0]) : this.#group(group, cp);
       if (live && !last && !replaces[group.kind]) element.classList.add("enter");
       next.set(group.key, { signature, element });
     }
@@ -116,12 +148,38 @@ export class Transcript {
     while (this.root.children.length > wanted.length) this.root.lastElementChild.remove();
   }
 
-  #group({ kind, rows }) {
+  #group({ kind, rows }, checkpoint) {
     const [row] = rows;
-    if (kind === "human") return h("div", { class: "human", "data-status": row.status }, row.text);
+    if (kind === "human") return this.#human(row, checkpoint);
     if (kind === "assistant") return this.#prose(h("div", { class: "prose" }), row);
     if (kind === "todos") return this.#todos(row);
     return h("ol", { class: "steps" }, foldSteps(rows).map((item) => (item.tally ? this.#fold(item) : this.#step(item.rows[0]))));
+  }
+
+  #human(row, cp) {
+    const bubble = h("div", { class: "human", "data-status": row.status }, row.text);
+    if (!cp) return bubble;
+    const statText = !cp.afterRef
+      ? copy.checkpoint.inProgress
+      : cp.filesChanged > 0
+        ? copy.checkpoint.stats(cp.filesChanged, cp.additions, cp.deletions)
+        : copy.checkpoint.noChanges;
+    const bar = h(
+      "div",
+      { class: "turn-cp" },
+      h("span", { class: "turn-cp-meta" }, icon("clock"), `${copy.checkpoint.turnLabel(cp.seq)} · ${statText}`),
+      h(
+        "span",
+        { class: "turn-cp-actions" },
+        this.#onCheckpointDiff
+          ? h("button", { type: "button", class: "turn-cp-btn", onclick: () => this.#onCheckpointDiff(cp) }, copy.checkpoint.viewDiff)
+          : null,
+        this.#onCheckpointRevert
+          ? h("button", { type: "button", class: "turn-cp-btn", onclick: () => this.#onCheckpointRevert(cp) }, icon("undo"), copy.checkpoint.revert)
+          : null,
+      ),
+    );
+    return h("div", { class: "human-wrap" }, bubble, bar);
   }
 
   /** Only the blocks that changed are drawn again: usually the last, while it is written. */

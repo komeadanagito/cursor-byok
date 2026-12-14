@@ -273,6 +273,7 @@
   "5c55a67935af8f45": "All",
   "5c5a03a9c0bb138b": "2FA Code",
   "5c62e36c152dfc7c": "Plugin runtime initialized",
+  "5dd782f75b00a176": "Official channel always connects directly to official servers",
   "5e84ea61e8386af7": "Agent",
   "5f28be6eb12f3138": "Reclaim detailed logs",
   "5f5d2493c064d679": "Detailed mode is active and payloads occupy {size}; clearing them preserves conversation context and usage summaries.",

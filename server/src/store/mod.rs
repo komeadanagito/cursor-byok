@@ -25,7 +25,9 @@ pub use vision::VisionSettings;
 
 pub use cas::*;
 pub(crate) use cursor_traces::BufferedCursorTraceChunk;
-pub(crate) use llm_calls::{BufferedLlmChunk, ContextUsageAnchor, MODEL_TEST_CALL_PREFIX};
+pub(crate) use llm_calls::{
+    BufferedLlmChunk, ContextUsageAnchor, ImportedLlmCall, MODEL_TEST_CALL_PREFIX,
+};
 pub use runs::*;
 pub use settings::*;
 pub(crate) use sqlite::now_ms;

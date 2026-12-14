@@ -1,4 +1,6 @@
 //! Persists provider call payloads, timing, and usage.
+use std::collections::HashMap;
+
 use sqlx::Row;
 
 use crate::{
@@ -45,6 +47,32 @@ impl BufferedLlmChunk {
             byte_count,
         }
     }
+}
+
+/// Complete call record imported from an external agent's local transcript (e.g. Antigravity).
+#[derive(Clone, Debug)]
+pub(crate) struct ImportedLlmCall {
+    pub(crate) call_id: String,
+    pub(crate) run_id: String,
+    pub(crate) conversation_id: String,
+    pub(crate) provider_call_index: i64,
+    pub(crate) model_hash: Option<String>,
+    pub(crate) provider_type: String,
+    pub(crate) provider_url: String,
+    pub(crate) request_type: String,
+    pub(crate) request_url: String,
+    pub(crate) model_id: String,
+    pub(crate) display_name: String,
+    pub(crate) reasoning_effort: Option<String>,
+    pub(crate) status: String,
+    pub(crate) finish_reason: Option<String>,
+    pub(crate) created_at_ms: i64,
+    pub(crate) usage: Usage,
+    pub(crate) message_count: i64,
+    pub(crate) tool_count: i64,
+    pub(crate) request_headers: serde_json::Value,
+    pub(crate) request_body: serde_json::Value,
+    pub(crate) response_payload: Vec<u8>,
 }
 
 impl Store {
@@ -459,6 +487,156 @@ impl Store {
                 })
             })
             .collect()
+    }
+
+    /// Returns the highest imported `provider_call_index` per conversation for a `call_id` prefix.
+    pub(crate) async fn imported_max_step_by_conversation(
+        &self,
+        prefix: &str,
+    ) -> Result<HashMap<String, i64>> {
+        let rows = sqlx::query(
+            "SELECT conversation_id, MAX(provider_call_index) AS max_step
+             FROM llm_calls
+             WHERE call_id LIKE ? || '%'
+             GROUP BY conversation_id",
+        )
+        .bind(prefix)
+        .fetch_all(&self.pool)
+        .await?;
+        let mut map = HashMap::with_capacity(rows.len());
+        for row in rows {
+            let conversation_id: String = row.try_get("conversation_id")?;
+            let max_step: i64 = row.try_get("max_step")?;
+            map.insert(conversation_id, max_step);
+        }
+        Ok(map)
+    }
+
+    /// Atomically upserts imported transcript calls with their request/response payloads.
+    pub(crate) async fn upsert_imported_llm_calls(
+        &self,
+        calls: &[ImportedLlmCall],
+    ) -> Result<usize> {
+        if calls.is_empty() {
+            return Ok(0);
+        }
+        let mut session = self.write_session().await?;
+        let mut tx = session.begin().await?;
+        for call in calls {
+            let usage_json = serde_json::to_string(&call.usage)?;
+            let headers_json = serde_json::to_string(&call.request_headers)?;
+            let body_json = serde_json::to_string(&call.request_body)?;
+            let request_bytes = body_json.len() as i64;
+            let response_bytes = call.response_payload.len() as i64;
+            let stream_event_count = i64::from(!call.response_payload.is_empty());
+
+            sqlx::query(
+                r#"INSERT INTO llm_calls(
+                    call_id, run_id, conversation_id, provider_call_index, model_hash,
+                    provider_type, provider_url, request_type, request_url, model_id, display_name,
+                    reasoning_effort, fast, status, finish_reason,
+                    created_at_ms, request_started_at_ms, finished_at_ms, queue_ms,
+                    input_tokens, output_tokens, total_tokens,
+                    cache_read_tokens, cache_write_tokens, reasoning_tokens, usage_json,
+                    message_count, tool_count, request_bytes, response_bytes,
+                    stream_event_count, detailed
+                ) VALUES (
+                    ?, ?, ?, ?, ?,
+                    ?, ?, ?, ?, ?, ?,
+                    ?, 0, ?, ?,
+                    ?, ?, ?, 0,
+                    ?, ?, ?,
+                    ?, ?, ?, ?,
+                    ?, ?, ?, ?,
+                    ?, 1
+                )
+                ON CONFLICT(call_id) DO UPDATE SET
+                    model_hash = excluded.model_hash,
+                    model_id = excluded.model_id,
+                    display_name = excluded.display_name,
+                    reasoning_effort = excluded.reasoning_effort,
+                    status = excluded.status,
+                    finish_reason = excluded.finish_reason,
+                    finished_at_ms = excluded.finished_at_ms,
+                    input_tokens = excluded.input_tokens,
+                    output_tokens = excluded.output_tokens,
+                    total_tokens = excluded.total_tokens,
+                    cache_read_tokens = excluded.cache_read_tokens,
+                    cache_write_tokens = excluded.cache_write_tokens,
+                    reasoning_tokens = excluded.reasoning_tokens,
+                    usage_json = excluded.usage_json,
+                    message_count = excluded.message_count,
+                    tool_count = excluded.tool_count,
+                    request_bytes = excluded.request_bytes,
+                    response_bytes = excluded.response_bytes,
+                    stream_event_count = excluded.stream_event_count,
+                    detailed = 1"#,
+            )
+            .bind(&call.call_id)
+            .bind(&call.run_id)
+            .bind(&call.conversation_id)
+            .bind(call.provider_call_index)
+            .bind(&call.model_hash)
+            .bind(&call.provider_type)
+            .bind(&call.provider_url)
+            .bind(&call.request_type)
+            .bind(&call.request_url)
+            .bind(&call.model_id)
+            .bind(&call.display_name)
+            .bind(&call.reasoning_effort)
+            .bind(&call.status)
+            .bind(&call.finish_reason)
+            .bind(call.created_at_ms)
+            .bind(call.created_at_ms)
+            .bind(call.created_at_ms)
+            .bind(as_i64(call.usage.input_tokens))
+            .bind(as_i64(call.usage.output_tokens))
+            .bind(as_i64(call.usage.total_tokens))
+            .bind(as_i64(call.usage.cache_read_tokens))
+            .bind(as_i64(call.usage.cache_write_tokens))
+            .bind(as_i64(call.usage.reasoning_tokens))
+            .bind(&usage_json)
+            .bind(call.message_count)
+            .bind(call.tool_count)
+            .bind(request_bytes)
+            .bind(response_bytes)
+            .bind(stream_event_count)
+            .execute(&mut *tx)
+            .await?;
+
+            sqlx::query(
+                "INSERT INTO llm_call_requests(call_id, headers_json, body_json, byte_count)
+                 VALUES (?, ?, ?, ?)
+                 ON CONFLICT(call_id) DO UPDATE SET
+                    headers_json = excluded.headers_json,
+                    body_json = excluded.body_json,
+                    byte_count = excluded.byte_count",
+            )
+            .bind(&call.call_id)
+            .bind(&headers_json)
+            .bind(&body_json)
+            .bind(request_bytes)
+            .execute(&mut *tx)
+            .await?;
+
+            if !call.response_payload.is_empty() {
+                sqlx::query(
+                    "INSERT INTO llm_call_response_chunks(call_id, seq, received_offset_ms, data, byte_count)
+                     VALUES (?, 0, 0, ?, ?)
+                     ON CONFLICT(call_id, seq) DO UPDATE SET
+                        data = excluded.data,
+                        byte_count = excluded.byte_count",
+                )
+                .bind(&call.call_id)
+                .bind(&call.response_payload)
+                .bind(response_bytes)
+                .execute(&mut *tx)
+                .await?;
+            }
+        }
+        tx.commit().await?;
+        session.committed();
+        Ok(calls.len())
     }
 }
 
@@ -908,5 +1086,89 @@ mod tests {
             None,
             "a model that never read the conversation has no count to reuse"
         );
+    }
+
+    #[tokio::test]
+    async fn imported_calls_upsert_idempotently_and_aggregate_exact_overview_tokens() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::connect(&format!(
+            "sqlite://{}",
+            directory.path().join("test.db").display()
+        ))
+        .await
+        .unwrap();
+
+        let call = ImportedLlmCall {
+            call_id: "antigravity:conv-1:6".into(),
+            run_id: "antigravity:conv-1".into(),
+            conversation_id: "conv-1".into(),
+            provider_call_index: 6,
+            model_hash: Some("antigravity:official:gemini-4-neon-medium".into()),
+            provider_type: "antigravity-official".into(),
+            provider_url: "https://cloudcode-pa.googleapis.com".into(),
+            request_type: "antigravity-transcript".into(),
+            request_url: "antigravity://local-transcript".into(),
+            model_id: "gemini-4-neon-medium".into(),
+            display_name: "gemini-4-neon-medium".into(),
+            reasoning_effort: Some("medium".into()),
+            status: "completed".into(),
+            finish_reason: Some("tool_calls".into()),
+            created_at_ms: now_ms(),
+            usage: Usage {
+                input_tokens: Some(21_043),
+                context_input_tokens: Some(21_043),
+                output_tokens: Some(424),
+                total_tokens: Some(21_467),
+                cache_read_tokens: Some(15_694),
+                cache_write_tokens: None,
+                reasoning_tokens: None,
+            },
+            message_count: 5,
+            tool_count: 2,
+            request_headers: serde_json::json!({ "x-source": "antigravity-transcript" }),
+            request_body: serde_json::json!({ "messages": [{ "role": "user", "content": "hi" }] }),
+            response_payload: br#"{"content":"ok"}"#.to_vec(),
+        };
+
+        store
+            .upsert_imported_llm_calls(std::slice::from_ref(&call))
+            .await
+            .unwrap();
+        // Second upsert with same call_id updates in place without duplicating rows.
+        store
+            .upsert_imported_llm_calls(std::slice::from_ref(&call))
+            .await
+            .unwrap();
+
+        let calls = store.llm_calls(10).await.unwrap();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].call_id, "antigravity:conv-1:6");
+        assert_eq!(calls[0].cache_read_tokens, Some(15_694));
+        assert_eq!(calls[0].input_tokens, Some(21_043));
+
+        let req = store
+            .llm_call_request("antigravity:conv-1:6")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(req.headers["x-source"], "antigravity-transcript");
+        let chunks = store.llm_call_chunks("antigravity:conv-1:6").await.unwrap();
+        assert_eq!(chunks.len(), 1);
+        assert_eq!(chunks[0].data, r#"{"content":"ok"}"#);
+
+        let max_steps = store
+            .imported_max_step_by_conversation("antigravity:")
+            .await
+            .unwrap();
+        assert_eq!(max_steps.get("conv-1"), Some(&6));
+
+        let overview = store.overview(None, None, None, None).await.unwrap();
+        assert_eq!(overview.metrics.llm_calls, 1);
+        assert_eq!(overview.metrics.successful_calls, 1);
+        assert_eq!(overview.metrics.input_tokens, 5_349);
+        assert_eq!(overview.metrics.cache_read_tokens, 15_694);
+        assert_eq!(overview.metrics.prompt_tokens, 21_043);
+        assert_eq!(overview.metrics.output_tokens, 424);
+        assert_eq!(overview.metrics.token_usage, 21_467);
     }
 }
