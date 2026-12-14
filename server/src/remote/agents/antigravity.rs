@@ -103,11 +103,7 @@ impl AntigravityDriver {
                         for shared in active {
                             let mut guard = shared.lock();
                             if guard.transcript.running().is_some() {
-                                guard
-                                    .transcript
-                                    .finish_turn(Some("Antigravity ACP connection closed".into()));
-                                guard.updated_ms = now_ms();
-                                guard.bump();
+                                guard.finish_turn(Some("Antigravity ACP connection closed".into()));
                             }
                         }
                         break;
@@ -345,11 +341,9 @@ impl AntigravityDriver {
                 .await;
             let mut guard = shared_clone.lock();
             match res {
-                Ok(_) => guard.transcript.finish_turn(None),
-                Err(err) => guard.transcript.finish_turn(Some(err.to_string())),
+                Ok(_) => guard.finish_turn(None),
+                Err(err) => guard.finish_turn(Some(err.to_string())),
             }
-            guard.updated_ms = now_ms();
-            guard.bump();
         });
 
         Ok(())

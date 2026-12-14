@@ -298,7 +298,7 @@ fn openai_chat_messages(instructions: &str, messages: &[ProjectedMessage]) -> Re
                 if result
                     .provider_parts
                     .iter()
-                    .any(|p| matches!(p, ContentPart::Image { .. }))
+                    .any(|p| matches!(p, ContentPart::Image { .. } | ContentPart::Media { .. }))
                 {
                     tool_images.push(ContentPart::Text {
                         text: format!("Images from tool call {}:", result.call_id),
@@ -307,7 +307,9 @@ fn openai_chat_messages(instructions: &str, messages: &[ProjectedMessage]) -> Re
                         result
                             .provider_parts
                             .iter()
-                            .filter(|p| matches!(p, ContentPart::Image { .. }))
+                            .filter(|p| {
+                                matches!(p, ContentPart::Image { .. } | ContentPart::Media { .. })
+                            })
                             .cloned(),
                     );
                 }
@@ -335,7 +337,7 @@ fn chat_content(_role: &Role, parts: &[ContentPart]) -> Result<Value> {
     for part in parts {
         match part {
             ContentPart::Text { text: part } => text.push_str(part),
-            ContentPart::Image { .. } => {
+            ContentPart::Image { .. } | ContentPart::Media { .. } => {
                 only_text = false;
                 break;
             }
@@ -356,9 +358,103 @@ fn chat_content(_role: &Role, parts: &[ContentPart]) -> Result<Value> {
                         STANDARD.encode(data)
                     )},
                 })),
+                ContentPart::Media {
+                    kind,
+                    source,
+                    filename,
+                } => Ok(chat_media_part(*kind, source, filename.as_deref())),
             })
             .collect::<Result<Vec<_>>>()?,
     ))
+}
+
+fn mime_to_audio_format(mime_type: &str) -> &str {
+    match mime_type.trim() {
+        "audio/mpeg" | "audio/mp3" => "mp3",
+        "audio/wav" | "audio/x-wav" | "audio/wave" => "wav",
+        "audio/ogg" => "ogg",
+        "audio/flac" => "flac",
+        "audio/aac" => "aac",
+        "audio/mp4" | "audio/m4a" => "m4a",
+        "audio/webm" => "webm",
+        "audio/pcm" => "pcm16",
+        other => other.strip_prefix("audio/").unwrap_or("wav"),
+    }
+}
+
+fn chat_media_part(
+    kind: crate::model::MediaKind,
+    source: &crate::model::MediaSource,
+    filename: Option<&str>,
+) -> Value {
+    use crate::model::{MediaKind, MediaSource};
+    match kind {
+        MediaKind::Image => match source {
+            MediaSource::Inline { mime_type, data } => json!({
+                "type": "image_url",
+                "image_url": { "url": format!("data:{mime_type};base64,{}", STANDARD.encode(data)) },
+            }),
+            MediaSource::Url { url, .. } => json!({
+                "type": "image_url",
+                "image_url": { "url": url },
+            }),
+            MediaSource::FileId { file_id } => json!({
+                "type": "file",
+                "file": { "file_id": file_id },
+            }),
+        },
+        MediaKind::Audio => match source {
+            MediaSource::Inline { mime_type, data } => json!({
+                "type": "input_audio",
+                "input_audio": {
+                    "data": STANDARD.encode(data),
+                    "format": mime_to_audio_format(mime_type),
+                },
+            }),
+            MediaSource::Url { url, .. } => json!({
+                "type": "audio_url",
+                "audio_url": { "url": url },
+            }),
+            MediaSource::FileId { file_id } => json!({
+                "type": "file",
+                "file": { "file_id": file_id },
+            }),
+        },
+        MediaKind::Video => match source {
+            MediaSource::Inline { mime_type, data } => json!({
+                "type": "video_url",
+                "video_url": { "url": format!("data:{mime_type};base64,{}", STANDARD.encode(data)) },
+            }),
+            MediaSource::Url { url, .. } => json!({
+                "type": "video_url",
+                "video_url": { "url": url },
+            }),
+            MediaSource::FileId { file_id } => json!({
+                "type": "video_url",
+                "video_url": { "file_id": file_id },
+            }),
+        },
+        MediaKind::File => {
+            let mut file_obj = match source {
+                MediaSource::Inline { mime_type, data } => json!({
+                    "file_data": format!("data:{mime_type};base64,{}", STANDARD.encode(data)),
+                }),
+                MediaSource::Url { url, .. } => json!({
+                    "file_url": url,
+                }),
+                MediaSource::FileId { file_id } => json!({
+                    "file_id": file_id,
+                }),
+            };
+            if let Some(name) = filename {
+                file_obj["filename"] = json!(name);
+            }
+            json!({
+                "type": "file",
+                "file": file_obj,
+            })
+        }
+    }
 }
 
 fn openai_tool_call(call: &ToolCallContent) -> Result<Value> {

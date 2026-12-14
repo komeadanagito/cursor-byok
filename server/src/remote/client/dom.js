@@ -112,6 +112,8 @@ export const ICONS = {
     ["rect", { x: "3.5", y: "3.5", width: "13", height: "13", rx: "2" }],
     ["path", { d: "M10 7v4M8 9h4M8 13.5h4" }],
   ],
+  undo: "M5.5 7.5H12a4 4 0 1 1 0 8H8M8 5 5.5 7.5 8 10",
+  handoff: "M4 7h11m-3-3 3 3-3 3M16 13H5m3 3-3-3 3-3",
   cpu: [
     ["rect", { x: "6", y: "6", width: "8", height: "8", rx: "1.2" }],
     ["path", { d: "M8.5 3.5V6M11.5 3.5V6M8.5 14v2.5M11.5 14v2.5M3.5 8.5H6M3.5 11.5H6M14 8.5h2.5M14 11.5h2.5" }],

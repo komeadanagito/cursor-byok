@@ -318,7 +318,93 @@ pub fn apply_provider_in(home: &Path, id: AgentId, target: Option<&LiveTarget>) 
         (AgentId::Codex, Some(t)) => apply_codex_in(home, t),
         (AgentId::Codex, None) => reset_codex_in(home),
         (AgentId::Antigravity, Some(t)) => apply_antigravity_in(home, t),
-        (AgentId::Antigravity, None) => Ok(()),
+        (AgentId::Antigravity, None) => reset_antigravity_in(home),
+    }
+}
+
+pub fn has_non_official_live_residue(id: AgentId) -> bool {
+    let Ok(home) = user_home() else {
+        return false;
+    };
+    has_non_official_live_residue_in(&home, id)
+}
+
+pub fn has_non_official_live_residue_in(home: &Path, id: AgentId) -> bool {
+    let status = status_of_in(home, id);
+    if status.live_base_url.is_some()
+        || status
+            .live_model
+            .as_deref()
+            .is_some_and(|model| model.starts_with("plugin:") || model.contains('/'))
+    {
+        return true;
+    }
+    match id {
+        AgentId::ClaudeCode => {
+            let Ok(raw) = fs::read_to_string(claude_settings_path(home)) else {
+                return false;
+            };
+            let Ok(json) = serde_json::from_str::<Value>(&raw) else {
+                return false;
+            };
+            let Some(env) = json.get("env").and_then(Value::as_object) else {
+                return false;
+            };
+            [
+                "ANTHROPIC_BASE_URL",
+                "ANTHROPIC_AUTH_TOKEN",
+                "ANTHROPIC_DEFAULT_SONNET_MODEL",
+                "ANTHROPIC_DEFAULT_OPUS_MODEL",
+                "ANTHROPIC_DEFAULT_FABLE_MODEL",
+                "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+                "CLAUDE_CODE_SUBAGENT_MODEL",
+                "CLAUDE_CODE_AUTO_MODE_SERVER",
+            ]
+            .iter()
+            .any(|key| env.contains_key(*key))
+        }
+        AgentId::Codex => {
+            let Ok(raw) = fs::read_to_string(codex_config_path(home)) else {
+                return false;
+            };
+            let mut in_section = false;
+            for line in raw.lines() {
+                let trimmed = line.trim();
+                if trimmed.is_empty() || trimmed.starts_with('#') {
+                    continue;
+                }
+                if trimmed.starts_with('[') && trimmed.ends_with(']') {
+                    in_section = true;
+                    let section = trimmed[1..trimmed.len() - 1].trim();
+                    if section == format!("model_providers.{CODEX_PROVIDER_ID}")
+                        || section == format!("model_providers.{LEGACY_CODEX_PROVIDER_ID}")
+                    {
+                        return true;
+                    }
+                    continue;
+                }
+                if !in_section {
+                    if let Some((key, _)) = parse_toml_kv(trimmed) {
+                        if matches!(
+                            key,
+                            "model_provider"
+                                | "disable_response_storage"
+                                | "model_context_window"
+                                | "model_auto_compact_token_limit"
+                        ) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            false
+        }
+        AgentId::Antigravity => {
+            let Ok(root) = read_json_object(&antigravity_config_path(home)) else {
+                return false;
+            };
+            root.get("gateway").is_some()
+        }
     }
 }
 
@@ -451,6 +537,28 @@ fn apply_antigravity_in(home: &Path, target: &LiveTarget) -> Result<()> {
     }
     let config_json = serde_json::to_string_pretty(&existing)?;
     save_antigravity_config_in(home, &config_json, &target.model_id)?;
+    Ok(())
+}
+
+fn reset_antigravity_in(home: &Path) -> Result<()> {
+    let path = antigravity_config_path(home);
+    if !path.is_file() {
+        return Ok(());
+    }
+    let mut root = read_json_object(&path)?;
+    if let Some(obj) = root.as_object_mut() {
+        obj.remove("gateway");
+        if let Some(models) = obj.get_mut("models").and_then(Value::as_object_mut) {
+            if models
+                .get("default")
+                .and_then(Value::as_str)
+                .is_some_and(|m| m.starts_with("plugin:"))
+            {
+                models.remove("default");
+            }
+        }
+    }
+    fs::write(&path, serde_json::to_string_pretty(&root)? + "\n")?;
     Ok(())
 }
 
@@ -718,7 +826,9 @@ fn reset_claude_in(home: &Path) -> Result<()> {
     let mut root = read_json_object(&path)?;
     if let Some(obj) = root.as_object_mut() {
         obj.remove("model");
-        if let Some(env) = obj.get_mut("env").and_then(Value::as_object_mut) {
+        obj.remove("attribution");
+        obj.remove("includeCoAuthoredBy");
+        let empty_env = if let Some(env) = obj.get_mut("env").and_then(Value::as_object_mut) {
             for key in [
                 "ANTHROPIC_BASE_URL",
                 "ANTHROPIC_AUTH_TOKEN",
@@ -733,9 +843,19 @@ fn reset_claude_in(home: &Path) -> Result<()> {
                 "ANTHROPIC_DEFAULT_HAIKU_MODEL",
                 "ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME",
                 "CLAUDE_CODE_SUBAGENT_MODEL",
+                "CLAUDE_CODE_AUTO_MODE_SERVER",
+                "ENABLE_TOOL_SEARCH",
+                "DISABLE_AUTOUPDATER",
+                "CLAUDE_CODE_DISABLE_ARTIFACT",
             ] {
                 env.remove(key);
             }
+            env.is_empty()
+        } else {
+            false
+        };
+        if empty_env {
+            obj.remove("env");
         }
     }
     fs::write(&path, serde_json::to_string_pretty(&root)? + "\n")?;
@@ -799,12 +919,13 @@ fn update_codex_toml(existing: &str, target: Option<&LiveTarget>) -> String {
             if let Some((key, _)) = parse_toml_kv(trimmed) {
                 if matches!(
                     key,
-                    "model_provider" | "model_context_window" | "model_auto_compact_token_limit"
-                ) || (target.is_some()
-                    && (key == "model"
-                        || (key == "model_reasoning_effort"
-                            && !target.unwrap().reasoning_effort.trim().is_empty())))
-                {
+                    "model_provider"
+                        | "model"
+                        | "model_reasoning_effort"
+                        | "model_context_window"
+                        | "model_auto_compact_token_limit"
+                        | "disable_response_storage"
+                ) {
                     continue;
                 }
             }
@@ -834,6 +955,7 @@ fn update_codex_toml(existing: &str, target: Option<&LiveTarget>) -> String {
             let limit = target.codex_compact_limit.unwrap_or(900_000);
             out.push(format!("model_auto_compact_token_limit = {limit}"));
         }
+        out.push("disable_response_storage = true".into());
     }
     for line in top_lines {
         if !(out.is_empty() && line.trim().is_empty()) {
@@ -1157,6 +1279,112 @@ mod tests {
                 .fallback_plugin_model(AgentId::ClaudeCode, "claude-haiku-4-5-20251001")
                 .as_deref(),
             Some("plugin:dev.cursorbyok.plugins.zcode/zcode/glm-5.3-flash")
+        );
+    }
+
+    #[test]
+    fn codex_reset_clears_plugin_model_reasoning_effort_and_response_storage_flag() {
+        let dir = tempfile::tempdir().unwrap();
+        let config_path = codex_config_path(dir.path());
+        fs::create_dir_all(config_path.parent().unwrap()).unwrap();
+
+        apply_codex_in(
+            dir.path(),
+            &LiveTarget {
+                provider_name: "Codex".into(),
+                base_url: "http://127.0.0.1:60042/byok/v1".into(),
+                api_key: "q1-secret".into(),
+                auth_field: String::new(),
+                model_id: "plugin:dev.cursorbyok.examples.codex-auth/codex/gpt-6.3-astra".into(),
+                claude_slots: ClaudeSlots::default(),
+                claude_flags: ClaudeFlags::default(),
+                reasoning_effort: "high".into(),
+                codex_1m: false,
+                codex_compact_limit: None,
+                wire_protocol: "responses".into(),
+                raw_config: concat!(
+                    "model_provider = \"custom\"\n",
+                    "model = \"plugin:dev.cursorbyok.examples.codex-auth/codex/gpt-6.3-astra\"\n",
+                    "disable_response_storage = true\n\n",
+                    "[tui]\nscreen_reader_detection_done = true\n\n",
+                    "[windows]\nsandbox = \"elevated\"\n"
+                )
+                .into(),
+            },
+        )
+        .unwrap();
+
+        reset_codex_in(dir.path()).unwrap();
+        let after = fs::read_to_string(&config_path).unwrap();
+        assert!(
+            !after.contains("model ="),
+            "switching back to OpenAI Official must remove injected plugin/BYOK model, got:\n{after}"
+        );
+        assert!(
+            !after.contains("model_reasoning_effort"),
+            "switching back to OpenAI Official must remove injected model_reasoning_effort, got:\n{after}"
+        );
+        assert!(
+            !after.contains("disable_response_storage"),
+            "switching back to OpenAI Official must remove injected disable_response_storage, got:\n{after}"
+        );
+        assert!(!after.contains("model_provider"));
+        assert!(!after.contains("[model_providers.custom]"));
+        assert!(after.contains("[tui]"));
+        assert!(after.contains("[windows]"));
+    }
+
+    #[test]
+    fn claude_reset_clears_all_injected_flags_attribution_and_empty_env() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = claude_settings_path(dir.path());
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, r#"{"theme":"auto","model":"fable"}"#).unwrap();
+
+        apply_claude_in(
+            dir.path(),
+            &LiveTarget {
+                provider_name: "Codex".into(),
+                base_url: "http://127.0.0.1:60042/byok".into(),
+                api_key: "q1-secret".into(),
+                auth_field: "ANTHROPIC_AUTH_TOKEN".into(),
+                model_id: String::new(),
+                claude_slots: ClaudeSlots {
+                    sonnet: ClaudeModelSlot {
+                        display_name: "GPT-6.2-Sol".into(),
+                        model_id: "plugin:dev.cursorbyok.examples.codex-auth/codex/gpt-6.2-sol"
+                            .into(),
+                        support_1m: false,
+                    },
+                    ..ClaudeSlots::default()
+                },
+                claude_flags: ClaudeFlags {
+                    hide_attribution: true,
+                    enable_tool_search: true,
+                    disable_autoupdater: true,
+                    disable_artifact: true,
+                    disable_auto_mode_server: true,
+                },
+                reasoning_effort: String::new(),
+                codex_1m: false,
+                codex_compact_limit: None,
+                wire_protocol: "anthropic".into(),
+                raw_config: String::new(),
+            },
+        )
+        .unwrap();
+
+        reset_claude_in(dir.path()).unwrap();
+        let after: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(after["theme"], "auto");
+        assert!(after.get("model").is_none());
+        assert!(
+            after.get("attribution").is_none(),
+            "switching back to Anthropic Official must clear injected attribution, got: {after}"
+        );
+        assert!(
+            after.get("env").is_none(),
+            "switching back to Anthropic Official must clear all injected flag env vars and remove empty env object, got: {after}"
         );
     }
 }

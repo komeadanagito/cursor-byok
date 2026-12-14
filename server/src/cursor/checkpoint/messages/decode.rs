@@ -156,6 +156,8 @@ fn decode_text(value: &Value) -> Result<MessageContent> {
                     })?,
                 })
             }
+            Some("media") => serde_json::from_value::<ContentPart>(part.clone())
+                .map_err(|error| Error::Protocol(format!("invalid Cursor media part: {error}"))),
             Some(kind) => Err(Error::Protocol(format!(
                 "unsupported Cursor message content part: {kind}"
             ))),

@@ -54,6 +54,9 @@ export function outputSpeed(call: LlmCall) {
 export const isFailed = (call: LlmCall) => call.status === "failed" || call.status === "error";
 
 export function callAgentKey(call: LlmCall): string {
+  if (call.call_id.startsWith("antigravity:") || call.provider_type === "antigravity-official") {
+    return "antigravity";
+  }
   if (
     call.call_id.startsWith("external-api:claude_code:") ||
     (call.call_id.startsWith("external-api:") && call.request_type === "anthropic")
@@ -83,6 +86,7 @@ export function callAgentKey(call: LlmCall): string {
 
 export function agentLabel(call: LlmCall) {
   const key = callAgentKey(call);
+  if (key === "antigravity") return "Antigravity";
   if (key === "claude_code") return "Claude Code";
   if (key === "codex") return "Codex";
   if (key === "external_api") return t("外部接口");

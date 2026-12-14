@@ -556,3 +556,85 @@ Deno.test("invoke maps quota failures to a cooling resource error", async () => 
     "cooling should carry the parsed reset time",
   );
 });
+
+Deno.test("invoke forwards audio, video, and file media parts in user and tool messages", async () => {
+  const token = jwt({ "https://api.openai.com/auth": { chatgpt_account_id: "acct-1" } });
+  const draft = await credentialDraft({
+    accessToken: token,
+    refreshToken: null,
+    displayName: null,
+  });
+  let sentBody: Record<string, unknown> = {};
+  const result = await codexProvider.invoke(
+    {
+      model: { id: "gpt-6.3-astra", displayName: "GPT-6.3-Astra" },
+      resource: snapshot(draft.privateData),
+      request: {
+        ...request(),
+        messages: [
+          {
+            role: "user",
+            content: [
+              {
+                type: "media",
+                kind: "audio",
+                source: { type: "inline", mediaType: "audio/wav", dataBase64: "AQID" },
+                filename: null,
+              },
+              {
+                type: "media",
+                kind: "video",
+                source: { type: "url", url: "https://cdn.example.com/a.mp4", mediaType: null },
+                filename: null,
+              },
+              {
+                type: "media",
+                kind: "file",
+                source: { type: "inline", mediaType: "application/pdf", dataBase64: "BAU=" },
+                filename: "spec.pdf",
+              },
+            ],
+          },
+          {
+            role: "tool",
+            callId: "call-aud",
+            name: "read_audio",
+            content: "audio clip",
+            isError: false,
+            parts: [
+              {
+                type: "media",
+                kind: "audio",
+                source: { type: "file_id", fileId: "file-audio-1" },
+                filename: null,
+              },
+            ],
+          },
+        ],
+      },
+    },
+    { emit: () => {} },
+    context({
+      stream: (_url, init) => {
+        sentBody = JSON.parse(init?.body ?? "{}");
+        return {
+          status: 200,
+          headers: {},
+          lines: sse(['data: {"type":"response.completed","response":{}}']),
+        };
+      },
+    }),
+  );
+  assertEquals(result, { status: "completed" });
+  const input = sentBody.input as Array<Record<string, unknown>>;
+  assertEquals(input[0].content, [
+    { type: "input_audio", audio_url: "data:audio/wav;base64,AQID" },
+    { type: "input_video", video_url: "https://cdn.example.com/a.mp4" },
+    {
+      type: "input_file",
+      filename: "spec.pdf",
+      file_data: "data:application/pdf;base64,BAU=",
+    },
+  ]);
+  assertEquals(input[1].output, [{ type: "input_audio", file_id: "file-audio-1" }]);
+});

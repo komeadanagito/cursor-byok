@@ -372,6 +372,7 @@ pub async fn delete_provider(
     config.providers.remove(pos);
     if config.active_id == provider_id {
         config.active_id = "official".into();
+        config.mode = AgentMode::Direct;
         agents::apply_provider(agent_id, None)?;
     }
     service.set_agent_config(agent_id, &config).await?;
@@ -414,8 +415,13 @@ pub async fn switch_provider(
             return Err(Error::Config("该订阅插件当前无可用账号或未启用模型".into()));
         }
     }
+    let is_official = provider.is_official;
     config.active_id = input.provider_id;
-    config.mode = input.mode;
+    config.mode = if is_official {
+        AgentMode::Direct
+    } else {
+        input.mode
+    };
     project_live(&service, agent_id, &config, gateway_url.as_deref()).await?;
     service.set_agent_config(agent_id, &config).await?;
     Ok(Json(snapshot_with_plugins(
@@ -568,14 +574,28 @@ async fn ensure_external_api_key(service: &ControlService) -> Result<String> {
 }
 
 pub(crate) async fn refresh_gateway_configs(store: &crate::store::Store, gateway_url: &str) {
-    for agent_id in [AgentId::ClaudeCode, AgentId::Codex] {
-        let Ok(config) = store.agent_config(agent_id).await else {
+    for agent_id in [AgentId::ClaudeCode, AgentId::Codex, AgentId::Antigravity] {
+        let Ok(mut config) = store.agent_config(agent_id).await else {
             continue;
         };
         let Some(provider) = config.providers.iter().find(|p| p.id == config.active_id) else {
             continue;
         };
-        if provider.is_official || (!provider.is_plugin() && config.mode != AgentMode::Gateway) {
+        if provider.is_official {
+            if config.mode != AgentMode::Direct {
+                config.mode = AgentMode::Direct;
+                let _ = store.set_agent_config(agent_id, &config).await;
+            }
+            if agents::has_non_official_live_residue(agent_id) {
+                if let Err(error) = agents::apply_provider(agent_id, None) {
+                    tracing::warn!(%error, agent = agent_id.as_str(), "failed to clear non-official residue for official channel on startup");
+                }
+            }
+            continue;
+        }
+        if agent_id == AgentId::Antigravity
+            || (!provider.is_plugin() && config.mode != AgentMode::Gateway)
+        {
             continue;
         }
         let Ok(ext) = store.external_api_settings().await else {
@@ -621,6 +641,21 @@ async fn reconcile_active_plugin(
     config: &mut StoredAgentConfig,
     plugins: &[crate::plugin::PluginDescriptor],
 ) -> Result<()> {
+    let is_official = config
+        .providers
+        .iter()
+        .find(|p| p.id == config.active_id)
+        .is_some_and(|p| p.is_official);
+    if is_official {
+        if config.mode != AgentMode::Direct {
+            config.mode = AgentMode::Direct;
+            service.set_agent_config(agent_id, config).await?;
+        }
+        if agents::has_non_official_live_residue(agent_id) {
+            agents::apply_provider(agent_id, None)?;
+        }
+        return Ok(());
+    }
     let active_plugin_id = config
         .providers
         .iter()
@@ -641,6 +676,7 @@ async fn reconcile_active_plugin(
             .is_some_and(|p| p.is_configured_for(agent_id));
     if !still_valid {
         config.active_id = "official".into();
+        config.mode = AgentMode::Direct;
         agents::apply_provider(agent_id, None)?;
         service.set_agent_config(agent_id, config).await?;
     }

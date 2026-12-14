@@ -4,6 +4,7 @@ import { Transcript } from "./chat.js";
 import { Computers, ticketOf } from "./computers.js";
 import { Conversations, notice } from "./conversations.js";
 import { chinese, copy } from "./copy.js";
+import { createGitPanel, renderDiffLines } from "./diff.js";
 import { Composer, drawAsked, drawChips, drawPanel, drawReadOnly } from "./dock.js";
 import { h, icon, redraw } from "./dom.js";
 import { feel, feelTouches, setFeel } from "./feel.js";
@@ -77,6 +78,8 @@ const state = {
   place: null,
   chat: null,
   rows: [],
+  checkpoints: [],
+  checkpointRev: -1,
   /** The message on its way to Cursor. */
   sending: null,
   /** When the rows last changed. */
@@ -158,6 +161,7 @@ const shown = ({ session, draft }) => (state.place?.session ? session === state.
 
 function hear(message) {
   const ran = state.chat?.running;
+  const prevRev = state.checkpointRev;
   // While Cursor is still reading the conversation, what is on screen stays.
   // Only what happens in sight is felt, not what an opened conversation brings along.
   if (message.open && state.chat?.open) {
@@ -171,7 +175,20 @@ function hear(message) {
   state.changed = Date.now();
   clearTimeout(quietTimer);
   if (message.running) quietTimer = setTimeout(draw, QUIET_MS);
+  const nextRev = message.checkpointRev ?? 0;
+  if (message.session && (nextRev !== prevRev || (ran && !message.running))) {
+    state.checkpointRev = nextRev;
+    void refreshCheckpoints(message.session);
+  }
   tell();
+}
+
+async function refreshCheckpoints(sessionId) {
+  const reply = await link.command({ type: "checkpoint_list" });
+  if (reply.type === "checkpoints" && state.place?.session === sessionId) {
+    state.checkpoints = reply.items ?? [];
+    draw();
+  }
 }
 
 /** Shows the message before Cursor has it; gives it back if Cursor does not take it. */
@@ -193,7 +210,16 @@ function enter() {
   link.tell(
     place.session
       ? { attach: place.session }
-      : { draft: place.agent ? { workspace: place.draft, agent: place.agent } : place.draft },
+      : {
+          draft: place.agent
+            ? {
+                workspace: place.draft,
+                agent: place.agent,
+                ...(place.worktree ? { worktree: true } : null),
+                ...(place.branch ? { branch: place.branch } : null),
+              }
+            : place.draft,
+        },
   );
   const picked = picks.get(place) ?? {};
   for (const kind of PICKS) if (picked[kind]) link.command({ type: "pick", kind, id: picked[kind] });
@@ -204,7 +230,7 @@ const run = async (command) => {
   const reply = await link.command(command);
   if (reply.type === "refused") {
     feel("warn");
-    toast(copy.refused[reply.code] ?? copy.refused.failed);
+    toast(reply.message || (copy.refused[reply.code] ?? copy.refused.failed));
   }
   // The first message made a conversation of the draft.
   if (place?.draft && reply.session && state.place === place) {
@@ -219,7 +245,11 @@ const run = async (command) => {
 const stretches = h("div", { class: "stretches" });
 const tuning = h("div", { class: "tune" });
 const scroller = $("scroll");
-const transcript = new Transcript($("transcript"), { onPreview: previewFile });
+const transcript = new Transcript($("transcript"), {
+  onPreview: previewFile,
+  onCheckpointDiff: openCheckpointDiff,
+  onCheckpointRevert: openCheckpointRevert,
+});
 
 async function previewFile(path) {
   const url = `api/file?token=${encodeURIComponent(computers.current?.token ?? "")}&path=${encodeURIComponent(path)}`;
@@ -244,9 +274,10 @@ const composer = new Composer($("composer"), send, () => run({ type: "stop" }));
 
 function open(place) {
   const known = seen.get(place.session);
-  Object.assign(state, { place, chat: known?.chat ?? null, rows: known?.rows ?? [], sending: null, follow: true });
+  Object.assign(state, { place, chat: known?.chat ?? null, rows: known?.rows ?? [], checkpoints: [], checkpointRev: -1, sending: null, follow: true });
   transcript.forget();
   enter();
+  if (place.session && state.online) void refreshCheckpoints(place.session);
 }
 
 function select({ id }) {
@@ -360,7 +391,7 @@ const settings = new Settings($("settings-body"), {
 
 /** Nothing of one computer is shown as another's. */
 function clear() {
-  Object.assign(state, { overview: null, online: false, slow: false, place: null, chat: null, rows: [], sending: null });
+  Object.assign(state, { overview: null, online: false, slow: false, place: null, chat: null, rows: [], checkpoints: [], checkpointRev: -1, sending: null });
   alert(null);
   seen.clear();
   for (const kind of Object.keys(menus)) delete menus[kind];
@@ -436,18 +467,29 @@ function draw() {
   $("state").textContent = copy.state[told] ?? "";
   $("chats").disabled = !workspace?.chats.length;
   $("new").hidden = !projects.length;
+  $("git-btn").hidden = !place || Boolean(chat?.readOnly);
+  $("handoff-btn").hidden = !place || Boolean(chat?.readOnly) || !handoffTargets().length;
 
   const wording = chatNotice(listed);
   $("notice").hidden = !wording;
   if (wording) $("notice").replaceChildren(notice(...wording));
   const following = state.follow;
-  transcript.draw(shownRows(state.rows, chat, state.sending, Date.now() - state.changed >= QUIET_MS, line));
+  transcript.draw(shownRows(state.rows, chat, state.sending, Date.now() - state.changed >= QUIET_MS, line), state.checkpoints);
   $("latest").hidden = !chat || following;
 
   $("dock").hidden = !chat?.open || !overview?.reachable;
   drawAsked($("asked"), chat, run);
   drawPanel($("panel"), chat);
-  drawChips($("chips"), chat, { menu, tune: () => openSheet(chat.model, tuning) });
+  const draftWorktree =
+    place?.draft && place?.agent && place.agent !== "cursor"
+      ? { enabled: Boolean(place.worktree), branch: place.branch ?? "" }
+      : null;
+  drawChips($("chips"), chat, {
+    menu,
+    tune: () => openSheet(chat.model, tuning),
+    worktree: draftWorktree,
+    onWorktree: openWorktreeSheet,
+  });
   drawReadOnly($("read-only"), chat);
   $("composer").hidden = Boolean(chat?.readOnly);
   drawStatusBar(workspace, told);
@@ -473,10 +515,257 @@ function showOpened() {
 
 // ---- sheets
 
-function openSheet(title, content) {
+function openSheet(title, content, { wide: wideSheet = false } = {}) {
   const dialog = $("sheet");
+  if (wideSheet) dialog.dataset.wide = "true";
+  else delete dialog.dataset.wide;
   dialog.replaceChildren(h("div", { class: "sheet-head" }, h("h2", {}, title), h("button", { type: "button", class: "plain", "aria-label": copy.close, onclick: () => dialog.close() }, icon("cross"))), content);
   if (!dialog.open) dialog.showModal();
+}
+
+function openGitSheet() {
+  const panel = createGitPanel({
+    run,
+    onToast: toast,
+    initialCheckpoints: state.checkpoints,
+    onStatusUpdate: (_status, checkpoints) => {
+      if (checkpoints) {
+        state.checkpoints = checkpoints;
+        draw();
+      }
+    },
+    onCheckpointDiff: openCheckpointDiff,
+    onCheckpointRevert: openCheckpointRevert,
+    onWorktreeRemoved: () => {
+      $("sheet").close();
+      state.place = null;
+      state.chat = null;
+      state.rows = [];
+      state.checkpoints = [];
+      views.reset("home");
+      draw();
+    },
+  });
+  openSheet(copy.git.title, panel.root, { wide: true });
+  panel.refresh();
+}
+
+async function openCheckpointDiff(cp) {
+  const body = h("div", { class: "git-panel" }, h("p", { class: "git-empty" }, copy.loadingFile));
+  openSheet(`${copy.checkpoint.turnLabel(cp.seq)} · ${copy.checkpoint.viewDiff}`, body, { wide: true });
+  const reply = await run({ type: "checkpoint_diff", id: cp.id });
+  if (reply.type !== "checkpoint_diff") {
+    body.replaceChildren(h("p", { class: "git-empty" }, reply.message || copy.refused.failed));
+    return;
+  }
+  const wrap = h(
+    "div",
+    { class: "git-diff-wrap" },
+    renderDiffLines(reply.diff),
+    reply.truncated ? h("p", { class: "git-truncated" }, copy.git.truncated) : null,
+  );
+  const actionsBar = h(
+    "div",
+    { class: "cp-actions" },
+    h(
+      "button",
+      {
+        type: "button",
+        class: "git-commit-btn",
+        onclick: () => openCheckpointRevert(cp),
+      },
+      copy.checkpoint.revertBefore,
+    ),
+  );
+  body.replaceChildren(cp.prompt ? h("p", { class: "cp-prompt" }, cp.prompt) : null, wrap, actionsBar);
+}
+
+function openCheckpointRevert(cp) {
+  const runRevert = async (target, editPrompt) => {
+    $("sheet").close();
+    const reply = await run({ type: "checkpoint_revert", id: cp.id, target });
+    if (reply.type === "checkpoint_reverted") {
+      feel("done");
+      toast(target === "after" ? copy.checkpoint.restoredAfter(cp.seq) : copy.checkpoint.reverted(cp.seq));
+      if (editPrompt && (reply.prompt || cp.prompt)) {
+        composer.setDraft(reply.prompt || cp.prompt);
+      }
+      if (state.place?.session) void refreshCheckpoints(state.place.session);
+    }
+  };
+  const body = h(
+    "div",
+    { class: "wt-form" },
+    h("p", { class: "cp-confirm-note" }, copy.checkpoint.confirmNote),
+    cp.prompt ? h("p", { class: "cp-prompt" }, cp.prompt) : null,
+    h(
+      "button",
+      { type: "button", class: "git-commit-btn", onclick: () => runRevert("before", false) },
+      copy.checkpoint.revertBefore,
+    ),
+    h(
+      "button",
+      { type: "button", class: "git-commit-btn secondary", onclick: () => runRevert("before", true) },
+      copy.checkpoint.revertAndEdit,
+    ),
+    cp.afterRef
+      ? h(
+          "button",
+          { type: "button", class: "git-action-btn", onclick: () => runRevert("after", false) },
+          copy.checkpoint.revertAfter,
+        )
+      : null,
+  );
+  openSheet(copy.checkpoint.confirmTitle(cp.seq), body);
+}
+
+function handoffTargets() {
+  const list = [];
+  for (const item of state.overview?.agents ?? []) {
+    if (item.available) list.push(item.id);
+  }
+  const currentWs = here();
+  const cursorHasWs = state.overview?.cursor !== false && state.overview?.workspaces?.some((w) => w.id === currentWs && !w.host);
+  if (cursorHasWs) list.push("cursor");
+  return list;
+}
+
+function openHandoffSheet() {
+  const targets = handoffTargets();
+  if (!targets.length) {
+    toast(copy.handoff.noTargets);
+    return;
+  }
+  const currentAgent = state.chat?.agent ?? state.place?.agent ?? "cursor";
+  let selected = targets.find((id) => id !== currentAgent) ?? targets[0];
+  let note = "";
+  let busy = false;
+
+  const buttons = targets.map((id) => {
+    const btn = h(
+      "button",
+      {
+        type: "button",
+        class: "handoff-agent-btn",
+        "aria-pressed": String(id === selected),
+        onclick: () => {
+          selected = id;
+          buttons.forEach((other, idx) => other.setAttribute("aria-pressed", String(targets[idx] === selected)));
+        },
+      },
+      copy.agents?.[id] ?? id,
+    );
+    return btn;
+  });
+
+  const noteInput = h("textarea", {
+    class: "handoff-note",
+    rows: "2",
+    placeholder: copy.handoff.notePlaceholder,
+    oninput: (e) => (note = e.target.value),
+  });
+
+  const submit = async (execute) => {
+    if (busy) return;
+    busy = true;
+    runBtn.disabled = true;
+    draftBtn.disabled = true;
+    const reply = await run({
+      type: "handoff",
+      target_agent: selected,
+      note: note.trim() || null,
+      execute,
+    });
+    busy = false;
+    runBtn.disabled = false;
+    draftBtn.disabled = false;
+    if (reply.type === "handoff_prepared") {
+      $("sheet").close();
+      Object.assign(state, {
+        place: { draft: reply.workspace, agent: reply.agent },
+        chat: null,
+        rows: [],
+        checkpoints: [],
+        checkpointRev: -1,
+        sending: null,
+        follow: true,
+      });
+      transcript.forget();
+      enter();
+      draw();
+      composer.setDraft(reply.prompt ?? "");
+      toast(copy.handoff.prepared(copy.agents?.[reply.agent] ?? reply.agent));
+    } else if (reply.type === "handoff_done") {
+      $("sheet").close();
+      Object.assign(state, {
+        place: { session: reply.session },
+        chat: null,
+        rows: [],
+        checkpoints: [],
+        checkpointRev: -1,
+        sending: null,
+        follow: true,
+      });
+      transcript.forget();
+      enter();
+      draw();
+      toast(copy.handoff.started(copy.agents?.[reply.agent] ?? reply.agent));
+    }
+  };
+
+  const runBtn = h("button", { type: "button", class: "git-commit-btn", onclick: () => submit(true) }, copy.handoff.runNow);
+  const draftBtn = h("button", { type: "button", class: "git-commit-btn secondary", onclick: () => submit(false) }, copy.handoff.prepareDraft);
+
+  const body = h(
+    "div",
+    { class: "wt-form" },
+    h("p", { class: "cp-confirm-note" }, copy.handoff.desc),
+    h("div", { class: "handoff-agents" }, buttons),
+    noteInput,
+    h("div", { class: "git-commit-actions" }, runBtn, draftBtn),
+  );
+  openSheet(copy.handoff.title, body);
+}
+
+function openWorktreeSheet() {
+  const { place } = state;
+  if (!place?.draft || !place.agent || place.agent === "cursor") return;
+  let enabled = Boolean(place.worktree);
+  let branch = place.branch ?? "";
+  const checkbox = h("input", {
+    type: "checkbox",
+    checked: enabled,
+    onchange: (e) => {
+      enabled = e.target.checked;
+      branchInput.disabled = !enabled;
+    },
+  });
+  const branchInput = h("input", {
+    type: "text",
+    class: "git-commit-input",
+    placeholder: copy.git.worktreeBranchPlaceholder,
+    value: branch,
+    disabled: !enabled,
+    oninput: (e) => (branch = e.target.value),
+  });
+  const form = h(
+    "form",
+    {
+      class: "wt-form",
+      onsubmit: (e) => {
+        e.preventDefault();
+        place.worktree = enabled;
+        place.branch = enabled && branch.trim() ? branch.trim() : null;
+        $("sheet").close();
+        enter();
+        draw();
+      },
+    },
+    h("label", { class: "wt-toggle" }, checkbox, h("span", {}, copy.git.worktreeToggle)),
+    branchInput,
+    h("button", { type: "submit", class: "git-commit-btn" }, copy.git.worktreeApply),
+  );
+  openSheet(copy.git.worktreeTitle, form);
 }
 
 const sheet = (title, items) => sheets(title, [{ items }]);
@@ -534,6 +823,8 @@ $("chats").addEventListener("click", () => {
   const workspace = state.overview.workspaces.find((item) => item.id === here());
   sheet(placeName(workspace), workspace.chats.map(({ id, label }) => ({ label: label || copy.untitled, current: id === state.place.session, pick: () => select({ id }) })));
 });
+$("handoff-btn").addEventListener("click", openHandoffSheet);
+$("git-btn").addEventListener("click", openGitSheet);
 $("new").addEventListener("click", () => begin(here()));
 $("home-new").addEventListener("click", () => begin());
 $("home-group").addEventListener("click", actions.onGrouping);
@@ -603,6 +894,8 @@ function pairing() {
 for (const [id, name, label] of [
   ["back", "back", copy.back],
   ["toggle-side", "sidebar", copy.toggleSidebar],
+  ["handoff-btn", "handoff", copy.handoff.title],
+  ["git-btn", "diff", copy.git.title],
   ["new", "compose", copy.newChat],
   ["home-new", "compose", copy.newChat],
   ["home-group", "sortGroup", copy.grouping],

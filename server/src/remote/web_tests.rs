@@ -176,7 +176,21 @@ impl Phone {
     async fn command(&mut self, command: Value) -> Value {
         self.say(json!({"command": command})).await;
         self.hear(|message| {
-            ["done", "refused", "menu"].contains(&message["type"].as_str().unwrap_or_default())
+            [
+                "done",
+                "refused",
+                "menu",
+                "git_status",
+                "git_diff",
+                "git_commit",
+                "worktree_removed",
+                "checkpoints",
+                "checkpoint_diff",
+                "checkpoint_reverted",
+                "handoff_prepared",
+                "handoff_done",
+            ]
+            .contains(&message["type"].as_str().unwrap_or_default())
         })
         .await
     }
@@ -1082,4 +1096,158 @@ async fn binary_files_come_back_as_bytes_and_big_ones_are_cut() {
     for file in ["pic.png", "big.txt"] {
         let _ = std::fs::remove_file(format!("{}/{file}", workspace_path()));
     }
+}
+
+#[tokio::test]
+async fn git_status_diff_and_commit_work_over_remote_websocket() {
+    let repo = super::super::git::tests::init_temp_repo().await;
+    let repo_str = repo.path().to_string_lossy().into_owned();
+    std::fs::write(repo.path().join("README.md"), "hello\nremote edit\n").unwrap();
+    std::fs::write(repo.path().join("added.txt"), "new line\n").unwrap();
+
+    let computer = Computer::start().await;
+    let mut phone = computer.phone().await;
+    let _overview = phone.hear_type("overview").await;
+
+    phone
+        .say(json!({ "draft": { "workspace": repo_str, "agent": "claude_code" } }))
+        .await;
+    let _chat = phone.hear_type("chat").await;
+
+    let status = phone.command(json!({ "type": "git_status" })).await;
+    assert_eq!(status["type"], "git_status");
+    assert_eq!(status["status"]["isRepo"], true);
+    assert_eq!(status["status"]["branch"], "main");
+    assert_eq!(status["status"]["files"].as_array().unwrap().len(), 2);
+
+    let diff = phone
+        .command(json!({ "type": "git_diff", "path": "README.md" }))
+        .await;
+    assert_eq!(diff["type"], "git_diff");
+    assert!(diff["diff"].as_str().unwrap().contains("+remote edit"));
+
+    let bad_diff = phone
+        .command(json!({ "type": "git_diff", "path": "../outside.txt" }))
+        .await;
+    assert_eq!(bad_diff["type"], "refused");
+    assert_eq!(bad_diff["code"], "failed");
+
+    let committed = phone
+        .command(json!({ "type": "git_commit", "message": "feat: remote commit", "push": false }))
+        .await;
+    assert_eq!(committed["type"], "git_commit");
+    assert_eq!(committed["summary"], "feat: remote commit");
+    assert_eq!(committed["pushed"], false);
+
+    let clean = phone.command(json!({ "type": "git_status" })).await;
+    assert!(clean["status"]["files"].as_array().unwrap().is_empty());
+
+    let refuse_primary = phone
+        .command(json!({ "type": "worktree_remove", "force": true }))
+        .await;
+    assert_eq!(refuse_primary["type"], "refused");
+}
+
+#[tokio::test]
+async fn checkpoints_list_diff_and_revert_work_over_remote_websocket() {
+    let repo = super::super::git::tests::init_temp_repo().await;
+    let repo_str = repo.path().to_string_lossy().into_owned();
+    let session_id = "one";
+
+    let before = super::super::checkpoint::capture_before(repo.path(), session_id, "add helper")
+        .await
+        .unwrap()
+        .unwrap();
+    std::fs::write(repo.path().join("README.md"), "hello\ncheckpoint edit\n").unwrap();
+    std::fs::write(repo.path().join("helper.rs"), "pub fn help() {}\n").unwrap();
+    super::super::checkpoint::capture_after(repo.path(), session_id, before)
+        .await
+        .unwrap();
+
+    let computer = Computer::start().await;
+    let mut sess = session(session_id);
+    sess.workspace = Some(pb::AgentHostWorkspace {
+        workspace_paths: vec![repo_str.clone()],
+        ..Default::default()
+    });
+    let _agents = Agents::open(&computer.relay, vec![sess]);
+    let mut phone = computer.phone().await;
+    let _overview = phone
+        .hear(|m| m["type"] == "overview" && m["reachable"] == true)
+        .await;
+
+    phone.say(json!({ "attach": session_id })).await;
+
+    let listed = phone.command(json!({ "type": "checkpoint_list" })).await;
+    assert_eq!(listed["type"], "checkpoints");
+    let items = listed["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["id"], "cp-1");
+    assert_eq!(items[0]["prompt"], "add helper");
+    assert_eq!(items[0]["filesChanged"], 2);
+
+    let diff = phone
+        .command(json!({ "type": "checkpoint_diff", "id": "cp-1" }))
+        .await;
+    assert_eq!(diff["type"], "checkpoint_diff");
+    assert!(diff["diff"].as_str().unwrap().contains("+checkpoint edit"));
+    assert!(diff["diff"].as_str().unwrap().contains("+pub fn help() {}"));
+
+    let reverted = phone
+        .command(json!({ "type": "checkpoint_revert", "id": "cp-1", "target": "before" }))
+        .await;
+    assert_eq!(reverted["type"], "checkpoint_reverted");
+    assert_eq!(reverted["prompt"], "add helper");
+    assert_eq!(
+        std::fs::read_to_string(repo.path().join("README.md")).unwrap(),
+        "hello\n"
+    );
+    assert!(!repo.path().join("helper.rs").exists());
+
+    let restored = phone
+        .command(json!({ "type": "checkpoint_revert", "id": "cp-1", "target": "after" }))
+        .await;
+    assert_eq!(restored["type"], "checkpoint_reverted");
+    assert!(repo.path().join("helper.rs").exists());
+}
+
+#[tokio::test]
+async fn handoff_prepares_structured_context_for_target_agent_in_same_workspace() {
+    let repo = super::super::git::tests::init_temp_repo().await;
+    let repo_str = repo.path().to_string_lossy().into_owned();
+    std::fs::write(repo.path().join("README.md"), "hello\nwork in progress\n").unwrap();
+
+    let computer = Computer::start().await;
+    let mut phone = computer.phone().await;
+    let _overview = phone.hear_type("overview").await;
+
+    phone
+        .say(json!({ "draft": { "workspace": repo_str, "agent": "claude_code" } }))
+        .await;
+    let _chat = phone.hear_type("chat").await;
+
+    let prepared = phone
+        .command(json!({
+            "type": "handoff",
+            "target_agent": "codex",
+            "note": "Finish unit tests",
+            "execute": false
+        }))
+        .await;
+    assert_eq!(prepared["type"], "handoff_prepared");
+    assert_eq!(prepared["agent"], "codex");
+    assert_eq!(prepared["workspace"], repo_str);
+    let prompt = prepared["prompt"].as_str().unwrap();
+    assert!(prompt.contains("[Handoff from Claude Code]"));
+    assert!(prompt.contains("+work in progress"));
+    assert!(prompt.contains("Finish unit tests"));
+
+    let unknown = phone
+        .command(json!({
+            "type": "handoff",
+            "target_agent": "nonexistent",
+            "execute": false
+        }))
+        .await;
+    assert_eq!(unknown["type"], "refused");
 }

@@ -3,8 +3,8 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 
 use crate::{
     model::{
-        ContentPart, ModelInvocation, ModelLatency, ProjectedContent, ProjectedMessage,
-        ProviderReplayState, Role, Usage,
+        ContentPart, MediaKind, MediaSource, ModelInvocation, ModelLatency, ProjectedContent,
+        ProjectedMessage, ProviderReplayState, Role, Usage,
     },
     provider::{FinishReason, ModelEvent},
     Error, Result,
@@ -101,6 +101,40 @@ fn wire_parts(parts: &[ContentPart]) -> Vec<serde_json::Value> {
                 "mediaType": mime_type,
                 "dataBase64": STANDARD.encode(data),
             }),
+            ContentPart::Media {
+                kind,
+                source,
+                filename,
+            } => {
+                let kind_name = match kind {
+                    MediaKind::Image => "image",
+                    MediaKind::Audio => "audio",
+                    MediaKind::Video => "video",
+                    MediaKind::File => "file",
+                };
+                let source_json = match source {
+                    MediaSource::Inline { mime_type, data } => serde_json::json!({
+                        "type": "inline",
+                        "mediaType": mime_type,
+                        "dataBase64": STANDARD.encode(data),
+                    }),
+                    MediaSource::Url { url, mime_type } => serde_json::json!({
+                        "type": "url",
+                        "url": url,
+                        "mediaType": mime_type,
+                    }),
+                    MediaSource::FileId { file_id } => serde_json::json!({
+                        "type": "file_id",
+                        "fileId": file_id,
+                    }),
+                };
+                serde_json::json!({
+                    "type": "media",
+                    "kind": kind_name,
+                    "source": source_json,
+                    "filename": filename,
+                })
+            }
         })
         .collect()
 }
@@ -110,7 +144,7 @@ fn joined_text(parts: &[ContentPart]) -> String {
         .iter()
         .filter_map(|part| match part {
             ContentPart::Text { text } => Some(text.as_str()),
-            ContentPart::Image { .. } => None,
+            ContentPart::Image { .. } | ContentPart::Media { .. } => None,
         })
         .collect()
 }

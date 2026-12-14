@@ -235,6 +235,41 @@ function createZedWrappedContext(
   };
 }
 
+function zedGeminiPart(p: LlmContentPart): Record<string, unknown> | null {
+  if (p.type === "text") {
+    return p.text ? { text: p.text } : null;
+  }
+  if (p.type === "image") {
+    return {
+      inlineData: {
+        mimeType: p.mediaType,
+        data: p.dataBase64,
+      },
+    };
+  }
+  if (p.source.type === "inline") {
+    return {
+      inlineData: {
+        mimeType: p.source.mediaType,
+        data: p.source.dataBase64,
+      },
+    };
+  }
+  if (p.source.type === "url") {
+    return {
+      fileData: {
+        ...(p.source.mediaType ? { mimeType: p.source.mediaType } : {}),
+        fileUri: p.source.url,
+      },
+    };
+  }
+  return {
+    fileData: {
+      fileUri: p.source.fileId,
+    },
+  };
+}
+
 function anthropicContentBlocks(parts: LlmContentPart[]): Array<Record<string, unknown>> {
   const blocks: Array<Record<string, unknown>> = [];
   for (const part of parts) {
@@ -250,6 +285,25 @@ function anthropicContentBlocks(parts: LlmContentPart[]): Array<Record<string, u
           media_type: part.mediaType,
           data: part.dataBase64,
         },
+      });
+    } else if (part.type === "media") {
+      if (part.kind === "audio" || part.kind === "video") {
+        throw new Error("Anthropic Messages API does not support audio or video content parts");
+      }
+      const blockType = part.kind === "image" ? "image" : "document";
+      const source = part.source.type === "inline"
+        ? {
+          type: "base64",
+          media_type: part.source.mediaType,
+          data: part.source.dataBase64,
+        }
+        : part.source.type === "url"
+        ? { type: "url", url: part.source.url }
+        : { type: "file", file_id: part.source.fileId };
+      blocks.push({
+        type: blockType,
+        source,
+        ...(blockType === "document" && part.filename ? { title: part.filename } : {}),
       });
     }
   }
@@ -713,29 +767,26 @@ function buildGoogleProviderRequest(
       }
       if (parts.length > 0) rawContents.push({ role: "model", parts });
     } else if (msg.role === "tool") {
+      const toolParts: Array<Record<string, unknown>> = [{
+        functionResponse: {
+          id: msg.callId,
+          name: msg.name || "function",
+          response: { result: msg.content },
+        },
+      }];
+      for (const p of msg.parts) {
+        const media = zedGeminiPart(p);
+        if (media && !("text" in media)) toolParts.push(media);
+      }
       rawContents.push({
         role: "user",
-        parts: [{
-          functionResponse: {
-            id: msg.callId,
-            name: msg.name || "function",
-            response: { result: msg.content },
-          },
-        }],
+        parts: toolParts,
       });
     } else if (msg.role === "user") {
       const parts: Array<Record<string, unknown>> = [];
       for (const p of msg.content) {
-        if (p.type === "text") {
-          if (p.text) parts.push({ text: p.text });
-        } else if (p.type === "image") {
-          parts.push({
-            inlineData: {
-              mimeType: p.mediaType,
-              data: p.dataBase64,
-            },
-          });
-        }
+        const mapped = zedGeminiPart(p);
+        if (mapped) parts.push(mapped);
       }
       if (parts.length === 0) parts.push({ text: " " });
       rawContents.push({ role: "user", parts });

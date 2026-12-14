@@ -388,8 +388,9 @@ export function AgentProviderPage({ agentId }: { agentId: AgentId }) {
     () => snapshot?.providers.find((p) => p.id === snapshot.active_id) ?? null,
     [snapshot],
   );
+  const activeIsOfficial = Boolean(activeProvider?.is_official);
   const activeIsPlugin = Boolean(activeProvider?.plugin_id?.trim());
-  const effectiveMode: AgentMode = activeIsPlugin ? "gateway" : mode;
+  const effectiveMode: AgentMode = activeIsOfficial ? "direct" : activeIsPlugin ? "gateway" : mode;
 
   const draftPluginId = draft?.plugin_id?.trim() ?? "";
   const draftIsPlugin = Boolean(draftPluginId);
@@ -792,9 +793,22 @@ export function AgentProviderPage({ agentId }: { agentId: AgentId }) {
       aria-checked={effectiveMode === "direct"}
       aria-pressed={effectiveMode === "direct"}
       disabled={busy || !snapshot || activeIsPlugin}
-      onClick={() => snapshot && void switchTo(snapshot.active_id, "direct")}
+      onClick={() => snapshot && !activeIsOfficial && void switchTo(snapshot.active_id, "direct")}
     >
       {t("直连")}
+    </button>
+  );
+
+  const gatewayButton = (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={effectiveMode === "gateway"}
+      aria-pressed={effectiveMode === "gateway"}
+      disabled={busy || !snapshot || activeIsOfficial}
+      onClick={() => snapshot && !activeIsPlugin && !activeIsOfficial && void switchTo(snapshot.active_id, "gateway")}
+    >
+      {t("路由")}
     </button>
   );
 
@@ -807,16 +821,11 @@ export function AgentProviderPage({ agentId }: { agentId: AgentId }) {
           ) : (
             directButton
           )}
-          <button
-            type="button"
-            role="radio"
-            aria-checked={effectiveMode === "gateway"}
-            aria-pressed={effectiveMode === "gateway"}
-            disabled={busy || !snapshot}
-            onClick={() => snapshot && !activeIsPlugin && void switchTo(snapshot.active_id, "gateway")}
-          >
-            {t("路由")}
-          </button>
+          {activeIsOfficial ? (
+            <TooltipTrigger label={t("官方通道始终直连官方服务器")}>{gatewayButton}</TooltipTrigger>
+          ) : (
+            gatewayButton
+          )}
         </div>
       </PageActions>
       <PageActions>
@@ -1026,7 +1035,7 @@ export function AgentProviderPage({ agentId }: { agentId: AgentId }) {
                       size="small"
                       variant="primary"
                       disabled={busy}
-                      onClick={() => void switchTo(provider.id, mode)}
+                      onClick={() => void switchTo(provider.id, provider.is_official ? "direct" : mode)}
                     >
                       {t("启用")}
                     </Button>

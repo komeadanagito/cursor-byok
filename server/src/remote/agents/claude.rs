@@ -260,8 +260,7 @@ impl ClaudeDriver {
             }
             let mut guard = shared.lock();
             if guard.transcript.running().is_some() {
-                guard.transcript.finish_turn(None);
-                guard.bump();
+                guard.finish_turn(None);
             }
         });
 
@@ -354,9 +353,7 @@ fn handle_claude_event(
                     .to_owned()
             });
             let mut guard = shared.lock();
-            guard.transcript.finish_turn(error);
-            guard.updated_ms = now_ms();
-            guard.bump();
+            guard.finish_turn(error);
         }
         "control_request" => {
             let req_id = event

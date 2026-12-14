@@ -484,8 +484,88 @@ fn responses_content(parts: &[ContentPart], text_type: &str) -> Result<Vec<Value
                 "detail":"auto",
                 "image_url":format!("data:{mime_type};base64,{}", STANDARD.encode(data)),
             }))),
+            ContentPart::Media {
+                kind,
+                source,
+                filename,
+            } => Some(Ok(responses_media_part(*kind, source, filename.as_deref()))),
         })
         .collect()
+}
+
+fn responses_media_part(
+    kind: crate::model::MediaKind,
+    source: &crate::model::MediaSource,
+    filename: Option<&str>,
+) -> Value {
+    use crate::model::{MediaKind, MediaSource};
+    match kind {
+        MediaKind::Image => match source {
+            MediaSource::Inline { mime_type, data } => json!({
+                "type": "input_image",
+                "detail": "auto",
+                "image_url": format!("data:{mime_type};base64,{}", STANDARD.encode(data)),
+            }),
+            MediaSource::Url { url, .. } => json!({
+                "type": "input_image",
+                "detail": "auto",
+                "image_url": url,
+            }),
+            MediaSource::FileId { file_id } => json!({
+                "type": "input_image",
+                "detail": "auto",
+                "file_id": file_id,
+            }),
+        },
+        MediaKind::Audio => match source {
+            MediaSource::Inline { mime_type, data } => json!({
+                "type": "input_audio",
+                "audio_url": format!("data:{mime_type};base64,{}", STANDARD.encode(data)),
+            }),
+            MediaSource::Url { url, .. } => json!({
+                "type": "input_audio",
+                "audio_url": url,
+            }),
+            MediaSource::FileId { file_id } => json!({
+                "type": "input_audio",
+                "file_id": file_id,
+            }),
+        },
+        MediaKind::Video => match source {
+            MediaSource::Inline { mime_type, data } => json!({
+                "type": "input_video",
+                "video_url": format!("data:{mime_type};base64,{}", STANDARD.encode(data)),
+            }),
+            MediaSource::Url { url, .. } => json!({
+                "type": "input_video",
+                "video_url": url,
+            }),
+            MediaSource::FileId { file_id } => json!({
+                "type": "input_video",
+                "file_id": file_id,
+            }),
+        },
+        MediaKind::File => {
+            let mut item = match source {
+                MediaSource::Inline { mime_type, data } => json!({
+                    "type": "input_file",
+                    "file_data": format!("data:{mime_type};base64,{}", STANDARD.encode(data)),
+                }),
+                MediaSource::Url { url, .. } => json!({
+                    "type": "input_file",
+                    "file_url": url,
+                }),
+                MediaSource::FileId { file_id } => json!({
+                    "type": "input_file",
+                    "file_id": file_id,
+                }),
+            };
+            if let Some(name) = filename {
+                item["filename"] = json!(name);
+            }
+            item
+        }
+    }
 }
 
 fn push_responses_text(input: &mut Vec<Value>, role: &Role, text: &str) {
@@ -597,6 +677,84 @@ mod tests {
                 "content": [],
                 "encrypted_content": "opaque"
             })]
+        );
+    }
+
+    #[test]
+    fn multimodal_audio_video_and_file_parts_project_to_responses_wire_items() {
+        use crate::model::{MediaKind, MediaSource, ToolResultContent};
+
+        let messages = [
+            ProjectedMessage {
+                message_id: "user-1".into(),
+                role: Role::User,
+                content: ProjectedContent::Parts(vec![
+                    ContentPart::Media {
+                        kind: MediaKind::Audio,
+                        source: MediaSource::Inline {
+                            mime_type: "audio/wav".into(),
+                            data: vec![1, 2, 3],
+                        },
+                        filename: None,
+                    },
+                    ContentPart::Media {
+                        kind: MediaKind::Video,
+                        source: MediaSource::Url {
+                            url: "https://cdn.example.com/v.mp4".into(),
+                            mime_type: None,
+                        },
+                        filename: None,
+                    },
+                    ContentPart::Media {
+                        kind: MediaKind::File,
+                        source: MediaSource::Inline {
+                            mime_type: "application/pdf".into(),
+                            data: vec![4, 5],
+                        },
+                        filename: Some("doc.pdf".into()),
+                    },
+                ]),
+            },
+            ProjectedMessage {
+                message_id: "tool-1".into(),
+                role: Role::Tool,
+                content: ProjectedContent::ToolResult(ToolResultContent {
+                    call_id: "call_1".into(),
+                    name: "clip_audio".into(),
+                    content: "ok".into(),
+                    is_error: false,
+                    image: None,
+                    provider_parts: vec![ContentPart::Media {
+                        kind: MediaKind::Audio,
+                        source: MediaSource::FileId {
+                            file_id: "file-aud-9".into(),
+                        },
+                        filename: None,
+                    }],
+                }),
+            },
+        ];
+
+        let projected = responses_input(&messages).unwrap();
+        assert_eq!(
+            projected[0]["content"][0],
+            json!({"type": "input_audio", "audio_url": "data:audio/wav;base64,AQID"})
+        );
+        assert_eq!(
+            projected[0]["content"][1],
+            json!({"type": "input_video", "video_url": "https://cdn.example.com/v.mp4"})
+        );
+        assert_eq!(
+            projected[0]["content"][2],
+            json!({
+                "type": "input_file",
+                "filename": "doc.pdf",
+                "file_data": "data:application/pdf;base64,BAU="
+            })
+        );
+        assert_eq!(
+            projected[1]["output"][0],
+            json!({"type": "input_audio", "file_id": "file-aud-9"})
         );
     }
 }

@@ -206,6 +206,8 @@ fn wire_content(content: &ProjectedContent, model: &str) -> Result<Value> {
                         "image": STANDARD.encode(data),
                         "mimeType": mime_type,
                     }),
+                    part @ ContentPart::Media { .. } => serde_json::to_value(part)
+                        .unwrap_or_else(|_| json!({"type":"text","text":""})),
                 })
                 .collect(),
         ),

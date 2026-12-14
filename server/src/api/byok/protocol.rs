@@ -4,9 +4,9 @@ use serde_json::{json, Value};
 
 use crate::{
     model::{
-        ContentPart, ModelRequest, ModelSpec, ProjectedContent, ProjectedMessage, PromptSpec,
-        ProviderReplayState, ProviderType, Role, ToolCallContent, ToolDefinition,
-        ToolResultContent,
+        ContentPart, MediaKind, MediaSource, ModelRequest, ModelSpec, ProjectedContent,
+        ProjectedMessage, PromptSpec, ProviderReplayState, ProviderType, Role, ToolCallContent,
+        ToolDefinition, ToolResultContent,
     },
     Error, Result,
 };
@@ -182,41 +182,351 @@ fn parse_parts(value: Option<&Value>) -> Result<Vec<ContentPart>> {
                 "text" | "input_text" | "output_text" => Ok(ContentPart::Text {
                     text: required_string(part, "text")?.into(),
                 }),
-                "image_url" | "input_image" | "image" => {
-                    let url = part
-                        .pointer("/image_url/url")
-                        .or_else(|| part.get("image_url"))
-                        .or_else(|| part.pointer("/source/data"))
-                        .and_then(Value::as_str)
-                        .ok_or_else(|| Error::Protocol("image data URL is required".into()))?;
-                    let data_url = if url.starts_with("data:") {
-                        url.to_owned()
-                    } else if let Some(mime) =
-                        part.pointer("/source/media_type").and_then(Value::as_str)
-                    {
-                        format!("data:{mime};base64,{url}")
-                    } else {
-                        return Err(Error::Protocol(
-                            "only base64 image data URLs are supported".into(),
-                        ));
-                    };
-                    let (prefix, encoded) = data_url
-                        .split_once(',')
-                        .ok_or_else(|| Error::Protocol("invalid image data URL".into()))?;
-                    let mime_type = prefix
-                        .strip_prefix("data:")
-                        .and_then(|prefix| prefix.strip_suffix(";base64"))
-                        .ok_or_else(|| Error::Protocol("invalid image data URL".into()))?;
-                    let data = base64::engine::general_purpose::STANDARD
-                        .decode(encoded)
-                        .map_err(|_| Error::Protocol("invalid base64 image".into()))?;
-                    let (mime_type, data, _) = normalize_vision_image(mime_type, data);
-                    Ok(ContentPart::Image { mime_type, data })
-                }
+                "image_url" | "input_image" | "image" => parse_image_part(part),
+                "input_audio" | "audio" | "audio_url" => parse_audio_part(part),
+                "input_video" | "video" | "video_url" => parse_video_part(part),
+                "input_file" | "file" | "document" => parse_file_part(part),
                 _ => Err(Error::Protocol(format!("unsupported content type: {kind}"))),
             }
         })
         .collect()
+}
+
+fn is_media_part_type(kind: &str) -> bool {
+    matches!(
+        kind,
+        "image"
+            | "image_url"
+            | "input_image"
+            | "input_audio"
+            | "audio"
+            | "audio_url"
+            | "input_video"
+            | "video"
+            | "video_url"
+            | "input_file"
+            | "file"
+            | "document"
+    )
+}
+
+fn parse_data_url(url: &str) -> Result<(String, Vec<u8>)> {
+    let (prefix, encoded) = url
+        .split_once(',')
+        .ok_or_else(|| Error::Protocol("invalid media data URL".into()))?;
+    let body = prefix
+        .strip_prefix("data:")
+        .ok_or_else(|| Error::Protocol("invalid media data URL".into()))?;
+    let mime_type = body
+        .strip_suffix(";base64")
+        .or_else(|| body.strip_suffix(";BASE64"))
+        .ok_or_else(|| Error::Protocol("invalid base64 media data URL".into()))?;
+    let data = base64::engine::general_purpose::STANDARD
+        .decode(encoded.trim())
+        .map_err(|_| Error::Protocol("invalid base64 media payload".into()))?;
+    Ok((mime_type.to_owned(), data))
+}
+
+fn non_empty_str(value: Option<&Value>) -> Option<&str> {
+    value
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+}
+
+fn parse_image_part(part: &Value) -> Result<ContentPart> {
+    if let Some(file_id) = non_empty_str(
+        part.get("file_id")
+            .or_else(|| part.pointer("/image_url/file_id"))
+            .or_else(|| part.pointer("/source/file_id")),
+    ) {
+        return Ok(ContentPart::Media {
+            kind: MediaKind::Image,
+            source: MediaSource::FileId {
+                file_id: file_id.to_owned(),
+            },
+            filename: None,
+        });
+    }
+    let url = non_empty_str(
+        part.pointer("/image_url/url")
+            .or_else(|| part.get("image_url"))
+            .or_else(|| part.pointer("/source/url"))
+            .or_else(|| part.pointer("/source/data")),
+    )
+    .ok_or_else(|| Error::Protocol("image URL or base64 source is required".into()))?;
+    if url.starts_with("data:") {
+        let (mime_type, data) = parse_data_url(url)?;
+        let (mime_type, data, _) = normalize_vision_image(&mime_type, data);
+        return Ok(ContentPart::Image { mime_type, data });
+    }
+    if url.starts_with("http://") || url.starts_with("https://") {
+        return Ok(ContentPart::Media {
+            kind: MediaKind::Image,
+            source: MediaSource::Url {
+                url: url.to_owned(),
+                mime_type: non_empty_str(part.pointer("/source/media_type")).map(str::to_owned),
+            },
+            filename: None,
+        });
+    }
+    if let Some(mime) = non_empty_str(part.pointer("/source/media_type")) {
+        let data = base64::engine::general_purpose::STANDARD
+            .decode(url)
+            .map_err(|_| Error::Protocol("invalid base64 image".into()))?;
+        let (mime_type, data, _) = normalize_vision_image(mime, data);
+        return Ok(ContentPart::Image { mime_type, data });
+    }
+    Err(Error::Protocol(
+        "image part requires data URL, http(s) URL, file_id, or base64 source".into(),
+    ))
+}
+
+fn audio_format_to_mime(format: &str) -> String {
+    match format.trim().to_ascii_lowercase().as_str() {
+        "wav" => "audio/wav".into(),
+        "mp3" | "mpeg" => "audio/mpeg".into(),
+        "ogg" => "audio/ogg".into(),
+        "flac" => "audio/flac".into(),
+        "aac" => "audio/aac".into(),
+        "m4a" | "mp4" => "audio/mp4".into(),
+        "webm" => "audio/webm".into(),
+        "pcm16" | "pcm" => "audio/pcm".into(),
+        other if other.contains('/') => other.to_owned(),
+        other if !other.is_empty() => format!("audio/{other}"),
+        _ => "audio/wav".into(),
+    }
+}
+
+fn parse_audio_part(part: &Value) -> Result<ContentPart> {
+    if let Some(file_id) = non_empty_str(
+        part.get("file_id")
+            .or_else(|| part.pointer("/audio_url/file_id"))
+            .or_else(|| part.pointer("/input_audio/file_id"))
+            .or_else(|| part.pointer("/source/file_id")),
+    ) {
+        return Ok(ContentPart::Media {
+            kind: MediaKind::Audio,
+            source: MediaSource::FileId {
+                file_id: file_id.to_owned(),
+            },
+            filename: None,
+        });
+    }
+    if let Some(encoded) = non_empty_str(part.pointer("/input_audio/data")) {
+        let data = base64::engine::general_purpose::STANDARD
+            .decode(encoded)
+            .map_err(|_| Error::Protocol("invalid base64 input_audio data".into()))?;
+        let format = non_empty_str(part.pointer("/input_audio/format")).unwrap_or("wav");
+        return Ok(ContentPart::Media {
+            kind: MediaKind::Audio,
+            source: MediaSource::Inline {
+                mime_type: audio_format_to_mime(format),
+                data,
+            },
+            filename: None,
+        });
+    }
+    if let Some(url) = non_empty_str(
+        part.pointer("/audio_url/url")
+            .or_else(|| part.get("audio_url"))
+            .or_else(|| part.get("url"))
+            .or_else(|| part.pointer("/source/url")),
+    ) {
+        let source = if url.starts_with("data:") {
+            let (mime_type, data) = parse_data_url(url)?;
+            MediaSource::Inline { mime_type, data }
+        } else if url.starts_with("http://") || url.starts_with("https://") {
+            MediaSource::Url {
+                url: url.to_owned(),
+                mime_type: non_empty_str(part.pointer("/source/media_type")).map(str::to_owned),
+            }
+        } else {
+            return Err(Error::Protocol(
+                "audio_url must be a data URL or http(s) URL".into(),
+            ));
+        };
+        return Ok(ContentPart::Media {
+            kind: MediaKind::Audio,
+            source,
+            filename: None,
+        });
+    }
+    if let Some(encoded) = non_empty_str(part.pointer("/source/data").or_else(|| part.get("data")))
+    {
+        let mime = non_empty_str(
+            part.pointer("/source/media_type")
+                .or_else(|| part.get("media_type"))
+                .or_else(|| part.get("format")),
+        )
+        .map(audio_format_to_mime)
+        .unwrap_or_else(|| "audio/wav".into());
+        let data = base64::engine::general_purpose::STANDARD
+            .decode(encoded)
+            .map_err(|_| Error::Protocol("invalid base64 audio data".into()))?;
+        return Ok(ContentPart::Media {
+            kind: MediaKind::Audio,
+            source: MediaSource::Inline {
+                mime_type: mime,
+                data,
+            },
+            filename: None,
+        });
+    }
+    Err(Error::Protocol(
+        "audio part requires audio_url, input_audio.data, file_id, or base64 source".into(),
+    ))
+}
+
+fn parse_video_part(part: &Value) -> Result<ContentPart> {
+    if let Some(file_id) = non_empty_str(
+        part.get("file_id")
+            .or_else(|| part.pointer("/video_url/file_id"))
+            .or_else(|| part.pointer("/source/file_id")),
+    ) {
+        return Ok(ContentPart::Media {
+            kind: MediaKind::Video,
+            source: MediaSource::FileId {
+                file_id: file_id.to_owned(),
+            },
+            filename: None,
+        });
+    }
+    if let Some(url) = non_empty_str(
+        part.pointer("/video_url/url")
+            .or_else(|| part.get("video_url"))
+            .or_else(|| part.get("url"))
+            .or_else(|| part.pointer("/source/url")),
+    ) {
+        let source = if url.starts_with("data:") {
+            let (mime_type, data) = parse_data_url(url)?;
+            MediaSource::Inline { mime_type, data }
+        } else if url.starts_with("http://") || url.starts_with("https://") {
+            MediaSource::Url {
+                url: url.to_owned(),
+                mime_type: non_empty_str(part.pointer("/source/media_type")).map(str::to_owned),
+            }
+        } else {
+            return Err(Error::Protocol(
+                "video_url must be a data URL or http(s) URL".into(),
+            ));
+        };
+        return Ok(ContentPart::Media {
+            kind: MediaKind::Video,
+            source,
+            filename: None,
+        });
+    }
+    if let Some(encoded) = non_empty_str(part.pointer("/source/data").or_else(|| part.get("data")))
+    {
+        let mime_type = non_empty_str(
+            part.pointer("/source/media_type")
+                .or_else(|| part.get("media_type")),
+        )
+        .unwrap_or("video/mp4")
+        .to_owned();
+        let data = base64::engine::general_purpose::STANDARD
+            .decode(encoded)
+            .map_err(|_| Error::Protocol("invalid base64 video data".into()))?;
+        return Ok(ContentPart::Media {
+            kind: MediaKind::Video,
+            source: MediaSource::Inline { mime_type, data },
+            filename: None,
+        });
+    }
+    Err(Error::Protocol(
+        "video part requires video_url, file_id, or base64 source".into(),
+    ))
+}
+
+fn infer_file_mime(filename: Option<&str>) -> String {
+    let ext = filename
+        .and_then(|name| name.rsplit_once('.'))
+        .map(|(_, ext)| ext.to_ascii_lowercase());
+    match ext.as_deref() {
+        Some("pdf") | None => "application/pdf".into(),
+        Some("txt" | "md") => "text/plain".into(),
+        Some("csv") => "text/csv".into(),
+        Some("json") => "application/json".into(),
+        Some("mp4") => "video/mp4".into(),
+        Some("mp3") => "audio/mpeg".into(),
+        Some("wav") => "audio/wav".into(),
+        _ => "application/octet-stream".into(),
+    }
+}
+
+fn parse_file_part(part: &Value) -> Result<ContentPart> {
+    let filename = non_empty_str(
+        part.get("filename")
+            .or_else(|| part.pointer("/file/filename"))
+            .or_else(|| part.get("title")),
+    )
+    .map(str::to_owned);
+    if let Some(file_id) = non_empty_str(
+        part.get("file_id")
+            .or_else(|| part.pointer("/file/file_id"))
+            .or_else(|| part.pointer("/source/file_id")),
+    ) {
+        return Ok(ContentPart::Media {
+            kind: MediaKind::File,
+            source: MediaSource::FileId {
+                file_id: file_id.to_owned(),
+            },
+            filename,
+        });
+    }
+    if let Some(url) = non_empty_str(
+        part.get("file_url")
+            .or_else(|| part.pointer("/file/file_url"))
+            .or_else(|| part.pointer("/source/url")),
+    ) {
+        let source = if url.starts_with("data:") {
+            let (mime_type, data) = parse_data_url(url)?;
+            MediaSource::Inline { mime_type, data }
+        } else if url.starts_with("http://") || url.starts_with("https://") {
+            MediaSource::Url {
+                url: url.to_owned(),
+                mime_type: non_empty_str(part.pointer("/source/media_type")).map(str::to_owned),
+            }
+        } else {
+            return Err(Error::Protocol(
+                "file_url must be a data URL or http(s) URL".into(),
+            ));
+        };
+        return Ok(ContentPart::Media {
+            kind: MediaKind::File,
+            source,
+            filename,
+        });
+    }
+    if let Some(raw) = non_empty_str(
+        part.get("file_data")
+            .or_else(|| part.pointer("/file/file_data"))
+            .or_else(|| part.pointer("/source/data")),
+    ) {
+        let (mime_type, data) = if raw.starts_with("data:") {
+            parse_data_url(raw)?
+        } else {
+            let mime = non_empty_str(
+                part.pointer("/source/media_type")
+                    .or_else(|| part.get("media_type")),
+            )
+            .map(str::to_owned)
+            .unwrap_or_else(|| infer_file_mime(filename.as_deref()));
+            let decoded = base64::engine::general_purpose::STANDARD
+                .decode(raw)
+                .map_err(|_| Error::Protocol("invalid base64 file_data".into()))?;
+            (mime, decoded)
+        };
+        return Ok(ContentPart::Media {
+            kind: MediaKind::File,
+            source: MediaSource::Inline { mime_type, data },
+            filename,
+        });
+    }
+    Err(Error::Protocol(
+        "file/document part requires file_data, file_url, file_id, or base64 source".into(),
+    ))
 }
 
 fn parse_tool_result_content(value: Option<&Value>) -> Result<(String, Vec<ContentPart>)> {
@@ -224,19 +534,18 @@ fn parse_tool_result_content(value: Option<&Value>) -> Result<(String, Vec<Conte
         return Ok((String::new(), Vec::new()));
     };
     if let Some(array) = value.as_array() {
-        let has_image = array.iter().any(|part| {
-            matches!(
-                part.get("type").and_then(Value::as_str),
-                Some("image" | "image_url" | "input_image")
-            )
+        let has_media = array.iter().any(|part| {
+            part.get("type")
+                .and_then(Value::as_str)
+                .is_some_and(is_media_part_type)
         });
-        if has_image {
+        if has_media {
             let parts = parse_parts(Some(value))?;
             let joined = parts
                 .iter()
                 .filter_map(|part| match part {
                     ContentPart::Text { text } => Some(text.as_str()),
-                    ContentPart::Image { .. } => None,
+                    ContentPart::Image { .. } | ContentPart::Media { .. } => None,
                 })
                 .collect::<Vec<_>>()
                 .join("\n");
@@ -963,5 +1272,130 @@ mod tests {
             .as_str()
             .unwrap();
         assert!(normalized_huge_url.starts_with("data:image/jpeg;base64,"));
+    }
+
+    #[test]
+    fn multimodal_audio_video_file_and_remote_urls_parse_across_user_and_tool_outputs() {
+        let wav_b64 = base64::engine::general_purpose::STANDARD.encode(b"RIFF-fake-wav");
+        let mp4_b64 = base64::engine::general_purpose::STANDARD.encode(b"ftyp-fake-mp4");
+        let pdf_b64 = base64::engine::general_purpose::STANDARD.encode(b"%PDF-1.7-fake");
+
+        let responses_req = json!({
+            "model": "codex/gpt-6.3-astra",
+            "input": [
+                {
+                    "type": "message",
+                    "role": "user",
+                    "content": [
+                        { "type": "input_audio", "audio_url": format!("data:audio/wav;base64,{wav_b64}") },
+                        { "type": "input_video", "video_url": "https://cdn.example.com/demo.mp4" },
+                        {
+                            "type": "input_file",
+                            "filename": "script.pdf",
+                            "file_data": format!("data:application/pdf;base64,{pdf_b64}")
+                        },
+                        { "type": "input_image", "file_id": "file-img-123" }
+                    ]
+                },
+                {
+                    "type": "function_call",
+                    "call_id": "call_audio_1",
+                    "name": "extract_audio",
+                    "arguments": "{}"
+                },
+                {
+                    "type": "function_call_output",
+                    "call_id": "call_audio_1",
+                    "output": [
+                        { "type": "input_text", "text": "extracted clip" },
+                        { "type": "input_audio", "audio_url": format!("data:audio/mpeg;base64,{wav_b64}") }
+                    ]
+                }
+            ]
+        });
+
+        let parsed_resp =
+            parse(Protocol::Responses, &responses_req).expect("parse multimodal responses");
+        let ProjectedContent::Parts(user_parts) = &parsed_resp.request.history[0].content else {
+            panic!("expected user parts");
+        };
+        assert_eq!(user_parts.len(), 4);
+        assert!(matches!(
+            &user_parts[0],
+            ContentPart::Media {
+                kind: crate::model::MediaKind::Audio,
+                source: crate::model::MediaSource::Inline { mime_type, data },
+                ..
+            } if mime_type == "audio/wav" && data == b"RIFF-fake-wav"
+        ));
+        assert!(matches!(
+            &user_parts[1],
+            ContentPart::Media {
+                kind: crate::model::MediaKind::Video,
+                source: crate::model::MediaSource::Url { url, .. },
+                ..
+            } if url == "https://cdn.example.com/demo.mp4"
+        ));
+        assert!(matches!(
+            &user_parts[2],
+            ContentPart::Media {
+                kind: crate::model::MediaKind::File,
+                source: crate::model::MediaSource::Inline { mime_type, data },
+                filename: Some(name),
+            } if mime_type == "application/pdf" && data == b"%PDF-1.7-fake" && name == "script.pdf"
+        ));
+        assert!(matches!(
+            &user_parts[3],
+            ContentPart::Media {
+                kind: crate::model::MediaKind::Image,
+                source: crate::model::MediaSource::FileId { file_id },
+                ..
+            } if file_id == "file-img-123"
+        ));
+
+        let ProjectedContent::ToolResult(tool_res) = &parsed_resp.request.history[2].content else {
+            panic!("expected tool result");
+        };
+        assert_eq!(tool_res.content, "extracted clip");
+        assert_eq!(tool_res.provider_parts.len(), 2);
+
+        let chat_req = json!({
+            "model": "grok/grok-4.20",
+            "messages": [{
+                "role": "user",
+                "content": [
+                    { "type": "input_audio", "input_audio": { "data": wav_b64, "format": "mp3" } },
+                    { "type": "video_url", "video_url": { "url": format!("data:video/mp4;base64,{mp4_b64}") } },
+                    { "type": "file", "file": { "filename": "doc.pdf", "file_data": pdf_b64 } }
+                ]
+            }]
+        });
+        let parsed_chat = parse(Protocol::Chat, &chat_req).expect("parse multimodal chat");
+        let ProjectedContent::Parts(chat_parts) = &parsed_chat.request.history[0].content else {
+            panic!("expected chat parts");
+        };
+        assert_eq!(chat_parts.len(), 3);
+
+        let anthropic_req = json!({
+            "model": "zed/claude-sonnet-4-6",
+            "messages": [{
+                "role": "user",
+                "content": [{
+                    "type": "document",
+                    "title": "spec.pdf",
+                    "source": {
+                        "type": "base64",
+                        "media_type": "application/pdf",
+                        "data": pdf_b64
+                    }
+                }]
+            }]
+        });
+        let parsed_anth =
+            parse(Protocol::Messages, &anthropic_req).expect("parse multimodal anthropic");
+        let ProjectedContent::Parts(anth_parts) = &parsed_anth.request.history[0].content else {
+            panic!("expected anthropic parts");
+        };
+        assert_eq!(anth_parts.len(), 1);
     }
 }

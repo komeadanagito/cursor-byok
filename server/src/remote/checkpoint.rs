@@ -1,0 +1,583 @@
+//! Captures and restores per-turn workspace snapshots using private Git shadow refs.
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use tokio::process::Command;
+
+use crate::{Error, Result};
+
+use super::git::{has_head, repo_root, run_git, run_git_checked, MAX_DIFF_BYTES};
+
+const REF_PREFIX: &str = "refs/byok-cp";
+const MAX_PROMPT_CHARS: usize = 240;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct TurnCheckpoint {
+    pub id: String,
+    pub seq: u32,
+    pub prompt: String,
+    pub before_ref: String,
+    pub after_ref: Option<String>,
+    pub files_changed: usize,
+    pub additions: usize,
+    pub deletions: usize,
+    pub created_ms: i64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum RevertTarget {
+    Before,
+    After,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub(super) struct TurnDiffResult {
+    pub id: String,
+    pub diff: String,
+    pub truncated: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct RefMeta {
+    id: String,
+    seq: u32,
+    phase: String,
+    prompt: String,
+    created_ms: i64,
+}
+
+fn session_slug(session_id: &str) -> String {
+    let digest = Sha256::digest(session_id.as_bytes());
+    let mut out = String::with_capacity(16);
+    for byte in &digest[..8] {
+        use std::fmt::Write;
+        let _ = write!(&mut out, "{byte:02x}");
+    }
+    out
+}
+
+fn ref_name(session_id: &str, seq: u32, phase: &str) -> String {
+    format!("{REF_PREFIX}/{}/{seq:06}-{phase}", session_slug(session_id))
+}
+
+fn truncate_prompt(prompt: &str) -> String {
+    let trimmed = prompt.trim();
+    let mut out = String::new();
+    for (idx, ch) in trimmed.chars().enumerate() {
+        if idx >= MAX_PROMPT_CHARS {
+            out.push('…');
+            break;
+        }
+        out.push(ch);
+    }
+    out
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+async fn run_git_env(
+    dir: &Path,
+    args: &[&str],
+    envs: &[(&str, &str)],
+) -> Result<std::process::Output> {
+    let mut cmd = Command::new("git");
+    cmd.arg("-C")
+        .arg(dir)
+        .args(args)
+        .env("GIT_TERMINAL_PROMPT", "0");
+    for (k, v) in envs {
+        cmd.env(k, v);
+    }
+    #[cfg(windows)]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd.output()
+        .await
+        .map_err(|error| Error::Config(format!("git checkpoint command failed to spawn: {error}")))
+}
+
+async fn run_git_env_checked(dir: &Path, args: &[&str], envs: &[(&str, &str)]) -> Result<String> {
+    let out = run_git_env(dir, args, envs).await?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+        let stdout = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+        let detail = if !stderr.is_empty() { stderr } else { stdout };
+        return Err(Error::Config(format!(
+            "git {} failed: {detail}",
+            args.first().copied().unwrap_or_default()
+        )));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// Removes a throwaway `GIT_INDEX_FILE` when dropped.
+struct TempIndex(PathBuf);
+
+impl TempIndex {
+    fn new() -> Self {
+        let name = format!("byok-git-idx-{}", uuid::Uuid::new_v4().simple());
+        Self(std::env::temp_dir().join(name))
+    }
+
+    fn as_str(&self) -> String {
+        self.0.to_string_lossy().into_owned()
+    }
+}
+
+impl Drop for TempIndex {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// Captures the entire non-ignored working tree into a Git tree SHA using a throwaway index.
+async fn snapshot_tree(root: &Path) -> Result<String> {
+    let temp = TempIndex::new();
+    let index_str = temp.as_str();
+    let envs = [("GIT_INDEX_FILE", index_str.as_str())];
+
+    run_git_env_checked(root, &["-c", "core.autocrlf=false", "add", "-A"], &envs).await?;
+    let tree = run_git_env_checked(root, &["write-tree"], &envs).await?;
+    Ok(tree.trim().to_owned())
+}
+
+async fn write_shadow_commit(root: &Path, tree: &str, meta: &RefMeta) -> Result<String> {
+    let msg = serde_json::to_string(meta)
+        .map_err(|error| Error::Config(format!("serialize checkpoint metadata: {error}")))?;
+    let envs = [
+        ("GIT_AUTHOR_NAME", "QueryOne BYOK"),
+        ("GIT_AUTHOR_EMAIL", "checkpoint@byok.local"),
+        ("GIT_COMMITTER_NAME", "QueryOne BYOK"),
+        ("GIT_COMMITTER_EMAIL", "checkpoint@byok.local"),
+    ];
+    let commit = run_git_env_checked(root, &["commit-tree", tree, "-m", &msg], &envs).await?;
+    Ok(commit.trim().to_owned())
+}
+
+async fn next_seq(root: &Path, session_id: &str) -> u32 {
+    let prefix = format!("{REF_PREFIX}/{}/", session_slug(session_id));
+    let Ok(out) = run_git_checked(root, &["for-each-ref", "--format=%(refname)", &prefix]).await
+    else {
+        return 1;
+    };
+    let mut max_seq = 0u32;
+    for line in out.lines() {
+        if let Some(tail) = line.strip_prefix(&prefix) {
+            if let Some(num_str) = tail.split('-').next() {
+                if let Ok(n) = num_str.parse::<u32>() {
+                    max_seq = max_seq.max(n);
+                }
+            }
+        }
+    }
+    max_seq.saturating_add(1)
+}
+
+async fn diff_stats(root: &Path, from_ref: &str, to_ref: &str) -> (usize, usize, usize) {
+    let Ok(out) = run_git_checked(root, &["diff", "--numstat", from_ref, to_ref]).await else {
+        return (0, 0, 0);
+    };
+    let mut files = 0usize;
+    let mut additions = 0usize;
+    let mut deletions = 0usize;
+    for line in out.lines() {
+        let mut parts = line.splitn(3, '\t');
+        let Some(add_s) = parts.next() else { continue };
+        let Some(del_s) = parts.next() else { continue };
+        if parts.next().is_none() {
+            continue;
+        }
+        files += 1;
+        additions += add_s.parse::<usize>().unwrap_or(0);
+        deletions += del_s.parse::<usize>().unwrap_or(0);
+    }
+    (files, additions, deletions)
+}
+
+fn truncate_utf8(s: String, max_bytes: usize) -> (String, bool) {
+    if s.len() <= max_bytes {
+        return (s, false);
+    }
+    let mut end = max_bytes;
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    (s[..end].to_owned(), true)
+}
+
+/// Captures just the working tree SHA before a new session has an ID yet.
+pub(super) async fn capture_tree_baseline(workspace: &Path) -> Result<Option<(PathBuf, String)>> {
+    let Some(root) = repo_root(workspace).await else {
+        return Ok(None);
+    };
+    let tree = snapshot_tree(&root).await?;
+    Ok(Some((root, tree)))
+}
+
+/// Persists a previously captured tree SHA as a `before` checkpoint for `session_id`.
+pub(super) async fn commit_baseline(
+    root: &Path,
+    tree: &str,
+    session_id: &str,
+    prompt: &str,
+) -> Result<TurnCheckpoint> {
+    let seq = next_seq(root, session_id).await;
+    let id = format!("cp-{seq}");
+    let created_ms = now_ms();
+    let prompt_clean = truncate_prompt(prompt);
+    let meta = RefMeta {
+        id: id.clone(),
+        seq,
+        phase: "before".into(),
+        prompt: prompt_clean.clone(),
+        created_ms,
+    };
+    let commit = write_shadow_commit(root, tree, &meta).await?;
+    let rname = ref_name(session_id, seq, "before");
+    run_git_checked(root, &["update-ref", &rname, &commit]).await?;
+
+    Ok(TurnCheckpoint {
+        id,
+        seq,
+        prompt: prompt_clean,
+        before_ref: rname,
+        after_ref: None,
+        files_changed: 0,
+        additions: 0,
+        deletions: 0,
+        created_ms,
+    })
+}
+
+/// Captures a baseline snapshot before a turn starts. Returns `Ok(None)` outside a Git repo.
+pub(super) async fn capture_before(
+    workspace: &Path,
+    session_id: &str,
+    prompt: &str,
+) -> Result<Option<TurnCheckpoint>> {
+    let Some((root, tree)) = capture_tree_baseline(workspace).await? else {
+        return Ok(None);
+    };
+    Ok(Some(
+        commit_baseline(&root, &tree, session_id, prompt).await?,
+    ))
+}
+
+/// Captures the post-turn snapshot and computes file change stats against `before`.
+pub(super) async fn capture_after(
+    workspace: &Path,
+    session_id: &str,
+    mut baseline: TurnCheckpoint,
+) -> Result<TurnCheckpoint> {
+    let root = repo_root(workspace)
+        .await
+        .ok_or_else(|| Error::Config("workspace is not a git repository".into()))?;
+    let tree = snapshot_tree(&root).await?;
+    let meta = RefMeta {
+        id: baseline.id.clone(),
+        seq: baseline.seq,
+        phase: "after".into(),
+        prompt: baseline.prompt.clone(),
+        created_ms: baseline.created_ms,
+    };
+    let commit = write_shadow_commit(&root, &tree, &meta).await?;
+    let rname = ref_name(session_id, baseline.seq, "after");
+    run_git_checked(&root, &["update-ref", &rname, &commit]).await?;
+
+    let (files_changed, additions, deletions) =
+        diff_stats(&root, &baseline.before_ref, &rname).await;
+    baseline.after_ref = Some(rname);
+    baseline.files_changed = files_changed;
+    baseline.additions = additions;
+    baseline.deletions = deletions;
+    Ok(baseline)
+}
+
+/// Lists all recorded checkpoints for `session_id` directly from Git shadow refs.
+pub(super) async fn list(workspace: &Path, session_id: &str) -> Vec<TurnCheckpoint> {
+    let Some(root) = repo_root(workspace).await else {
+        return Vec::new();
+    };
+    let prefix = format!("{REF_PREFIX}/{}/", session_slug(session_id));
+    let Ok(out) = run_git_checked(
+        &root,
+        &[
+            "for-each-ref",
+            "--format=%(refname)\t%(contents:lines=1)",
+            &prefix,
+        ],
+    )
+    .await
+    else {
+        return Vec::new();
+    };
+
+    let mut by_seq: std::collections::BTreeMap<u32, TurnCheckpoint> =
+        std::collections::BTreeMap::new();
+    for line in out.lines() {
+        let Some((rname, body)) = line.split_once('\t') else {
+            continue;
+        };
+        let Ok(meta) = serde_json::from_str::<RefMeta>(body) else {
+            continue;
+        };
+        let entry = by_seq.entry(meta.seq).or_insert_with(|| TurnCheckpoint {
+            id: meta.id.clone(),
+            seq: meta.seq,
+            prompt: meta.prompt.clone(),
+            before_ref: String::new(),
+            after_ref: None,
+            files_changed: 0,
+            additions: 0,
+            deletions: 0,
+            created_ms: meta.created_ms,
+        });
+        if meta.phase == "before" {
+            entry.before_ref = rname.to_owned();
+        } else if meta.phase == "after" {
+            entry.after_ref = Some(rname.to_owned());
+        }
+    }
+
+    let mut items: Vec<TurnCheckpoint> = by_seq
+        .into_values()
+        .filter(|cp| !cp.before_ref.is_empty())
+        .collect();
+    for item in &mut items {
+        if let Some(after) = &item.after_ref {
+            let (files, add, del) = diff_stats(&root, &item.before_ref, after).await;
+            item.files_changed = files;
+            item.additions = add;
+            item.deletions = del;
+        }
+    }
+    items
+}
+
+pub(super) async fn diff_turn(
+    workspace: &Path,
+    session_id: &str,
+    checkpoint_id: &str,
+) -> Result<TurnDiffResult> {
+    let root = repo_root(workspace)
+        .await
+        .ok_or_else(|| Error::Config("workspace is not a git repository".into()))?;
+    let items = list(&root, session_id).await;
+    let cp = items
+        .into_iter()
+        .find(|item| item.id == checkpoint_id)
+        .ok_or_else(|| Error::Config(format!("checkpoint not found: {checkpoint_id}")))?;
+
+    let raw = if let Some(after_ref) = cp.after_ref.as_deref() {
+        run_git_checked(&root, &["diff", &cp.before_ref, after_ref]).await?
+    } else {
+        let current_tree = snapshot_tree(&root).await?;
+        run_git_checked(&root, &["diff", &cp.before_ref, &current_tree]).await?
+    };
+    let (diff, truncated) = truncate_utf8(raw, MAX_DIFF_BYTES);
+    Ok(TurnDiffResult {
+        id: cp.id,
+        diff,
+        truncated,
+    })
+}
+
+/// Restores all non-ignored working tree files to the checkpoint's before or after snapshot
+/// without modifying `HEAD` or touching gitignored build artifacts.
+pub(super) async fn restore(
+    workspace: &Path,
+    session_id: &str,
+    checkpoint_id: &str,
+    target: RevertTarget,
+) -> Result<TurnCheckpoint> {
+    let root = repo_root(workspace)
+        .await
+        .ok_or_else(|| Error::Config("workspace is not a git repository".into()))?;
+    let items = list(&root, session_id).await;
+    let cp = items
+        .into_iter()
+        .find(|item| item.id == checkpoint_id)
+        .ok_or_else(|| Error::Config(format!("checkpoint not found: {checkpoint_id}")))?;
+
+    let target_ref = match target {
+        RevertTarget::Before => cp.before_ref.clone(),
+        RevertTarget::After => cp.after_ref.clone().ok_or_else(|| {
+            Error::Config(format!("checkpoint has no after state: {checkpoint_id}"))
+        })?,
+    };
+    let target_tree = run_git_checked(&root, &["rev-parse", &format!("{target_ref}^{{tree}}")])
+        .await?
+        .trim()
+        .to_owned();
+
+    // 1. Remove non-ignored files present now that did not exist in `target_tree`.
+    let current_tree = snapshot_tree(&root).await?;
+    let deleted_out = run_git(
+        &root,
+        &[
+            "diff",
+            "--name-only",
+            "--diff-filter=D",
+            "-z",
+            &current_tree,
+            &target_tree,
+        ],
+    )
+    .await?;
+    if !deleted_out.status.success() {
+        return Err(Error::Config(
+            "failed to compute files to remove during revert".into(),
+        ));
+    }
+    for raw_path in deleted_out.stdout.split(|&b| b == 0) {
+        if raw_path.is_empty() {
+            continue;
+        }
+        let rel = String::from_utf8_lossy(raw_path);
+        let full = root.join(rel.as_ref());
+        if full.is_file() || full.is_symlink() {
+            let _ = std::fs::remove_file(&full);
+            prune_empty_parents(&full, &root);
+        }
+    }
+
+    // 2. Materialize `target_tree` into the working tree via a throwaway index.
+    let temp = TempIndex::new();
+    let index_str = temp.as_str();
+    let envs = [("GIT_INDEX_FILE", index_str.as_str())];
+    run_git_env_checked(&root, &["read-tree", &target_tree], &envs).await?;
+    run_git_env_checked(
+        &root,
+        &["-c", "core.autocrlf=false", "checkout-index", "-a", "-f"],
+        &envs,
+    )
+    .await?;
+
+    // 3. Re-sync real index with HEAD (without touching disk) so staged entries don't drift.
+    if has_head(&root).await {
+        let _ = run_git(&root, &["reset", "--mixed", "HEAD"]).await;
+    }
+
+    Ok(cp)
+}
+
+fn prune_empty_parents(file: &Path, stop_at: &Path) {
+    let mut cur: Option<PathBuf> = file.parent().map(Path::to_path_buf);
+    while let Some(dir) = cur {
+        if dir == stop_at || !dir.starts_with(stop_at) {
+            break;
+        }
+        if std::fs::remove_dir(&dir).is_err() {
+            break;
+        }
+        cur = dir.parent().map(Path::to_path_buf);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::remote::git::tests::init_temp_repo;
+
+    #[tokio::test]
+    async fn capture_list_diff_and_restore_roundtrip_without_polluting_git_log() {
+        let repo = init_temp_repo().await;
+        std::fs::write(repo.path().join(".gitignore"), "ignored.log\n").unwrap();
+        std::fs::write(repo.path().join("ignored.log"), "keep me\n").unwrap();
+        std::fs::write(repo.path().join("delete-me.txt"), "original\n").unwrap();
+        run_git_checked(repo.path(), &["add", "-A"]).await.unwrap();
+        run_git_checked(repo.path(), &["commit", "-m", "add fixture"])
+            .await
+            .unwrap();
+
+        let head_before = run_git_checked(repo.path(), &["rev-parse", "HEAD"])
+            .await
+            .unwrap();
+
+        // Turn 1: capture before, make mixed edits (modify, delete, create untracked), capture after.
+        let before = capture_before(repo.path(), "claude:s1", "refactor readme")
+            .await
+            .unwrap()
+            .expect("should capture inside git repo");
+        std::fs::write(repo.path().join("README.md"), "hello\nfrom agent\n").unwrap();
+        std::fs::remove_file(repo.path().join("delete-me.txt")).unwrap();
+        std::fs::create_dir_all(repo.path().join("nested")).unwrap();
+        std::fs::write(repo.path().join("nested/created.rs"), "pub fn x() {}\n").unwrap();
+
+        let after = capture_after(repo.path(), "claude:s1", before)
+            .await
+            .unwrap();
+        assert_eq!(after.seq, 1);
+        assert_eq!(after.files_changed, 3);
+        assert!(after.additions >= 2);
+        assert!(after.deletions >= 1);
+
+        // HEAD and git log are completely untouched.
+        let head_after = run_git_checked(repo.path(), &["rev-parse", "HEAD"])
+            .await
+            .unwrap();
+        assert_eq!(head_before, head_after);
+
+        // Listing reads straight from Git refs (survives process restart).
+        let listed = list(repo.path(), "claude:s1").await;
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].id, "cp-1");
+        assert_eq!(listed[0].prompt, "refactor readme");
+        assert_eq!(listed[0].files_changed, 3);
+
+        // Turn diff reflects exact modifications.
+        let turn_diff = diff_turn(repo.path(), "claude:s1", "cp-1").await.unwrap();
+        assert!(turn_diff.diff.contains("+from agent"));
+        assert!(turn_diff.diff.contains("+pub fn x() {}"));
+        assert!(turn_diff.diff.contains("-original"));
+
+        // Restore to before turn 1: modified reverted, deleted recreated, untracked removed, ignored kept.
+        restore(repo.path(), "claude:s1", "cp-1", RevertTarget::Before)
+            .await
+            .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(repo.path().join("README.md")).unwrap(),
+            "hello\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(repo.path().join("delete-me.txt")).unwrap(),
+            "original\n"
+        );
+        assert!(!repo.path().join("nested/created.rs").exists());
+        assert!(!repo.path().join("nested").exists());
+        assert_eq!(
+            std::fs::read_to_string(repo.path().join("ignored.log")).unwrap(),
+            "keep me\n"
+        );
+
+        // Can also restore forward to `after` state.
+        restore(repo.path(), "claude:s1", "cp-1", RevertTarget::After)
+            .await
+            .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(repo.path().join("README.md")).unwrap(),
+            "hello\nfrom agent\n"
+        );
+        assert!(repo.path().join("nested/created.rs").exists());
+    }
+
+    #[tokio::test]
+    async fn capture_outside_git_repo_returns_none_gracefully() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(capture_before(dir.path(), "codex:t1", "hi")
+            .await
+            .unwrap()
+            .is_none());
+        assert!(list(dir.path(), "codex:t1").await.is_empty());
+    }
+}

@@ -1,5 +1,12 @@
 //! Serves paired phones and browsers: the page they load, pairing, and their live session.
-use std::{pin::Pin, sync::Arc, time::Duration};
+use std::{
+    pin::Pin,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc,
+    },
+    time::Duration,
+};
 
 use axum::{
     extract::{State, WebSocketUpgrade},
@@ -22,11 +29,14 @@ use crate::{
 use super::{
     access::Access,
     agents::{AgentHub, AgentKind, SharedSession},
+    checkpoint::{self, RevertTarget, TurnCheckpoint},
+    git, handoff,
     models::{set_context, set_effort, Model, Models},
     sessions::{Overview, Sessions, Verdict},
     ssh::Kept,
     transcript::{file_name, Row, Transcript},
     wire::Wire,
+    worktree,
 };
 
 /// Often enough for text to flow, seldom enough for a slow connection.
@@ -41,7 +51,7 @@ const HTML: &str = "text/html; charset=utf-8";
 const CSS: &str = "text/css; charset=utf-8";
 const JS: &str = "text/javascript; charset=utf-8";
 const SVG: &str = "image/svg+xml; charset=utf-8";
-const CLIENT: [(&str, &str, &str); 22] = [
+const CLIENT: [(&str, &str, &str); 23] = [
     ("/", HTML, include_str!("client/index.html")),
     ("/style.css", CSS, include_str!("client/style.css")),
     ("/icon.svg", SVG, include_str!("client/icon.svg")),
@@ -53,6 +63,7 @@ const CLIENT: [(&str, &str, &str); 22] = [
     ("/copy.js", JS, include_str!("client/copy.js")),
     ("/sidebar.js", JS, include_str!("client/sidebar.js")),
     ("/chat.js", JS, include_str!("client/chat.js")),
+    ("/diff.js", JS, include_str!("client/diff.js")),
     ("/dock.js", JS, include_str!("client/dock.js")),
     (
         "/conversations.js",
@@ -362,6 +373,10 @@ enum DraftTarget {
         workspace: String,
         #[serde(default)]
         agent: Option<String>,
+        #[serde(default)]
+        worktree: bool,
+        #[serde(default)]
+        branch: Option<String>,
     },
 }
 
@@ -377,11 +392,63 @@ enum Request {
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 enum Command {
-    Send { text: String },
+    Send {
+        text: String,
+    },
     Stop,
-    Answer { id: String, verdict: Verdict },
-    Menu { kind: Menu },
-    Pick { kind: Menu, id: String },
+    Answer {
+        id: String,
+        verdict: Verdict,
+    },
+    Menu {
+        kind: Menu,
+    },
+    Pick {
+        kind: Menu,
+        id: String,
+    },
+    GitStatus,
+    GitDiff {
+        #[serde(default)]
+        path: Option<String>,
+    },
+    GitCommit {
+        message: String,
+        #[serde(default)]
+        push: bool,
+    },
+    WorktreeRemove {
+        #[serde(default)]
+        force: bool,
+    },
+    CheckpointList,
+    CheckpointDiff {
+        id: String,
+    },
+    CheckpointRevert {
+        id: String,
+        #[serde(default = "default_revert_before")]
+        target: RevertTarget,
+    },
+    Handoff {
+        target_agent: String,
+        #[serde(default)]
+        note: Option<String>,
+        #[serde(default)]
+        execute: bool,
+    },
+}
+
+fn default_revert_before() -> RevertTarget {
+    RevertTarget::Before
+}
+
+fn agent_display_name(agent: AgentKind) -> &'static str {
+    match agent {
+        AgentKind::ClaudeCode => "Claude Code",
+        AgentKind::Codex => "Codex",
+        AgentKind::Antigravity => "Antigravity",
+    }
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -442,6 +509,10 @@ struct Chat {
     agent_mode: Option<String>,
     agent_model: Option<String>,
     agent_effort: Option<String>,
+    draft_worktree: bool,
+    draft_branch: Option<String>,
+    pending_checkpoint: Option<(String, TurnCheckpoint)>,
+    checkpoint_rev: Arc<AtomicU64>,
     transcript: Transcript,
     events: Option<Events>,
     /// Nothing has been heard yet: a saved state now is the conversation so far.
@@ -473,6 +544,10 @@ impl Chat {
             agent_mode: None,
             agent_model: None,
             agent_effort: None,
+            draft_worktree: false,
+            draft_branch: None,
+            pending_checkpoint: None,
+            checkpoint_rev: Arc::new(AtomicU64::new(0)),
             transcript: Transcript::default(),
             events: None,
             fresh: true,
@@ -585,17 +660,25 @@ impl<'a> Session<'a> {
                 }
             }
             Request::Draft(target) => {
-                let (workspace, agent) = match target {
-                    DraftTarget::Workspace(workspace) => (workspace, None),
-                    DraftTarget::Agent { workspace, agent } => {
+                let (workspace, agent, draft_worktree, draft_branch) = match target {
+                    DraftTarget::Workspace(workspace) => (workspace, None, false, None),
+                    DraftTarget::Agent {
+                        workspace,
+                        agent,
+                        worktree,
+                        branch,
+                    } => {
                         let parsed = agent.as_deref().and_then(AgentKind::parse);
-                        (workspace, parsed)
+                        (workspace, parsed, worktree, branch)
                     }
                 };
-                self.chat = Some(match agent {
+                let mut chat = match agent {
                     Some(kind) => Chat::for_agent(Place::Draft(workspace), kind),
                     None => Chat::new(Place::Draft(workspace)),
-                });
+                };
+                chat.draft_worktree = draft_worktree;
+                chat.draft_branch = draft_branch;
+                self.chat = Some(chat);
                 self.relabel().await?;
                 self.publish().await
             }
@@ -603,10 +686,12 @@ impl<'a> Session<'a> {
                 let mut reply = match self.carry_out(command).await {
                     Ok(reply) => reply,
                     Err(refusal) => {
+                        let mut payload = json!({"type": "refused", "code": refusal.code()});
                         if let Refusal::Failed(error) = &refusal {
                             tracing::warn!(%error, "phone command failed");
+                            payload["message"] = json!(error.to_string());
                         }
-                        json!({"type": "refused", "code": refusal.code()})
+                        payload
                     }
                 };
                 // A draft that became a session, even if its first message then failed.
@@ -618,7 +703,146 @@ impl<'a> Session<'a> {
         }
     }
 
+    fn active_workspace(&self) -> Option<String> {
+        let chat = self.chat.as_ref()?;
+        if let Some(shared) = &chat.agent_session {
+            let ws = shared.lock().workspace.clone();
+            if !ws.is_empty() {
+                return Some(ws);
+            }
+        }
+        match &chat.place {
+            Place::Draft(workspace) => Some(workspace.clone()),
+            Place::Session(id) => self.overview.borrow().workspace_of(id),
+        }
+    }
+
     async fn carry_out(&mut self, command: Command) -> Result<Value, Refusal> {
+        match command {
+            Command::GitStatus => {
+                if self.is_read_only() {
+                    return Err(Refusal::ReadOnly);
+                }
+                let workspace = self.active_workspace().ok_or(Refusal::Gone)?;
+                let status = git::status(std::path::Path::new(&workspace)).await;
+                Ok(json!({ "type": "git_status", "status": status }))
+            }
+            Command::GitDiff { path } => {
+                if self.is_read_only() {
+                    return Err(Refusal::ReadOnly);
+                }
+                let workspace = self.active_workspace().ok_or(Refusal::Gone)?;
+                let diff = git::diff(std::path::Path::new(&workspace), path.as_deref()).await?;
+                Ok(json!({
+                    "type": "git_diff",
+                    "path": diff.path,
+                    "diff": diff.diff,
+                    "truncated": diff.truncated,
+                }))
+            }
+            Command::GitCommit { message, push } => {
+                if self.is_read_only() {
+                    return Err(Refusal::ReadOnly);
+                }
+                let workspace = self.active_workspace().ok_or(Refusal::Gone)?;
+                let result = git::commit(std::path::Path::new(&workspace), &message, push).await?;
+                Ok(json!({
+                    "type": "git_commit",
+                    "hash": result.hash,
+                    "summary": result.summary,
+                    "pushed": result.pushed,
+                }))
+            }
+            Command::WorktreeRemove { force } => {
+                if self.is_read_only() {
+                    return Err(Refusal::ReadOnly);
+                }
+                let workspace = self.active_workspace().ok_or(Refusal::Gone)?;
+                worktree::remove(std::path::Path::new(&workspace), force).await?;
+                Ok(json!({ "type": "worktree_removed", "workspace": workspace }))
+            }
+            Command::CheckpointList => {
+                if self.is_read_only() {
+                    return Ok(json!({ "type": "checkpoints", "items": [] }));
+                }
+                let Some(session_id) = self
+                    .chat
+                    .as_ref()
+                    .and_then(Chat::session)
+                    .map(ToOwned::to_owned)
+                else {
+                    return Ok(json!({ "type": "checkpoints", "items": [] }));
+                };
+                let Some(workspace) = self.active_workspace() else {
+                    return Ok(json!({ "type": "checkpoints", "items": [] }));
+                };
+                let items = checkpoint::list(std::path::Path::new(&workspace), &session_id).await;
+                Ok(json!({ "type": "checkpoints", "items": items }))
+            }
+            Command::CheckpointDiff { id } => {
+                if self.is_read_only() {
+                    return Err(Refusal::ReadOnly);
+                }
+                let session_id = self
+                    .chat
+                    .as_ref()
+                    .and_then(Chat::session)
+                    .ok_or(Refusal::Gone)?
+                    .to_owned();
+                let workspace = self.active_workspace().ok_or(Refusal::Gone)?;
+                let diff =
+                    checkpoint::diff_turn(std::path::Path::new(&workspace), &session_id, &id)
+                        .await?;
+                Ok(json!({
+                    "type": "checkpoint_diff",
+                    "id": diff.id,
+                    "diff": diff.diff,
+                    "truncated": diff.truncated,
+                }))
+            }
+            Command::CheckpointRevert { id, target } => {
+                if self.is_read_only() {
+                    return Err(Refusal::ReadOnly);
+                }
+                let session_id = self
+                    .chat
+                    .as_ref()
+                    .and_then(Chat::session)
+                    .ok_or(Refusal::Gone)?
+                    .to_owned();
+                let workspace = self.active_workspace().ok_or(Refusal::Gone)?;
+                let cp =
+                    checkpoint::restore(std::path::Path::new(&workspace), &session_id, &id, target)
+                        .await?;
+                if let Some(chat) = &self.chat {
+                    if let Some(shared) = &chat.agent_session {
+                        let guard = shared.lock();
+                        guard.checkpoint_rev.fetch_add(1, Ordering::Relaxed);
+                        guard.bump();
+                    } else {
+                        chat.checkpoint_rev.fetch_add(1, Ordering::Relaxed);
+                    }
+                }
+                Ok(json!({
+                    "type": "checkpoint_reverted",
+                    "id": cp.id,
+                    "prompt": cp.prompt,
+                    "target": target,
+                }))
+            }
+            Command::Handoff {
+                target_agent,
+                note,
+                execute,
+            } => {
+                self.carry_out_handoff(&target_agent, note.as_deref(), execute)
+                    .await
+            }
+            command => self.carry_out_session(command).await,
+        }
+    }
+
+    async fn carry_out_session(&mut self, command: Command) -> Result<Value, Refusal> {
         if let Some(agent) = self.chat.as_ref().and_then(|c| c.agent) {
             return self.carry_out_agent(agent, command).await;
         }
@@ -687,7 +911,15 @@ impl<'a> Session<'a> {
                 }
                 *set = Some(id);
             }
-            Command::Menu { .. } => unreachable!("menus were answered above"),
+            Command::Menu { .. }
+            | Command::GitStatus
+            | Command::GitDiff { .. }
+            | Command::GitCommit { .. }
+            | Command::WorktreeRemove { .. }
+            | Command::CheckpointList
+            | Command::CheckpointDiff { .. }
+            | Command::CheckpointRevert { .. }
+            | Command::Handoff { .. } => unreachable!("handled above"),
         }
         Ok(json!({"type": "done"}))
     }
@@ -718,12 +950,28 @@ impl<'a> Session<'a> {
                 let effort = chat.agent_effort.clone();
                 match &chat.place {
                     Place::Draft(workspace) => {
+                        let target_workspace = if chat.draft_worktree {
+                            let info = worktree::create(
+                                std::path::Path::new(workspace),
+                                chat.draft_branch.as_deref(),
+                            )
+                            .await?;
+                            info.path
+                        } else {
+                            workspace.clone()
+                        };
+                        let tree_baseline = checkpoint::capture_tree_baseline(
+                            std::path::Path::new(&target_workspace),
+                        )
+                        .await
+                        .ok()
+                        .flatten();
                         let shared = self
                             .phones
                             .agents
                             .create_and_send(
                                 agent,
-                                workspace,
+                                &target_workspace,
                                 &text,
                                 model.as_deref(),
                                 mode.as_deref(),
@@ -731,13 +979,33 @@ impl<'a> Session<'a> {
                             )
                             .await?;
                         let id = shared.lock().id.clone();
+                        if let Some((root, tree)) = tree_baseline {
+                            if let Ok(baseline) =
+                                checkpoint::commit_baseline(&root, &tree, &id, &text).await
+                            {
+                                shared.lock().set_pending_checkpoint(baseline);
+                            }
+                        }
                         let notify = shared.lock().notify.subscribe();
                         chat.place = Place::Session(id);
                         chat.agent_session = Some(shared);
                         chat.agent_notify = Some(notify);
+                        chat.draft_worktree = false;
+                        chat.draft_branch = None;
                         chat.sent = None;
                     }
                     Place::Session(id) => {
+                        if let Some(shared) = &chat.agent_session {
+                            let ws = shared.lock().workspace.clone();
+                            if !ws.is_empty() {
+                                if let Ok(Some(baseline)) =
+                                    checkpoint::capture_before(std::path::Path::new(&ws), id, &text)
+                                        .await
+                                {
+                                    shared.lock().set_pending_checkpoint(baseline);
+                                }
+                            }
+                        }
                         self.phones
                             .agents
                             .send(
@@ -792,13 +1060,133 @@ impl<'a> Session<'a> {
                 kind: Menu::Context,
                 ..
             } => return Err(Refusal::Gone),
+            Command::GitStatus
+            | Command::GitDiff { .. }
+            | Command::GitCommit { .. }
+            | Command::WorktreeRemove { .. }
+            | Command::CheckpointList
+            | Command::CheckpointDiff { .. }
+            | Command::CheckpointRevert { .. }
+            | Command::Handoff { .. } => unreachable!("handled above"),
         }
         Ok(json!({ "type": "done" }))
+    }
+
+    async fn carry_out_handoff(
+        &mut self,
+        target_agent: &str,
+        note: Option<&str>,
+        execute: bool,
+    ) -> Result<Value, Refusal> {
+        if self.is_read_only() {
+            return Err(Refusal::ReadOnly);
+        }
+        let workspace = self.active_workspace().ok_or(Refusal::Gone)?;
+        let (source_label, rows) = match self.chat.as_ref() {
+            Some(chat) => {
+                if let Some(shared) = &chat.agent_session {
+                    let guard = shared.lock();
+                    (
+                        agent_display_name(guard.agent),
+                        guard.transcript.rows().to_vec(),
+                    )
+                } else if let Some(agent) = chat.agent {
+                    (agent_display_name(agent), Vec::new())
+                } else {
+                    ("Cursor", chat.transcript.rows().to_vec())
+                }
+            }
+            None => return Err(Refusal::Gone),
+        };
+
+        let prompt =
+            handoff::build_prompt(source_label, std::path::Path::new(&workspace), &rows, note)
+                .await;
+
+        if target_agent == "cursor" {
+            if !self.overview.borrow().has_workspace(&workspace) {
+                return Err(Refusal::Failed(Error::Config(
+                    "Cursor does not have this workspace open".into(),
+                )));
+            }
+            self.chat = Some(Chat::new(Place::Draft(workspace.clone())));
+            if execute {
+                self.say(prompt).await?;
+                let session = self
+                    .chat
+                    .as_ref()
+                    .and_then(Chat::session)
+                    .map(ToOwned::to_owned);
+                return Ok(json!({
+                    "type": "handoff_done",
+                    "agent": "cursor",
+                    "workspace": workspace,
+                    "session": session,
+                }));
+            }
+            return Ok(json!({
+                "type": "handoff_prepared",
+                "agent": "cursor",
+                "workspace": workspace,
+                "prompt": prompt,
+            }));
+        }
+
+        let target_kind = AgentKind::parse(target_agent).ok_or_else(|| {
+            Refusal::Failed(Error::Config(format!(
+                "unknown target agent: {target_agent}"
+            )))
+        })?;
+
+        if !execute {
+            self.chat = Some(Chat::for_agent(
+                Place::Draft(workspace.clone()),
+                target_kind,
+            ));
+            return Ok(json!({
+                "type": "handoff_prepared",
+                "agent": target_kind.as_str(),
+                "workspace": workspace,
+                "prompt": prompt,
+            }));
+        }
+
+        let tree_baseline = checkpoint::capture_tree_baseline(std::path::Path::new(&workspace))
+            .await
+            .ok()
+            .flatten();
+        let shared = self
+            .phones
+            .agents
+            .create_and_send(target_kind, &workspace, &prompt, None, None, None)
+            .await?;
+        let id = shared.lock().id.clone();
+        if let Some((root, tree)) = tree_baseline {
+            if let Ok(baseline) = checkpoint::commit_baseline(&root, &tree, &id, &prompt).await {
+                shared.lock().set_pending_checkpoint(baseline);
+            }
+        }
+        let notify = shared.lock().notify.subscribe();
+        let mut next_chat = Chat::for_agent(Place::Session(id.clone()), target_kind);
+        next_chat.agent_session = Some(shared);
+        next_chat.agent_notify = Some(notify);
+        self.chat = Some(next_chat);
+
+        Ok(json!({
+            "type": "handoff_done",
+            "agent": target_kind.as_str(),
+            "workspace": workspace,
+            "session": id,
+        }))
     }
 
     async fn say(&mut self, text: String) -> Result<(), Refusal> {
         let model = self.model().await?.ok_or(Refusal::NoModel)?;
         let chat = self.chat.as_mut().ok_or(Refusal::Offline)?;
+        let draft_workspace = match &chat.place {
+            Place::Draft(workspace) => Some(workspace.clone()),
+            Place::Session(_) => None,
+        };
         if let Place::Draft(workspace) = &chat.place {
             if !self.overview.borrow().has_workspace(workspace) {
                 return Err(Refusal::Gone);
@@ -812,10 +1200,25 @@ impl<'a> Session<'a> {
             chat.events = Some(Box::pin(self.phones.sessions.attach(session)?));
         }
         let mode = chat.mode();
-        let session = chat.session().expect("a draft became a session above");
+        let session = chat
+            .session()
+            .expect("a draft became a session above")
+            .to_owned();
+        if let Some(workspace) =
+            draft_workspace.or_else(|| self.overview.borrow().workspace_of(&session))
+        {
+            if let Ok(Some(baseline)) =
+                checkpoint::capture_before(std::path::Path::new(&workspace), &session, &text).await
+            {
+                if let Some(chat) = &mut self.chat {
+                    chat.pending_checkpoint = Some((workspace, baseline));
+                    chat.checkpoint_rev.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+        }
         self.phones
             .sessions
-            .send(session, text, mode, model)
+            .send(&session, text, mode, model)
             .await?;
         Ok(())
     }
@@ -937,6 +1340,25 @@ impl<'a> Session<'a> {
         chat.fresh = false;
         // Once Cursor reports a mode, that is the one the phone asked for.
         chat.transcript.apply(event.clone());
+        if matches!(&event, Event::TurnSettled(_)) {
+            if let Some(session_id) = chat.session().map(ToOwned::to_owned) {
+                if let Some((workspace, baseline)) = chat.pending_checkpoint.take() {
+                    let rev = Arc::clone(&chat.checkpoint_rev);
+                    tokio::spawn(async move {
+                        if checkpoint::capture_after(
+                            std::path::Path::new(&workspace),
+                            &session_id,
+                            baseline,
+                        )
+                        .await
+                        .is_ok()
+                        {
+                            rev.fetch_add(1, Ordering::Relaxed);
+                        }
+                    });
+                }
+            }
+        }
         // An approval the phone said "always" to is answered before it can
         // reach the screen; the refusal is only logged, the turn stays asked.
         if let (Event::TurnAwaitingInput(asked), Some(session)) = (&event, chat.session()) {
@@ -1062,6 +1484,7 @@ impl<'a> Session<'a> {
         status["modelName"] = json!(chat.shown.as_ref().map(|(model, _)| &model.name));
         status["tuning"] = json!(chat.shown.as_ref().map(|(_, tuning)| tuning));
         status["readOnly"] = json!(read_only);
+        status["checkpointRev"] = json!(chat.checkpoint_rev.load(Ordering::Relaxed));
         status["retry"] = json!(chat
             .session()
             .and_then(|session| self.phones.sessions.retry(session)));
@@ -1089,7 +1512,7 @@ impl<'a> Session<'a> {
             return Ok(());
         };
         let agent = chat.agent.expect("publish_agent called for agent chat");
-        let (rows, mut status, open, mode, model, model_name, effort) =
+        let (rows, mut status, open, mode, model, model_name, effort, checkpoint_rev) =
             if let Some(shared) = &chat.agent_session {
                 let snap = shared.lock().snapshot();
                 (
@@ -1100,6 +1523,7 @@ impl<'a> Session<'a> {
                     chat.agent_model.clone().or(snap.model),
                     snap.model_name,
                     chat.agent_effort.clone().or(snap.effort),
+                    snap.checkpoint_rev,
                 )
             } else {
                 (
@@ -1116,6 +1540,7 @@ impl<'a> Session<'a> {
                     chat.agent_model.clone(),
                     chat.agent_model.clone(),
                     chat.agent_effort.clone(),
+                    0,
                 )
             };
 
@@ -1140,6 +1565,7 @@ impl<'a> Session<'a> {
             _ => Value::Null,
         };
         status["readOnly"] = json!(false);
+        status["checkpointRev"] = json!(checkpoint_rev);
         status["retry"] = Value::Null;
 
         let from = match &chat.sent {

@@ -571,8 +571,60 @@ fn anthropic_parts(role: &Role, parts: &[ContentPart]) -> Result<Vec<Value>> {
             ContentPart::Image { .. } => Some(Err(Error::Protocol(
                 "Anthropic only accepts images in user messages".into(),
             ))),
+            ContentPart::Media {
+                kind,
+                source,
+                filename,
+            } if *role == Role::User => {
+                Some(anthropic_media_part(*kind, source, filename.as_deref()))
+            }
+            ContentPart::Media { .. } => Some(Err(Error::Protocol(
+                "Anthropic only accepts media in user messages".into(),
+            ))),
         })
         .collect()
+}
+
+fn anthropic_media_part(
+    kind: crate::model::MediaKind,
+    source: &crate::model::MediaSource,
+    filename: Option<&str>,
+) -> Result<Value> {
+    use crate::model::{MediaKind, MediaSource};
+    let block_type = match kind {
+        MediaKind::Image => "image",
+        MediaKind::File => "document",
+        MediaKind::Audio | MediaKind::Video => {
+            return Err(Error::Protocol(
+                "Anthropic Messages API does not support audio or video content parts".into(),
+            ));
+        }
+    };
+    let source_json = match source {
+        MediaSource::Inline { mime_type, data } => json!({
+            "type": "base64",
+            "media_type": mime_type,
+            "data": STANDARD.encode(data),
+        }),
+        MediaSource::Url { url, .. } => json!({
+            "type": "url",
+            "url": url,
+        }),
+        MediaSource::FileId { file_id } => json!({
+            "type": "file",
+            "file_id": file_id,
+        }),
+    };
+    let mut block = json!({
+        "type": block_type,
+        "source": source_json,
+    });
+    if block_type == "document" {
+        if let Some(title) = filename {
+            block["title"] = json!(title);
+        }
+    }
+    Ok(block)
 }
 
 fn push_anthropic(output: &mut Vec<Value>, role: &str, mut content: Vec<Value>) {
