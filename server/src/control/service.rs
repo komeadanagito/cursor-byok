@@ -423,6 +423,13 @@ impl ControlService {
     pub async fn create_models(&self, models: &[ModelConfigInput]) -> Result<Vec<ModelConfig>> {
         let created = self.store.create_models(models).await?;
         super::zed::refresh_if_enabled(&self.store, &self.plugins).await;
+        self.unhide_cursor_models_if_taken_over(
+            &created
+                .iter()
+                .map(|model| model.model_hash.clone())
+                .collect::<Vec<_>>(),
+        )
+        .await;
         Ok(created)
     }
 
@@ -466,7 +473,20 @@ impl ControlService {
     ) -> Result<ModelConfig> {
         let updated = self.store.update_model(model_hash, input).await?;
         super::zed::refresh_if_enabled(&self.store, &self.plugins).await;
+        self.unhide_cursor_models_if_taken_over(std::slice::from_ref(&updated.model_hash))
+            .await;
         Ok(updated)
+    }
+
+    async fn unhide_cursor_models_if_taken_over(&self, model_hashes: &[String]) {
+        if !self.store.cursor_takeover_enabled().await.unwrap_or(false) {
+            return;
+        }
+        if let Err(error) =
+            crate::local_app::account::clear_disabled_manual_models(model_hashes).await
+        {
+            tracing::warn!(%error, "failed to clear auto-disabled manual BYOK models in Cursor state");
+        }
     }
 
     pub async fn zed_harness_settings(&self) -> Result<ZedHarnessSettings> {

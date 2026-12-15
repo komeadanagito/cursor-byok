@@ -17,7 +17,7 @@ import { PluginManagementPage } from "./features/plugins/PluginManagementPage";
 import { RemoteControlPage } from "./features/remote/RemoteControlPage";
 import { SettingsPage } from "./features/settings/SettingsPage";
 import { useAppStore } from "./shared/store/appStore";
-import { updateStore } from "./shared/store/updateStore";
+import { updateStore, useUpdateStore } from "./shared/store/updateStore";
 
 const AUTO_UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1_000;
 
@@ -51,6 +51,7 @@ export function App() {
 
 function AppMessages() {
   const { error } = useAppStore();
+  const { autoCheckEnabled } = useUpdateStore();
   const previousError = useRef<string | null>(null);
   const lastAutomaticUpdateCheckAt = useRef(0);
   const showMessage = useMessage();
@@ -61,16 +62,14 @@ function AppMessages() {
   }, [error, showMessage]);
 
   useEffect(() => {
+    if (!autoCheckEnabled) return;
     let disposed = false;
     const checkAutomatically = () => {
       const now = Date.now();
       if (now - lastAutomaticUpdateCheckAt.current < AUTO_UPDATE_CHECK_INTERVAL_MS) return;
       lastAutomaticUpdateCheckAt.current = now;
-      const previousVersion = updateStore.getSnapshot().availableVersion;
-      void updateStore.check().then((version) => {
-        if (disposed || !version || version === previousVersion) return;
-        showMessage(t("发现新版本 {version}，可在设置中安装", { version }), { duration: 6_000 });
-      }).catch(() => {
+      // Only fetch release metadata; never download or install automatically.
+      void updateStore.check().catch(() => {
         if (!disposed) lastAutomaticUpdateCheckAt.current = 0;
         // Automatic checks are best-effort; manual checks in Settings report errors.
       });
@@ -91,7 +90,7 @@ function AppMessages() {
       document.removeEventListener("visibilitychange", checkWhenVisible);
       window.clearInterval(timer);
     };
-  }, [showMessage]);
+  }, [autoCheckEnabled]);
 
   return <MessageProvider />;
 }

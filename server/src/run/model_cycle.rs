@@ -423,6 +423,7 @@ fn failure(
 fn is_rejected_request(message: &str) -> bool {
     let head = message.split_once(": ").map_or(message, |(head, _)| head);
     head.split_whitespace().any(|token| {
+        let token = token.trim_matches(|ch: char| !ch.is_ascii_alphanumeric());
         token.len() == 3
             && token.starts_with('4')
             && token.bytes().all(|byte| byte.is_ascii_digit())
@@ -634,6 +635,32 @@ mod tests {
             None,
         );
         assert!(body_number.retryable);
+    }
+
+    #[test]
+    fn punctuated_4xx_rejection_messages_are_not_retried() {
+        for message in [
+            "WorkBuddy 凭证被拒绝（HTTP 401）",
+            "Provider rejected (HTTP 403)",
+            "OpenAI Chat (400): bad request",
+        ] {
+            let rejected = failure(
+                RunFailure::Provider(message.into()),
+                String::new(),
+                String::new(),
+                None,
+            );
+            assert!(!rejected.retryable, "{message}");
+        }
+        for message in ["WorkBuddy 限流（HTTP 429）", "Gateway failed（HTTP 502）"] {
+            let transient = failure(
+                RunFailure::Provider(message.into()),
+                String::new(),
+                String::new(),
+                None,
+            );
+            assert!(transient.retryable, "{message}");
+        }
     }
 
     #[test]

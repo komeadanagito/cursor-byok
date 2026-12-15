@@ -127,6 +127,7 @@ impl CursorHarness {
             if let Err(error) = account::inject_if_missing().await {
                 tracing::warn!(%error, "failed to restore local Cursor membership cache");
             }
+            self.unhide_configured_manual_models().await;
             Ok(())
         } else {
             settings::clear_stale_managed_settings(
@@ -180,6 +181,7 @@ impl CursorHarness {
                 self.disable().await?;
                 return Err(error);
             }
+            self.unhide_configured_manual_models().await;
             self.inner.store.set_cursor_takeover_enabled(true).await?;
         } else {
             self.inner.store.set_cursor_takeover_enabled(false).await?;
@@ -270,5 +272,21 @@ impl CursorHarness {
         }
         proxy.stop().await;
         Ok(())
+    }
+
+    async fn unhide_configured_manual_models(&self) {
+        let hashes = match self.inner.store.configured_models().await {
+            Ok(models) => models
+                .into_iter()
+                .map(|model| model.model_hash)
+                .collect::<Vec<_>>(),
+            Err(error) => {
+                tracing::warn!(%error, "failed to list configured models for Cursor state cleanup");
+                return;
+            }
+        };
+        if let Err(error) = account::clear_disabled_manual_models(&hashes).await {
+            tracing::warn!(%error, "failed to clear auto-disabled manual BYOK models in Cursor state");
+        }
     }
 }

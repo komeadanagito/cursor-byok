@@ -47,6 +47,10 @@ const AGENT_WEBSOCKET_GATES: [&str; 3] = [
 // RunInference WebSocket transport reads a Statsig dynamic config instead of a
 // feature gate.
 const RUN_INFERENCE_WEBSOCKET_CONFIG: &str = "run_inference_websocket_client";
+// Cursor's model catalog refresh auto-disables any model (including BYOK
+// models) that has not been used within the backend's hour threshold and adds
+// its ID to `aiSettings.modelOverrideDisabled`, hiding it from the picker.
+const AUTO_DISABLE_UNUSED_MODELS_GATE: &str = "auto_disable_unused_models";
 
 #[derive(Clone, PartialEq, Message)]
 struct BootstrapStatsigResponse {
@@ -98,6 +102,7 @@ fn patch_gates(config: &mut Value) -> Result<()> {
     force_gate(config, SELF_HOSTED_WORKERS_GATE, false)?;
     force_gate(config, INDEXED_GREP_GATE, false)?;
     force_gate(config, LOCAL_LOOP_GATE, false)?;
+    force_gate(config, AUTO_DISABLE_UNUSED_MODELS_GATE, false)?;
     for name in AGENT_WEBSOCKET_GATES {
         force_gate(config, name, false)?;
     }
@@ -452,6 +457,23 @@ mod tests {
                 config["dynamic_configs"][&ws_cfg_key]["value"]["enabled"],
                 json!(false),
                 "run_inference_websocket_client dynamic config must be forced disabled under {hash_used}"
+            );
+        }
+    }
+
+    #[test]
+    fn statsig_bootstrap_disables_auto_disable_unused_models_across_hash_modes() {
+        for hash_used in ["djb2", "sha256", "none"] {
+            let mut config = json!({ "hash_used": hash_used, "feature_gates": {} });
+            let key = statsig_key(&config, "auto_disable_unused_models");
+            config["feature_gates"][&key] = gate(&key, true);
+
+            patch_gates(&mut config).expect("patch config");
+
+            assert_eq!(
+                config["feature_gates"][&key]["value"],
+                json!(false),
+                "auto_disable_unused_models must be forced false under {hash_used}"
             );
         }
     }

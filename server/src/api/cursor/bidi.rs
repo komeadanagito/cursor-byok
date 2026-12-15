@@ -21,32 +21,37 @@ pub struct DecodedAppend {
 
 impl DecodedAppend {
     pub fn model_id(&self) -> Option<&str> {
-        let agent::agent_client_message::Message::RunRequest(request) =
-            self.message.message.as_ref()?
-        else {
-            return None;
+        let (requested_model, model_details) = match self.message.message.as_ref()? {
+            agent::agent_client_message::Message::RunRequest(request) => (
+                request.requested_model.as_ref(),
+                request.model_details.as_ref(),
+            ),
+            agent::agent_client_message::Message::PrewarmRequest(request) => (
+                request.requested_model.as_ref(),
+                request.model_details.as_ref(),
+            ),
+            _ => return None,
         };
-        request
-            .requested_model
-            .as_ref()
+        requested_model
             .map(|model| model.model_id.as_str())
             .filter(|model| !model.is_empty())
             .or_else(|| {
-                request
-                    .model_details
-                    .as_ref()
+                model_details
                     .map(|model| model.model_id.as_str())
                     .filter(|model| !model.is_empty())
             })
     }
 
     pub fn conversation_id(&self) -> Option<&str> {
-        let agent::agent_client_message::Message::RunRequest(request) =
-            self.message.message.as_ref()?
-        else {
-            return None;
-        };
-        request.conversation_id.as_deref()
+        match self.message.message.as_ref()? {
+            agent::agent_client_message::Message::RunRequest(request) => {
+                request.conversation_id.as_deref()
+            }
+            agent::agent_client_message::Message::PrewarmRequest(request) => {
+                request.conversation_id.as_deref()
+            }
+            _ => None,
+        }
     }
 
     pub fn is_background_task_completion(&self) -> bool {
@@ -71,6 +76,15 @@ impl DecodedAppend {
                 "message_type": "empty",
             });
         };
+        if let agent::agent_client_message::Message::PrewarmRequest(request) = message {
+            return serde_json::json!({
+                "append_seqno": self.seqno,
+                "message_type": "prewarm_request",
+                "conversation_id": request.conversation_id,
+                "model_id": self.model_id(),
+                "prefetched_blob_count": request.pre_fetched_blobs.len(),
+            });
+        }
         let agent::agent_client_message::Message::RunRequest(request) = message else {
             return serde_json::json!({
                 "append_seqno": self.seqno,

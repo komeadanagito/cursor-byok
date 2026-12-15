@@ -58,6 +58,8 @@ fn format_http_error(error: &reqwest::Error) -> String {
 
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
+        use crate::cursor::protocol::{connect::cursor_error_detail, proto::aiserver::v1 as ai};
+
         let status = match self {
             Self::Config(_) | Self::Protocol(_) | Self::Decode(_) | Self::Json(_) => {
                 StatusCode::BAD_REQUEST
@@ -74,6 +76,7 @@ impl IntoResponse for Error {
         };
         // 所有回给 UI 的错误统一落日志,否则失败原因只出现在前端提示里。
         tracing::warn!(%status, error = %self, "request failed");
+        let message = self.to_string();
         let code = match status {
             StatusCode::BAD_REQUEST => "invalid_argument",
             StatusCode::NOT_FOUND => "not_found",
@@ -81,11 +84,56 @@ impl IntoResponse for Error {
             StatusCode::BAD_GATEWAY => "unavailable",
             _ => "internal",
         };
-        (
-            status,
-            Json(serde_json::json!({ "code": code, "message": self.to_string() })),
-        )
-            .into_response()
+        let detail = match &self {
+            Self::Cancelled => None,
+            Self::Config(_) => Some(cursor_error_detail(
+                ai::error_details::Error::CustomMessage,
+                "Configuration Error",
+                message.clone(),
+                false,
+                true,
+            )),
+            Self::Protocol(_) | Self::Decode(_) | Self::Json(_) => Some(cursor_error_detail(
+                ai::error_details::Error::CustomMessage,
+                "Protocol Error",
+                message.clone(),
+                false,
+                true,
+            )),
+            Self::RunNotFound(_) => Some(cursor_error_detail(
+                ai::error_details::Error::CustomMessage,
+                "Not Found",
+                message.clone(),
+                false,
+                true,
+            )),
+            Self::Provider(_) | Self::ProviderRefusal(_) | Self::Http(_) => {
+                let refused = matches!(self, Self::ProviderRefusal(_));
+                Some(cursor_error_detail(
+                    ai::error_details::Error::ProviderError,
+                    "Provider Error",
+                    message.clone(),
+                    !refused,
+                    refused,
+                ))
+            }
+            _ => Some(cursor_error_detail(
+                ai::error_details::Error::Internal,
+                "Internal Error",
+                message.clone(),
+                false,
+                true,
+            )),
+        };
+        let body = match detail {
+            Some(detail) => serde_json::json!({
+                "code": code,
+                "message": message,
+                "details": [detail],
+            }),
+            None => serde_json::json!({ "code": code, "message": message }),
+        };
+        (status, Json(body)).into_response()
     }
 }
 
@@ -113,5 +161,45 @@ mod tests {
                 || formatted.contains("connect"),
             "expected root cause in formatted http error, got: {formatted}"
         );
+    }
+
+    #[tokio::test]
+    async fn http_error_response_includes_cursor_error_details_for_non_cancelled_errors() {
+        use base64::{engine::general_purpose::STANDARD_NO_PAD, Engine};
+        use prost::Message;
+
+        use crate::cursor::protocol::proto::aiserver::v1 as ai;
+
+        let response =
+            Error::Protocol("first BidiAppend message must select a model".into()).into_response();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let body = axum::body::to_bytes(response.into_body(), 16_384)
+            .await
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["code"], "invalid_argument");
+        let details = json["details"]
+            .as_array()
+            .expect("non-cancelled HTTP error must include Connect details");
+        assert_eq!(details.len(), 1);
+        assert_eq!(details[0]["type"], "aiserver.v1.ErrorDetails");
+        let raw = STANDARD_NO_PAD
+            .decode(details[0]["value"].as_str().unwrap())
+            .unwrap();
+        let decoded = ai::ErrorDetails::decode(raw.as_slice()).unwrap();
+        let custom = decoded.details.expect("custom error details");
+        assert!(!custom.title.is_empty());
+        assert!(custom
+            .detail
+            .contains("first BidiAppend message must select a model"));
+        assert_eq!(custom.is_retryable, Some(false));
+        assert_eq!(custom.should_show_immediate_error, Some(true));
+
+        let cancelled = Error::Cancelled.into_response();
+        let cancelled_body = axum::body::to_bytes(cancelled.into_body(), 16_384)
+            .await
+            .unwrap();
+        let cancelled_json: serde_json::Value = serde_json::from_slice(&cancelled_body).unwrap();
+        assert!(cancelled_json.get("details").is_none());
     }
 }

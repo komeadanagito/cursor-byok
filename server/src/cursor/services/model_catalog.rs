@@ -21,6 +21,10 @@ struct AvailableModelsAddition {
     model_names: Vec<String>,
     #[prost(message, repeated, tag = "2")]
     models: Vec<AvailableModel>,
+    // Appended after upstream bytes so wire merging overrides any positive
+    // auto-disable hour threshold to 0 before Cursor inspects it.
+    #[prost(int32, optional, tag = "12")]
+    disable_unused_models_after_n_hours: Option<i32>,
 }
 
 #[derive(Clone, PartialEq, Message)]
@@ -299,23 +303,30 @@ pub async fn available_models(
         plugin_model_count = plugin_models.len(),
         "appending BYOK models to Cursor AvailableModels"
     );
-    let mut available_models = models.iter().map(available_model).collect::<Vec<_>>();
-    available_models.extend(plugin_models.iter().map(available_plugin_model));
-    let local = AvailableModelsAddition {
-        model_names: models
-            .iter()
-            .map(|model| model.model_hash.clone())
-            .chain(plugin_models.iter().map(|model| model.id.clone()))
-            .collect(),
-        models: available_models,
-    }
-    .encode_to_vec();
+    let local = available_models_addition(&models, &plugin_models).encode_to_vec();
     match proxy::forward_buffered(&proxy, request).await {
         Ok(upstream) => merge_response(upstream, local),
         Err(error) => {
             tracing::warn!(%error, "Cursor AvailableModels upstream unavailable; using local catalog");
             Ok(local_response(local))
         }
+    }
+}
+
+fn available_models_addition(
+    models: &[ModelConfig],
+    plugin_models: &[PluginModelDescriptor],
+) -> AvailableModelsAddition {
+    let mut available_models = models.iter().map(available_model).collect::<Vec<_>>();
+    available_models.extend(plugin_models.iter().map(available_plugin_model));
+    AvailableModelsAddition {
+        model_names: models
+            .iter()
+            .map(|model| model.model_hash.clone())
+            .chain(plugin_models.iter().map(|model| model.id.clone()))
+            .collect(),
+        models: available_models,
+        disable_unused_models_after_n_hours: Some(0),
     }
 }
 
@@ -1088,5 +1099,36 @@ mod tests {
             nudge.models_with_no_default_switch,
             vec!["local-model-hash"]
         );
+    }
+
+    #[test]
+    fn available_models_addition_overrides_upstream_auto_disable_threshold_to_zero() {
+        #[derive(Clone, PartialEq, Message)]
+        struct UpstreamAvailableModels {
+            #[prost(string, repeated, tag = "1")]
+            model_names: Vec<String>,
+            #[prost(int32, optional, tag = "12")]
+            disable_unused_models_after_n_hours: Option<i32>,
+        }
+
+        let upstream = UpstreamAvailableModels {
+            model_names: vec!["official-model".into()],
+            disable_unused_models_after_n_hours: Some(168),
+        }
+        .encode_to_vec();
+        let local = available_models_addition(&[model()], &[]).encode_to_vec();
+        let mut merged = upstream;
+        merged.extend_from_slice(&local);
+
+        let decoded = UpstreamAvailableModels::decode(merged.as_slice()).unwrap();
+        assert_eq!(
+            decoded.disable_unused_models_after_n_hours,
+            Some(0),
+            "appended BYOK catalog must zero out upstream disable_unused_models_after_n_hours"
+        );
+        assert!(decoded
+            .model_names
+            .iter()
+            .any(|name| name == "local-model-hash"));
     }
 }
