@@ -2,7 +2,7 @@
   "apiVersion": 1,
   "id": "dev.cursorbyok.plugins.workbuddy-cn-auth",
   "name": "WorkBuddy CN",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "author": "cursor-byok",
   "minAppVersion": "0.1.0",
   "icon": "assets/workbuddy.svg",
@@ -11,6 +11,8 @@
     "network": [
       "www.workbuddy.cn",
       "open.workbuddy.cn",
+      "www.codebuddy.cn",
+      "wb.tencentbuddy.com",
       "copilot.tencent.com"
     ]
   }

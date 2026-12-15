@@ -9,6 +9,7 @@ import {
   writeDockIconVisibility,
   writeSilentStart,
 } from "../../shared/native/appLifecycle";
+import { api } from "../../shared/api";
 import { updateStore, useUpdateStore } from "../../shared/store/updateStore";
 import { Button } from "../../shared/ui/Button";
 import { Switch } from "../../shared/ui/Switch";
@@ -20,7 +21,14 @@ export function AppLifecycleSettingsCard() {
   const message = useMessage();
   const native = hasNativeAppLifecycle();
   const dockVisibilitySetting = hasDockVisibilitySetting();
-  const { availableVersion, checking, installing } = useUpdateStore();
+  const {
+    availableVersion,
+    releaseUrl,
+    canInstallInApp,
+    checking,
+    installing,
+    autoCheckEnabled,
+  } = useUpdateStore();
   const [version, setVersion] = useState("…");
   const [autostart, setAutostart] = useState(false);
   const [loadingAutostart, setLoadingAutostart] = useState(native);
@@ -90,6 +98,20 @@ export function AppLifecycleSettingsCard() {
     }
   };
 
+  const toggleAutoCheckUpdates = (enabled: boolean) => {
+    updateStore.setAutoCheckEnabled(enabled);
+    message(enabled ? t("已开启自动检测更新") : t("已关闭自动检测更新"));
+    if (enabled && native) {
+      void updateStore.check().catch(() => {});
+    }
+  };
+
+  const openReleasePage = () => {
+    if (!releaseUrl) return;
+    void api.openExternalUrl(releaseUrl)
+      .catch((cause) => message(cause instanceof Error ? cause.message : String(cause)));
+  };
+
   const checkUpdate = async () => {
     try {
       const nextVersion = await updateStore.check();
@@ -148,16 +170,33 @@ export function AppLifecycleSettingsCard() {
     </div>}
     <div className={styles.row}>
       <div>
+        <strong>{t("自动检测更新")}</strong>
+        <small>{t("启动及定期自动检查新版本并弹出提醒，不会自动下载安装包。")}</small>
+      </div>
+      <Switch
+        checked={autoCheckEnabled}
+        disabled={!native}
+        label={t("自动检测更新")}
+        onChange={toggleAutoCheckUpdates}
+      />
+    </div>
+    <div className={styles.row}>
+      <div>
         <strong>{t("软件更新")}</strong>
         <small>{availableVersion
-          ? t("版本 {version} 可以安装", { version: availableVersion })
+          ? t("发现新版本 v{version}（当前 v{current}）", { version: availableVersion, current: version })
           : t("当前版本 {version}", { version })}</small>
       </div>
       {availableVersion
-        ? <Button size="small" variant="primary" disabled={installing} onClick={() => void updateNow()}>
-            {installing ? t("安装中…") : t("下载并安装")}
-            <span className={styles.updateDot} aria-hidden="true" />
-          </Button>
+        ? <div className={styles.updateActions}>
+            {releaseUrl && <Button size="small" onClick={openReleasePage}>
+              {t("打开发布页")}
+            </Button>}
+            {canInstallInApp && <Button size="small" variant="primary" disabled={installing} onClick={() => void updateNow()}>
+              {installing ? t("安装中…") : t("下载并安装")}
+              <span className={styles.updateDot} aria-hidden="true" />
+            </Button>}
+          </div>
         : <Button size="small" disabled={!native || checking} onClick={() => void checkUpdate()}>
             {checking ? t("检查中…") : t("检查更新")}
           </Button>}

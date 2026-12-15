@@ -12,6 +12,8 @@ const SIGN_UP_TYPE: &str = "Google";
 const SUBJECT: &str = "cursor-local-user";
 const MEMBERSHIP_TYPE: &str = "ultra";
 const SUBSCRIPTION_STATUS: &str = "active";
+const APPLICATION_USER_KEY: &str =
+    "src.vs.platform.reactivestorage.browser.reactiveStorageServiceImpl.persistentStorage.applicationUser";
 
 pub async fn inject_if_missing() -> Result<()> {
     inject_if_missing_at(&state_db_path()?).await
@@ -26,6 +28,13 @@ pub async fn inject_if_missing() -> Result<()> {
 /// of an account they own.
 pub async fn remove_injected() -> Result<()> {
     remove_injected_at(&state_db_path()?).await
+}
+
+/// Removes configured manual BYOK model IDs from Cursor's `modelOverrideDisabled`
+/// list so models previously auto-disabled by Cursor's unused-model sweep become
+/// visible in the picker again without altering official or plugin toggles.
+pub async fn clear_disabled_manual_models(model_hashes: &[String]) -> Result<usize> {
+    clear_disabled_manual_models_at(&state_db_path()?, model_hashes).await
 }
 
 /// Where Cursor keeps its account and names its conversations.
@@ -147,6 +156,59 @@ async fn remove_injected_at(path: &Path) -> Result<()> {
     Ok(())
 }
 
+async fn clear_disabled_manual_models_at(path: &Path, model_hashes: &[String]) -> Result<usize> {
+    if model_hashes.is_empty() || !path.is_file() {
+        return Ok(0);
+    }
+    let targets: std::collections::HashSet<&str> =
+        model_hashes.iter().map(String::as_str).collect();
+    let options = sqlx::sqlite::SqliteConnectOptions::new()
+        .filename(path)
+        .read_only(true);
+    let mut connection = SqliteConnection::connect_with(&options).await?;
+    let current = sqlx::query("SELECT CAST(value AS TEXT) AS value FROM ItemTable WHERE key = ?")
+        .bind(APPLICATION_USER_KEY)
+        .fetch_optional(&mut connection)
+        .await?;
+    let Some(raw) = current.and_then(|row| row.try_get::<String, _>("value").ok()) else {
+        return Ok(0);
+    };
+    let Ok(mut root) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return Ok(0);
+    };
+    let Some(disabled) = root
+        .get_mut("aiSettings")
+        .and_then(|settings| settings.get_mut("modelOverrideDisabled"))
+        .and_then(serde_json::Value::as_array_mut)
+    else {
+        return Ok(0);
+    };
+    let before = disabled.len();
+    disabled.retain(|entry| entry.as_str().is_none_or(|id| !targets.contains(id)));
+    let cleared = before - disabled.len();
+    if cleared == 0 {
+        return Ok(0);
+    }
+    let updated = serde_json::to_string(&root)?;
+    drop(connection);
+
+    let mut connection =
+        SqliteConnection::connect_with(&sqlx::sqlite::SqliteConnectOptions::new().filename(path))
+            .await?;
+    let mut transaction = connection.begin().await?;
+    sqlx::query("INSERT OR REPLACE INTO ItemTable(key, value) VALUES(?, ?)")
+        .bind(APPLICATION_USER_KEY)
+        .bind(&updated)
+        .execute(&mut *transaction)
+        .await?;
+    transaction.commit().await?;
+    tracing::info!(
+        cleared,
+        "cleared auto-disabled manual BYOK models from Cursor state"
+    );
+    Ok(cleared)
+}
+
 pub(crate) fn is_local_cursor_authorization(authorization: &str) -> bool {
     authorization
         .strip_prefix("Bearer ")
@@ -264,5 +326,75 @@ mod tests {
                 .await
                 .unwrap();
         assert_eq!(token, "real");
+    }
+
+    #[tokio::test]
+    async fn clearing_disabled_manual_models_restores_only_configured_models() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("state.vscdb");
+        inject_if_missing_at(&path).await.unwrap();
+
+        let application_user = json!({
+            "aiSettings": {
+                "modelOverrideEnabled": ["byok-visible"],
+                "modelOverrideDisabled": [
+                    "byok-hidden-a",
+                    "official-claude",
+                    "byok-hidden-b",
+                    "plugin:codex/gpt"
+                ],
+                "modelLastUsedAt": { "byok-visible": "2026-12-15T00:00:00.000Z" }
+            },
+            "availableDefaultModels2": [{ "name": "byok-hidden-a", "defaultOn": true }]
+        });
+        let mut connection = SqliteConnection::connect(&format!("sqlite:{}", path.display()))
+            .await
+            .unwrap();
+        sqlx::query("INSERT OR REPLACE INTO ItemTable(key, value) VALUES(?, ?)")
+            .bind(APPLICATION_USER_KEY)
+            .bind(application_user.to_string())
+            .execute(&mut connection)
+            .await
+            .unwrap();
+        drop(connection);
+
+        let cleared = clear_disabled_manual_models_at(
+            &path,
+            &["byok-hidden-a".into(), "byok-hidden-b".into()],
+        )
+        .await
+        .unwrap();
+        assert_eq!(cleared, 2);
+
+        let mut connection = SqliteConnection::connect(&format!("sqlite:{}", path.display()))
+            .await
+            .unwrap();
+        let raw: String =
+            sqlx::query_scalar("SELECT CAST(value AS TEXT) FROM ItemTable WHERE key = ?")
+                .bind(APPLICATION_USER_KEY)
+                .fetch_one(&mut connection)
+                .await
+                .unwrap();
+        let stored: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(
+            stored["aiSettings"]["modelOverrideDisabled"],
+            json!(["official-claude", "plugin:codex/gpt"])
+        );
+        assert_eq!(
+            stored["aiSettings"]["modelOverrideEnabled"],
+            json!(["byok-visible"])
+        );
+        assert_eq!(
+            stored["availableDefaultModels2"][0]["name"],
+            json!("byok-hidden-a")
+        );
+
+        let missing = directory.path().join("missing.vscdb");
+        assert_eq!(
+            clear_disabled_manual_models_at(&missing, &["byok-hidden-a".into()])
+                .await
+                .unwrap(),
+            0
+        );
     }
 }

@@ -46,23 +46,28 @@ export async function writeDockIconVisibility(visible: boolean): Promise<void> {
 
 export type AppUpdate = {
   version: string;
+  releaseUrl: string;
+  notes: string | null;
+  canInstallInApp: boolean;
   install(): Promise<void>;
   close(): Promise<void>;
 };
 
 type PortableUpdateInfo = {
   version: string;
+  releaseUrl: string;
+  notes?: string | null;
+  canInstallInApp?: boolean;
 };
 
 export async function checkForUpdate(): Promise<AppUpdate | null> {
-  if (desktopPlatform() !== "windows") {
-    return null;
-  }
-
   const update = await invoke<PortableUpdateInfo | null>("check_portable_update");
   if (!update) return null;
   return {
     version: update.version,
+    releaseUrl: update.releaseUrl,
+    notes: update.notes ?? null,
+    canInstallInApp: Boolean(update.canInstallInApp),
     install: () => invoke("install_portable_update", { expectedVersion: update.version }),
     close: async () => {},
   };

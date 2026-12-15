@@ -4,8 +4,10 @@
 export const DEFAULT_GATEWAY_BASE = "https://copilot.tencent.com";
 
 // WorkBuddy 桌面/CLI 的通用身份头。网关与扫码授权端点会校验这些头。
+export const WORKBUDDY_VERSION = "5.8.3";
 export const CLIENT_VERSION = "2.63.2";
-export const USER_AGENT = `CLI/${CLIENT_VERSION} CodeBuddy/${CLIENT_VERSION}`;
+export const USER_AGENT =
+  `WorkBuddy/${WORKBUDDY_VERSION} CodeBuddy/${WORKBUDDY_VERSION} CLI/${CLIENT_VERSION}`;
 export const CLIENT_HEADERS: Record<string, string> = {
   accept: "application/json, text/plain, */*",
   "x-requested-with": "XMLHttpRequest",

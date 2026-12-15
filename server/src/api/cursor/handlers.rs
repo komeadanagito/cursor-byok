@@ -29,6 +29,13 @@ use crate::{
     Result,
 };
 
+// Large multi-file conversations upload a multi-megabyte gzipped first
+// BidiAppend concurrently with RunSSE; 15s avoids premature 504 timeouts.
+const RUN_SSE_ROUTE_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
+
+#[derive(Clone, Copy)]
+struct RunSseRouteWait(std::time::Duration);
+
 pub fn router(
     registry: TransportRegistry,
     clients: crate::network::NetworkClients,
@@ -43,6 +50,15 @@ fn router_with_proxy(
     registry: TransportRegistry,
     proxy: CursorProxy,
     knowledge_service: knowledge::KnowledgeService,
+) -> Router {
+    router_with_proxy_and_route_wait(registry, proxy, knowledge_service, RUN_SSE_ROUTE_WAIT)
+}
+
+fn router_with_proxy_and_route_wait(
+    registry: TransportRegistry,
+    proxy: CursorProxy,
+    knowledge_service: knowledge::KnowledgeService,
+    route_wait: std::time::Duration,
 ) -> Router {
     let web_cache = registry.web_cache().router();
     let free_entitlements = FreeEntitlementCache::default();
@@ -171,6 +187,7 @@ fn router_with_proxy(
         .layer(Extension(proxy))
         .layer(Extension(knowledge_service))
         .layer(Extension(free_entitlements))
+        .layer(Extension(RunSseRouteWait(route_wait)))
         .with_state(registry)
         .merge(web_cache)
 }
@@ -206,20 +223,34 @@ async fn is_connected() -> Result<Response<Body>> {
 async fn run_sse_handler(
     State(registry): State<TransportRegistry>,
     Extension(proxy): Extension<CursorProxy>,
+    Extension(route_wait): Extension<RunSseRouteWait>,
     request: Request<Body>,
 ) -> Result<Response<Body>> {
     let (parts, body) = buffered(request).await?;
     let request: agent::BidiRequestId = connect::decode_unary(&body)?;
-    let Ok(route) = tokio::time::timeout(
-        std::time::Duration::from_secs(5),
-        registry.wait_route(&request.request_id),
-    )
-    .await
+    let Ok(route) =
+        tokio::time::timeout(route_wait.0, registry.wait_route(&request.request_id)).await
     else {
-        let mut response = Response::new(Body::from(
-            "Cursor RunSSE did not receive its first BidiAppend. Retry or resume the conversation.",
-        ));
+        let message =
+            "Cursor RunSSE did not receive its first BidiAppend. Retry or resume the conversation.";
+        let detail = connect::cursor_error_detail(
+            ai::error_details::Error::CustomMessage,
+            "Request Timeout",
+            message,
+            true,
+            true,
+        );
+        let payload = serde_json::to_vec(&serde_json::json!({
+            "code": connect::ConnectCode::DeadlineExceeded.as_str(),
+            "message": message,
+            "details": [detail],
+        }))?;
+        let mut response = Response::new(Body::from(payload));
         *response.status_mut() = StatusCode::GATEWAY_TIMEOUT;
+        response.headers_mut().insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/json"),
+        );
         return Ok(response);
     };
     let trace = registry.trace(&request.request_id);
@@ -529,10 +560,11 @@ mod routing_tests {
             crate::network::NetworkClients::new(store),
             "http://127.0.0.1:1".into(),
         );
-        let app = router_with_proxy(
+        let app = router_with_proxy_and_route_wait(
             registry,
             proxy,
             knowledge::KnowledgeService::with_root(temp.path().join("rules")).unwrap(),
+            std::time::Duration::from_millis(50),
         );
         let frame = agent::BidiRequestId {
             request_id: "first-append-did-not-arrive".into(),
@@ -549,6 +581,20 @@ mod routing_tests {
         .expect("RunSSE cannot wait forever")
         .unwrap();
         assert_eq!(response.status(), StatusCode::GATEWAY_TIMEOUT);
+        assert_eq!(
+            response
+                .headers()
+                .get(header::CONTENT_TYPE)
+                .and_then(|value| value.to_str().ok()),
+            Some("application/json")
+        );
+        let body = to_bytes(response.into_body(), 16_384).await.unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["code"], "deadline_exceeded");
+        let details = json["details"]
+            .as_array()
+            .expect("timeout response must include aiserver.v1.ErrorDetails");
+        assert_eq!(details[0]["type"], "aiserver.v1.ErrorDetails");
     }
 
     #[tokio::test]
@@ -711,6 +757,81 @@ mod routing_tests {
                 "{path} must return 426 so Cursor falls back to HTTP/1.1 RunSSE"
             );
         }
+        assert_eq!(upstream_hits.load(Ordering::Relaxed), 0);
+        upstream_task.abort();
+    }
+
+    #[tokio::test]
+    async fn prewarm_request_routes_byok_models_locally_without_rejecting_first_append() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = crate::store::Store::connect(&format!(
+            "sqlite://{}",
+            temp.path().join("state.db").display()
+        ))
+        .await
+        .unwrap();
+        let upstream_hits = Arc::new(AtomicUsize::new(0));
+        let upstream = Router::new().fallback({
+            let upstream_hits = upstream_hits.clone();
+            move || {
+                let upstream_hits = upstream_hits.clone();
+                async move {
+                    upstream_hits.fetch_add(1, Ordering::Relaxed);
+                    StatusCode::IM_A_TEAPOT
+                }
+            }
+        });
+        let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = socket.local_addr().unwrap();
+        let upstream_task =
+            tokio::spawn(async move { axum::serve(socket, upstream).await.unwrap() });
+        let registry = TransportRegistry::new(
+            store.clone(),
+            Arc::new(NoProvider),
+            crate::cursor::prompting::PromptCompiler::new(
+                crate::cursor::prompting::PromptAssets::embedded().unwrap(),
+            ),
+        );
+        let proxy = CursorProxy::testing(
+            crate::network::NetworkClients::new(store),
+            format!("http://{addr}"),
+        );
+        let knowledge = knowledge::KnowledgeService::with_root(temp.path().join("rules")).unwrap();
+        let router = router_with_proxy(registry, proxy, knowledge);
+
+        let message = agent::AgentClientMessage {
+            message: Some(agent::agent_client_message::Message::PrewarmRequest(
+                agent::PrewarmRequest {
+                    requested_model: Some(agent::RequestedModel {
+                        model_id: "byok-ff8d2b90-0156-41ec-a2e3-06741280209a".into(),
+                        ..Default::default()
+                    }),
+                    conversation_id: Some("conv-prewarm-1".into()),
+                    ..Default::default()
+                },
+            )),
+        };
+        let append = ai::BidiAppendRequest {
+            request_id: Some(ai::BidiRequestId {
+                request_id: "prewarm-req-1".into(),
+            }),
+            append_seqno: 0,
+            data_binary: message.encode_to_vec(),
+            ..Default::default()
+        };
+        let response = router
+            .oneshot(
+                Request::post("/aiserver.v1.BidiService/BidiAppend")
+                    .body(Body::from(append.encode_to_vec()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            response.status(),
+            StatusCode::OK,
+            "PrewarmRequest with a BYOK model must establish the local route"
+        );
         assert_eq!(upstream_hits.load(Ordering::Relaxed), 0);
         upstream_task.abort();
     }

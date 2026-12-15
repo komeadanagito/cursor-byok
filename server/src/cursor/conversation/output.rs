@@ -1,8 +1,6 @@
 //! Projects Run events to live Cursor output and checkpoint steps.
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
-use base64::{engine::general_purpose::STANDARD_NO_PAD, Engine};
-use prost::Message;
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
@@ -1081,51 +1079,89 @@ pub(crate) fn finish_success(handle: &TransportHandle) {
 }
 
 pub(crate) fn finish_failed(handle: &TransportHandle, error: &Error) -> Result<()> {
-    use crate::cursor::protocol::connect::{
-        encode_end_stream, encode_error_end_stream, ConnectCode, ConnectErrorDetail,
-        ConnectStreamError,
-    };
-    use crate::cursor::protocol::proto::aiserver::v1 as ai;
+    use crate::cursor::protocol::connect::{encode_end_stream, encode_error_end_stream};
 
-    let plain = |code, message| ConnectStreamError {
-        code,
-        message,
-        details: Vec::new(),
-    };
-    let stream_error = match error {
-        Error::Provider(_) | Error::ProviderRefusal(_) | Error::Http(_) => {
-            let refused = matches!(error, Error::ProviderRefusal(_));
-            let detail = ai::ErrorDetails {
-                error: ai::error_details::Error::ProviderError as i32,
-                details: Some(ai::CustomErrorDetails {
-                    title: "Provider Error".into(),
-                    detail: error.to_string(),
-                    allow_command_links_potentially_unsafe_please_only_use_for_handwritten_trusted_markdown: Some(true),
-                    is_retryable: Some(!refused),
-                    show_request_id: Some(true),
-                    should_show_immediate_error: Some(refused),
-                }),
-                is_expected: Some(true),
-            };
-            ConnectStreamError {
-                code: ConnectCode::Unavailable,
-                message: error.to_string(),
-                details: vec![ConnectErrorDetail {
-                    type_name: "aiserver.v1.ErrorDetails".into(),
-                    value: STANDARD_NO_PAD.encode(detail.encode_to_vec()),
-                }],
-            }
-        }
-        Error::Protocol(message) => plain(ConnectCode::InvalidArgument, message.clone()),
-        Error::Decode(_) | Error::Json(_) => plain(ConnectCode::InvalidArgument, error.to_string()),
-        Error::RunNotFound(_) => plain(ConnectCode::NotFound, error.to_string()),
-        Error::Cancelled => plain(ConnectCode::Canceled, error.to_string()),
-        _ => plain(ConnectCode::Internal, error.to_string()),
-    };
+    let stream_error = build_stream_error(error);
     handle
         .emit_frame(encode_error_end_stream(&stream_error).unwrap_or_else(|_| encode_end_stream()));
     handle.close_output();
     Ok(())
+}
+
+fn build_stream_error(error: &Error) -> crate::cursor::protocol::connect::ConnectStreamError {
+    use crate::cursor::protocol::connect::{cursor_error_detail, ConnectCode, ConnectStreamError};
+    use crate::cursor::protocol::proto::aiserver::v1 as ai;
+
+    let detailed =
+        |code, kind, title: &str, message: String, retryable, immediate| ConnectStreamError {
+            code,
+            details: vec![cursor_error_detail(
+                kind,
+                title,
+                message.clone(),
+                retryable,
+                immediate,
+            )],
+            message,
+        };
+    match error {
+        Error::Provider(_) | Error::ProviderRefusal(_) | Error::Http(_) => {
+            let refused = matches!(error, Error::ProviderRefusal(_));
+            detailed(
+                ConnectCode::Unavailable,
+                ai::error_details::Error::ProviderError,
+                "Provider Error",
+                error.to_string(),
+                !refused,
+                refused,
+            )
+        }
+        Error::Config(_) => detailed(
+            ConnectCode::InvalidArgument,
+            ai::error_details::Error::CustomMessage,
+            "Configuration Error",
+            error.to_string(),
+            false,
+            true,
+        ),
+        Error::Protocol(message) => detailed(
+            ConnectCode::InvalidArgument,
+            ai::error_details::Error::CustomMessage,
+            "Protocol Error",
+            message.clone(),
+            false,
+            true,
+        ),
+        Error::Decode(_) | Error::Json(_) => detailed(
+            ConnectCode::InvalidArgument,
+            ai::error_details::Error::CustomMessage,
+            "Protocol Error",
+            error.to_string(),
+            false,
+            true,
+        ),
+        Error::RunNotFound(_) => detailed(
+            ConnectCode::NotFound,
+            ai::error_details::Error::CustomMessage,
+            "Run Not Found",
+            error.to_string(),
+            false,
+            true,
+        ),
+        Error::Cancelled => ConnectStreamError {
+            code: ConnectCode::Canceled,
+            message: error.to_string(),
+            details: Vec::new(),
+        },
+        _ => detailed(
+            ConnectCode::Internal,
+            ai::error_details::Error::Internal,
+            "Internal Error",
+            error.to_string(),
+            false,
+            true,
+        ),
+    }
 }
 
 pub(crate) fn finish_cancelled(handle: &TransportHandle) -> Result<()> {
@@ -1151,7 +1187,9 @@ fn checkpoint_context_tokens(checkpoint: &pb::ConversationStateStructure) -> Opt
 
 #[cfg(test)]
 mod tests {
-    use super::{accept_tool_completion, await_checkpoint, checkpoint_context_tokens};
+    use super::{
+        accept_tool_completion, await_checkpoint, build_stream_error, checkpoint_context_tokens,
+    };
     use crate::{cursor::protocol::proto::agent::v1 as pb, run::CommandResult, Error};
     use std::time::Duration;
     use tokio::sync::oneshot;
@@ -1224,5 +1262,42 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(result, Ok(7));
+    }
+
+    #[test]
+    fn stream_error_attaches_cursor_error_details_for_every_non_cancelled_failure() {
+        use base64::{engine::general_purpose::STANDARD_NO_PAD, Engine};
+        use prost::Message;
+
+        use crate::cursor::protocol::proto::aiserver::v1 as ai;
+
+        for (error, expected_code) in [
+            (Error::Config("missing api key".into()), "invalid_argument"),
+            (
+                Error::Protocol("bad sse payload".into()),
+                "invalid_argument",
+            ),
+            (Error::RunNotFound("run-1".into()), "not_found"),
+            (Error::Store("sqlite busy".into()), "internal"),
+        ] {
+            let wire = build_stream_error(&error);
+            assert_eq!(wire.code.as_str(), expected_code);
+            assert_eq!(
+                wire.details.len(),
+                1,
+                "every non-cancelled error must include aiserver.v1.ErrorDetails: {error}"
+            );
+            assert_eq!(wire.details[0].type_name, "aiserver.v1.ErrorDetails");
+            let bytes = STANDARD_NO_PAD.decode(&wire.details[0].value).unwrap();
+            let decoded = ai::ErrorDetails::decode(bytes.as_slice()).unwrap();
+            let custom = decoded.details.expect("custom error details");
+            assert!(!custom.title.is_empty());
+            assert!(custom.detail.contains(&error.to_string()) || !custom.detail.is_empty());
+            assert_eq!(custom.is_retryable, Some(false));
+            assert_eq!(custom.should_show_immediate_error, Some(true));
+        }
+
+        let cancelled = build_stream_error(&Error::Cancelled);
+        assert!(cancelled.details.is_empty());
     }
 }

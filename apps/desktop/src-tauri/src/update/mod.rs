@@ -1,8 +1,8 @@
+use std::collections::HashMap;
 use std::process::ExitCode;
 
 #[cfg(target_os = "windows")]
 use std::{
-    collections::HashMap,
     fs::{self, OpenOptions},
     io::Write,
     path::PathBuf,
@@ -14,17 +14,15 @@ use std::{
     path::Path,
 };
 
-#[cfg(target_os = "windows")]
-use serde::Deserialize;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 
 #[cfg(target_os = "windows")]
 mod replacement;
 
-#[cfg(target_os = "windows")]
 const PORTABLE_UPDATE_ENDPOINT: &str =
     "https://github.com/komeadanagito/cursor-byok/releases/latest/download/portable-latest.json";
+const RELEASES_BASE_URL: &str = "https://github.com/komeadanagito/cursor-byok/releases/tag";
 #[cfg(any(target_os = "windows", test))]
 const WINDOWS_PAYLOAD_NAME: &str = "cursor-byok-desktop.exe";
 
@@ -32,6 +30,9 @@ const WINDOWS_PAYLOAD_NAME: &str = "cursor-byok-desktop.exe";
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PortableUpdateInfo {
     version: String,
+    release_url: String,
+    notes: Option<String>,
+    can_install_in_app: bool,
 }
 
 pub fn run_replacement_if_requested() -> Option<ExitCode> {
@@ -60,22 +61,19 @@ pub(crate) fn signal_ready_if_requested() -> std::io::Result<()> {
     Ok(())
 }
 
+/// Checks the latest GitHub Release metadata without downloading any installer
+/// or archive payload, so every desktop platform can notify users of updates.
 #[tauri::command]
 pub(crate) async fn check_portable_update(
     app: AppHandle,
 ) -> Result<Option<PortableUpdateInfo>, String> {
-    #[cfg(target_os = "windows")]
-    {
-        let update = portable_update(&app).await?;
-        Ok(update.map(|update| PortableUpdateInfo {
-            version: update.version,
-        }))
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        let _ = app;
-        Err("portable updates are only supported on Windows".into())
-    }
+    let update = latest_update(&app).await?;
+    Ok(update.map(|update| PortableUpdateInfo {
+        can_install_in_app: cfg!(target_os = "windows") && update.windows_url.is_some(),
+        version: update.version,
+        release_url: update.release_url,
+        notes: update.notes,
+    }))
 }
 
 #[tauri::command]
@@ -85,7 +83,7 @@ pub(crate) async fn install_portable_update(
 ) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
-        let update = portable_update(&app)
+        let update = latest_update(&app)
             .await?
             .ok_or_else(|| "the selected update is no longer available".to_string())?;
         if update.version != expected_version {
@@ -94,13 +92,16 @@ pub(crate) async fn install_portable_update(
                 update.version
             ));
         }
+        let download_url = update
+            .windows_url
+            .ok_or_else(|| "update manifest does not include windows-x86_64".to_string())?;
 
         let target = std::env::current_exe()
             .map_err(|error| format!("failed to locate the running executable: {error}"))?;
         ensure_target_writable(&target)
             .map_err(|error| format!("the application directory is not writable: {error}"))?;
 
-        let bytes = download_update_bytes(&update.url).await?;
+        let bytes = download_update_bytes(&download_url).await?;
         let payload = extract_windows_payload(&bytes)
             .map_err(|error| format!("invalid Windows update archive: {error}"))?;
         let staged = stage_payload(&target, &payload)
@@ -126,30 +127,31 @@ pub(crate) async fn install_portable_update(
     #[cfg(not(target_os = "windows"))]
     {
         let _ = (app, expected_version);
-        Err("portable updates are only supported on Windows".into())
+        Err("in-app portable updates are only supported on Windows".into())
     }
 }
 
-#[cfg(target_os = "windows")]
 #[derive(Deserialize)]
 struct PortableManifest {
     version: String,
+    #[serde(default)]
+    notes: Option<String>,
+    #[serde(default)]
     platforms: HashMap<String, PortablePlatform>,
 }
 
-#[cfg(target_os = "windows")]
 #[derive(Deserialize)]
 struct PortablePlatform {
     url: String,
 }
 
-#[cfg(target_os = "windows")]
 struct ResolvedPortableUpdate {
     version: String,
-    url: String,
+    release_url: String,
+    notes: Option<String>,
+    windows_url: Option<String>,
 }
 
-#[cfg(target_os = "windows")]
 fn update_http_client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .user_agent(concat!("cursor-byok-desktop/", env!("CARGO_PKG_VERSION")))
@@ -158,8 +160,38 @@ fn update_http_client() -> Result<reqwest::Client, String> {
         .map_err(|error| format!("failed to build update HTTP client: {error}"))
 }
 
-#[cfg(target_os = "windows")]
-async fn portable_update(app: &AppHandle) -> Result<Option<ResolvedPortableUpdate>, String> {
+fn release_page_url(version: &str) -> String {
+    let clean = version.trim().trim_start_matches('v');
+    format!("{RELEASES_BASE_URL}/v{clean}")
+}
+
+fn resolve_manifest_update(
+    current: &str,
+    manifest: PortableManifest,
+) -> Option<ResolvedPortableUpdate> {
+    if !is_newer_version(current, &manifest.version) {
+        return None;
+    }
+    let clean_version = manifest.version.trim().trim_start_matches('v').to_string();
+    let notes = manifest
+        .notes
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty());
+    let windows_url = manifest
+        .platforms
+        .get("windows-x86_64")
+        .map(|platform| platform.url.clone())
+        .filter(|url| !url.trim().is_empty());
+
+    Some(ResolvedPortableUpdate {
+        release_url: release_page_url(&clean_version),
+        version: clean_version,
+        notes,
+        windows_url,
+    })
+}
+
+async fn latest_update(app: &AppHandle) -> Result<Option<ResolvedPortableUpdate>, String> {
     let manifest: PortableManifest = update_http_client()?
         .get(PORTABLE_UPDATE_ENDPOINT)
         .send()
@@ -172,19 +204,7 @@ async fn portable_update(app: &AppHandle) -> Result<Option<ResolvedPortableUpdat
         .map_err(|error| format!("failed to parse update manifest: {error}"))?;
 
     let current = app.package_info().version.to_string();
-    if !is_newer_version(&current, &manifest.version) {
-        return Ok(None);
-    }
-
-    let platform = manifest
-        .platforms
-        .get("windows-x86_64")
-        .ok_or_else(|| "update manifest does not include windows-x86_64".to_string())?;
-
-    Ok(Some(ResolvedPortableUpdate {
-        version: manifest.version,
-        url: platform.url.clone(),
-    }))
+    Ok(resolve_manifest_update(&current, manifest))
 }
 
 #[cfg(target_os = "windows")]
@@ -202,7 +222,6 @@ async fn download_update_bytes(url: &str) -> Result<Vec<u8>, String> {
     Ok(bytes.to_vec())
 }
 
-#[cfg(any(target_os = "windows", test))]
 fn is_newer_version(current: &str, candidate: &str) -> bool {
     let Some(current) = parse_semver(current) else {
         return false;
@@ -226,7 +245,6 @@ fn is_newer_version(current: &str, candidate: &str) -> bool {
     }
 }
 
-#[cfg(any(target_os = "windows", test))]
 fn parse_semver(raw: &str) -> Option<((u64, u64, u64), Option<String>)> {
     let trimmed = raw.trim().strip_prefix('v').unwrap_or(raw.trim());
     let (core, pre) = match trimmed.split_once('-') {
@@ -381,5 +399,32 @@ mod tests {
         assert!(!is_newer_version("1.1.9", "1.1.9"));
         assert!(!is_newer_version("1.1.10", "1.1.9"));
         assert!(!is_newer_version("1.2.0", "1.2.0-beta.1"));
+    }
+
+    #[test]
+    fn resolves_update_metadata_without_requiring_windows_payload_for_notification() {
+        let manifest: PortableManifest = serde_json::from_str(
+            r#"{
+                "version": "v1.1.18",
+                "notes": "Fix hidden models and WorkBuddy",
+                "platforms": {}
+            }"#,
+        )
+        .unwrap();
+        let resolved = resolve_manifest_update("1.1.17", manifest).expect("newer update");
+        assert_eq!(resolved.version, "1.1.18");
+        assert_eq!(
+            resolved.release_url,
+            "https://github.com/komeadanagito/cursor-byok/releases/tag/v1.1.18"
+        );
+        assert_eq!(
+            resolved.notes.as_deref(),
+            Some("Fix hidden models and WorkBuddy")
+        );
+        assert_eq!(resolved.windows_url, None);
+
+        let same_manifest: PortableManifest =
+            serde_json::from_str(r#"{"version":"1.1.18","platforms":{}}"#).unwrap();
+        assert!(resolve_manifest_update("1.1.18", same_manifest).is_none());
     }
 }

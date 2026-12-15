@@ -10,7 +10,7 @@ import type {
   ResourceSnapshot,
   ResourceView,
 } from "cursor-byok:resource";
-import { authorizedGatewayHeaders } from "./headers.ts";
+import { authorizedGatewayHeaders, hostOf } from "./headers.ts";
 import { CLIENT_HEADERS, DEFAULT_GATEWAY_BASE } from "./config.ts";
 
 export const RESOURCE_TYPE = "workbuddy-cn-account";
@@ -197,9 +197,9 @@ export async function queryAccountQuota(
 }
 
 /**
- * 用 refresh_token 换取新的 access_token（WorkBuddy CLI 网关）。
- * 官方未公开 refresh 端点，这里尝试标准的 /v2/plugin/auth/refresh；
- * 失败时返回 null，由调用方判定是否需要重新扫码。
+ * 用 refresh_token 换取新的 access_token（WorkBuddy 5.8.x 网关）。
+ * 真实端点为 POST /v2/plugin/auth/token/refresh，refresh token 通过
+ * X-Refresh-Token 头传递，并附带 X-Auth-Refresh-Source: plugin 与 X-Domain。
  */
 export async function refreshAccessToken(
   data: AccountData,
@@ -212,14 +212,22 @@ export async function refreshAccessToken(
   } | null
 > {
   if (!data.refreshToken) return null;
+  const headers: Record<string, string> = {
+    ...CLIENT_HEADERS,
+    "content-type": "application/json",
+    "x-domain": hostOf(data.gatewayBase),
+    "x-refresh-token": data.refreshToken,
+    "x-auth-refresh-source": "plugin",
+    ...(data.openId ? { "x-user-id": data.openId } : {}),
+  };
   try {
     const response = await fetchText(
       network,
-      `${data.gatewayBase.replace(/\/+$/, "")}/v2/plugin/auth/refresh`,
+      `${data.gatewayBase.replace(/\/+$/, "")}/v2/plugin/auth/token/refresh`,
       {
         method: "POST",
-        headers: { ...CLIENT_HEADERS, "content-type": "application/json" },
-        body: JSON.stringify({ refreshToken: data.refreshToken }),
+        headers,
+        body: "{}",
       },
     );
     const root = object(JSON.parse(response.body)) ?? {};
@@ -286,8 +294,18 @@ export async function refreshAccount(
     }
   }
 
+  const updated: AccountData = {
+    ...data,
+    accessToken,
+    refreshToken,
+    expiresAtMs,
+    quota: data.quota,
+  };
   const quota = await queryAccountQuota(accessToken, data.gatewayBase, context.network);
-  if (!quota && isTokenExpired(data)) {
+  if (quota) {
+    updated.quota = quota;
+  }
+  if (!quota && isTokenExpired(updated)) {
     return {
       state: {
         status: "invalid",
@@ -295,13 +313,6 @@ export async function refreshAccount(
       },
     };
   }
-  const updated: AccountData = {
-    ...data,
-    accessToken,
-    refreshToken,
-    expiresAtMs,
-    quota: quota ?? data.quota,
-  };
   return {
     privateData: updated as unknown as JsonValue,
     state: { status: "ready" },

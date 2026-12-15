@@ -1,7 +1,7 @@
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { IconifyIcon } from "@iconify/react/offline";
 import KeepAliveRouteOutlet from "keepalive-for-react-router";
-import { NavLink, useLocation } from "react-router-dom";
+import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import antigravityIconUrl from "../shared/assets/icons/antigravity.svg";
 import cursorIconUrl from "../shared/assets/icons/cursor.svg";
 import { api } from "../shared/api";
@@ -16,7 +16,8 @@ import { claudeIcon, flatColorAboutIcon, flatColorAreaChartIcon, flatColorCrysta
 import { useMessage } from "../shared/ui/message";
 import { VirtualList } from "../shared/virtual/VirtualList";
 import { appStore, useAppStore } from "../shared/store/appStore";
-import { useUpdateStore } from "../shared/store/updateStore";
+import { updateStore, useUpdateStore } from "../shared/store/updateStore";
+import { currentAppVersion } from "../shared/native/appLifecycle";
 import { workspaceExtensionNeedsAttention } from "../features/models/workspaceExtension";
 import styles from "./AppLayout.module.scss";
 import { PageActionsTarget } from "./PageActions";
@@ -33,12 +34,22 @@ const tutorialUrl = "https://wcnyg8nymgmy.feishu.cn/docx/LSDydURQroJhpFxpgLcczfa
 export function AppLayout() {
   const { busy, cursorHarness, zedHarness, workspaceExtension } = useAppStore();
   const pluginsNeedAttention = workspaceExtensionNeedsAttention(workspaceExtension);
-  const { availableVersion } = useUpdateStore();
+  const { availableVersion, releaseUrl, canInstallInApp, dismissedVersion } = useUpdateStore();
   const message = useMessage();
   const location = useLocation();
+  const navigate = useNavigate();
+  const [currentVersion, setCurrentVersion] = useState("");
   const [leftActionTarget, setLeftActionTarget] = useState<HTMLDivElement | null>(null);
   const [rightActionTarget, setRightActionTarget] = useState<HTMLDivElement | null>(null);
   const [confirmTutorial, setConfirmTutorial] = useState(false);
+
+  useEffect(() => {
+    let disposed = false;
+    void currentAppVersion().then((version) => {
+      if (!disposed) setCurrentVersion(version);
+    });
+    return () => { disposed = true; };
+  }, []);
   const navRef = useRef<HTMLElement>(null);
   const [navIndicator, setNavIndicator] = useState({ x: 0, y: 0, width: 0, height: 0, ready: false });
 
@@ -113,6 +124,20 @@ export function AppLayout() {
       .catch((cause) => message(cause instanceof Error ? cause.message : String(cause)));
   }, [message]);
 
+  const showUpdateReminder = Boolean(availableVersion && dismissedVersion !== availableVersion);
+
+  const handleConfirmUpdateReminder = useCallback(() => {
+    updateStore.dismissReminder();
+    if (canInstallInApp) {
+      navigate("/settings");
+      return;
+    }
+    if (releaseUrl) {
+      void api.openExternalUrl(releaseUrl)
+        .catch((cause) => message(cause instanceof Error ? cause.message : String(cause)));
+    }
+  }, [canInstallInApp, message, navigate, releaseUrl]);
+
   return <PageLayout className={styles.root}>
     <Card as="aside" className={styles.menuCard}>
       <nav ref={navRef} className={styles.navigation} aria-label={t("主菜单")}>
@@ -184,6 +209,26 @@ export function AppLayout() {
       onConfirm={openTutorial}
     >
       <p>{t("将在系统浏览器中打开使用教程，是否继续？")}</p>
+    </ConfirmDialog>
+    <ConfirmDialog
+      id="app-update-reminder-dialog"
+      open={showUpdateReminder}
+      title={t("发现新版本 v{version}", { version: availableVersion ?? "" })}
+      cancelLabel={t("稍后提醒")}
+      confirmLabel={canInstallInApp ? t("前往更新") : t("前往下载")}
+      onCancel={() => updateStore.dismissReminder()}
+      onConfirm={handleConfirmUpdateReminder}
+    >
+      <p>
+        {currentVersion
+          ? t("当前版本 v{current}，最新版本 v{latest}。应用不会自动下载安装包，请按需手动更新。", {
+            current: currentVersion,
+            latest: availableVersion ?? "",
+          })
+          : t("最新版本 v{latest} 已发布。应用不会自动下载安装包，请按需手动更新。", {
+            latest: availableVersion ?? "",
+          })}
+      </p>
     </ConfirmDialog>
     <main className={styles.content}>
       <div className={styles.actionRegion}>

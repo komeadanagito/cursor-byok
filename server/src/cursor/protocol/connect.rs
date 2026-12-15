@@ -1,8 +1,10 @@
 //! Encodes and decodes Connect protocol frames.
+use base64::{engine::general_purpose::STANDARD_NO_PAD, Engine};
 use bytes::{BufMut, Bytes, BytesMut};
 use prost::Message;
 use serde::Serialize;
 
+use super::proto::aiserver::v1 as ai;
 use crate::{Error, Result};
 
 pub const END_STREAM_FLAG: u8 = 0x02;
@@ -11,20 +13,55 @@ pub const END_STREAM_FLAG: u8 = 0x02;
 pub enum ConnectCode {
     Canceled,
     InvalidArgument,
+    DeadlineExceeded,
     NotFound,
+    Aborted,
     Unavailable,
     Internal,
 }
 
 impl ConnectCode {
-    fn as_str(self) -> &'static str {
+    pub fn as_str(self) -> &'static str {
         match self {
             Self::Canceled => "canceled",
             Self::InvalidArgument => "invalid_argument",
+            Self::DeadlineExceeded => "deadline_exceeded",
             Self::NotFound => "not_found",
+            Self::Aborted => "aborted",
             Self::Unavailable => "unavailable",
             Self::Internal => "internal",
         }
+    }
+}
+
+/// Encodes a Cursor `aiserver.v1.ErrorDetails` Connect error detail.
+///
+/// Cursor's ConnectError classifier leaves `title` and `detail` undefined when
+/// this detail is absent, causing the UI to retry 4 times and render the
+/// generic "The server failed 4 times" banner instead of the actual failure.
+pub fn cursor_error_detail(
+    error: ai::error_details::Error,
+    title: impl Into<String>,
+    detail: impl Into<String>,
+    is_retryable: bool,
+    should_show_immediate_error: bool,
+) -> ConnectErrorDetail {
+    let payload = ai::ErrorDetails {
+        error: error as i32,
+        details: Some(ai::CustomErrorDetails {
+            title: title.into(),
+            detail: detail.into(),
+            allow_command_links_potentially_unsafe_please_only_use_for_handwritten_trusted_markdown:
+                Some(true),
+            is_retryable: Some(is_retryable),
+            show_request_id: Some(true),
+            should_show_immediate_error: Some(should_show_immediate_error),
+        }),
+        is_expected: Some(true),
+    };
+    ConnectErrorDetail {
+        type_name: "aiserver.v1.ErrorDetails".into(),
+        value: STANDARD_NO_PAD.encode(payload.encode_to_vec()),
     }
 }
 
