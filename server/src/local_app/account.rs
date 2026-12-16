@@ -14,6 +14,8 @@ const MEMBERSHIP_TYPE: &str = "ultra";
 const SUBSCRIPTION_STATUS: &str = "active";
 const APPLICATION_USER_KEY: &str =
     "src.vs.platform.reactivestorage.browser.reactiveStorageServiceImpl.persistentStorage.applicationUser";
+const AGENTS_WINDOW_GATE_MIRROR_KEY: &str = "cursor.agentsWindow.gateMirror";
+const AGENTS_WINDOW_OVERRIDE_KEY: &str = "cursor.agentsWindow.override";
 
 pub async fn inject_if_missing() -> Result<()> {
     inject_if_missing_at(&state_db_path()?).await
@@ -35,6 +37,13 @@ pub async fn remove_injected() -> Result<()> {
 /// visible in the picker again without altering official or plugin toggles.
 pub async fn clear_disabled_manual_models(model_hashes: &[String]) -> Result<usize> {
     clear_disabled_manual_models_at(&state_db_path()?, model_hashes).await
+}
+
+/// Synchronizes Cursor's cached `cursor.agentsWindow.gateMirror` and removes a
+/// conflicting `cursor.agentsWindow.override` so switching between Molten and
+/// Glass takes effect on the very next Cursor restart.
+pub async fn sync_agents_window_mode(mode: crate::store::AgentWindowMode) -> Result<bool> {
+    sync_agents_window_mode_at(&state_db_path()?, mode).await
 }
 
 /// Where Cursor keeps its account and names its conversations.
@@ -207,6 +216,82 @@ async fn clear_disabled_manual_models_at(path: &Path, model_hashes: &[String]) -
         "cleared auto-disabled manual BYOK models from Cursor state"
     );
     Ok(cleared)
+}
+
+async fn sync_agents_window_mode_at(
+    path: &Path,
+    mode: crate::store::AgentWindowMode,
+) -> Result<bool> {
+    if !path.is_file() {
+        return Ok(false);
+    }
+    let want_molten = mode == crate::store::AgentWindowMode::Molten;
+    let expected_override_mode = if want_molten { "molten" } else { "glass" };
+
+    let options = sqlx::sqlite::SqliteConnectOptions::new()
+        .filename(path)
+        .read_only(true);
+    let mut connection = SqliteConnection::connect_with(&options).await?;
+
+    let mirror_raw =
+        sqlx::query("SELECT CAST(value AS TEXT) AS value FROM ItemTable WHERE key = ?")
+            .bind(AGENTS_WINDOW_GATE_MIRROR_KEY)
+            .fetch_optional(&mut connection)
+            .await?
+            .and_then(|row| row.try_get::<String, _>("value").ok());
+    let override_raw =
+        sqlx::query("SELECT CAST(value AS TEXT) AS value FROM ItemTable WHERE key = ?")
+            .bind(AGENTS_WINDOW_OVERRIDE_KEY)
+            .fetch_optional(&mut connection)
+            .await?
+            .and_then(|row| row.try_get::<String, _>("value").ok());
+
+    let next_mirror = mirror_raw.and_then(|raw| {
+        let mut value = serde_json::from_str::<serde_json::Value>(&raw).ok()?;
+        let obj = value.as_object_mut()?;
+        let gate_matches =
+            obj.get("gate").and_then(serde_json::Value::as_bool) == Some(want_molten);
+        let beta_matches =
+            obj.get("openBeta").and_then(serde_json::Value::as_bool) == Some(want_molten);
+        if gate_matches && beta_matches {
+            return None;
+        }
+        obj.insert("gate".into(), serde_json::Value::Bool(want_molten));
+        obj.insert("openBeta".into(), serde_json::Value::Bool(want_molten));
+        serde_json::to_string(&value).ok()
+    });
+    let clear_override = override_raw.as_deref().is_some_and(|raw| {
+        serde_json::from_str::<serde_json::Value>(raw)
+            .ok()
+            .and_then(|value| value.get("mode")?.as_str().map(str::to_owned))
+            .is_some_and(|stored| stored != expected_override_mode)
+    });
+
+    if next_mirror.is_none() && !clear_override {
+        return Ok(false);
+    }
+    drop(connection);
+
+    let mut connection =
+        SqliteConnection::connect_with(&sqlx::sqlite::SqliteConnectOptions::new().filename(path))
+            .await?;
+    let mut transaction = connection.begin().await?;
+    if let Some(updated) = next_mirror {
+        sqlx::query("INSERT OR REPLACE INTO ItemTable(key, value) VALUES(?, ?)")
+            .bind(AGENTS_WINDOW_GATE_MIRROR_KEY)
+            .bind(updated)
+            .execute(&mut *transaction)
+            .await?;
+    }
+    if clear_override {
+        sqlx::query("DELETE FROM ItemTable WHERE key = ?")
+            .bind(AGENTS_WINDOW_OVERRIDE_KEY)
+            .execute(&mut *transaction)
+            .await?;
+    }
+    transaction.commit().await?;
+    tracing::info!(?mode, "synchronized Cursor agentsWindow mode cache");
+    Ok(true)
 }
 
 pub(crate) fn is_local_cursor_authorization(authorization: &str) -> bool {
@@ -396,5 +481,84 @@ mod tests {
                 .unwrap(),
             0
         );
+    }
+
+    #[tokio::test]
+    async fn syncing_agents_window_mode_updates_gate_mirror_and_clears_conflicting_override() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("state.vscdb");
+        inject_if_missing_at(&path).await.unwrap();
+
+        let mut connection = SqliteConnection::connect(&format!("sqlite:{}", path.display()))
+            .await
+            .unwrap();
+        sqlx::query("INSERT OR REPLACE INTO ItemTable(key, value) VALUES(?, ?)")
+            .bind(AGENTS_WINDOW_GATE_MIRROR_KEY)
+            .bind(r#"{"authId":"user-1","gate":true,"openBeta":true,"canOptIn":false}"#)
+            .execute(&mut connection)
+            .await
+            .unwrap();
+        sqlx::query("INSERT OR REPLACE INTO ItemTable(key, value) VALUES(?, ?)")
+            .bind(AGENTS_WINDOW_OVERRIDE_KEY)
+            .bind(r#"{"authId":"user-1","mode":"molten"}"#)
+            .execute(&mut connection)
+            .await
+            .unwrap();
+        drop(connection);
+
+        assert!(
+            sync_agents_window_mode_at(&path, crate::store::AgentWindowMode::Glass)
+                .await
+                .unwrap()
+        );
+
+        let mut connection = SqliteConnection::connect(&format!("sqlite:{}", path.display()))
+            .await
+            .unwrap();
+        let mirror: String =
+            sqlx::query_scalar("SELECT CAST(value AS TEXT) FROM ItemTable WHERE key = ?")
+                .bind(AGENTS_WINDOW_GATE_MIRROR_KEY)
+                .fetch_one(&mut connection)
+                .await
+                .unwrap();
+        let mirror_json: serde_json::Value = serde_json::from_str(&mirror).unwrap();
+        assert_eq!(mirror_json["authId"], "user-1");
+        assert_eq!(mirror_json["gate"], false);
+        assert_eq!(mirror_json["openBeta"], false);
+
+        let override_row: Option<String> =
+            sqlx::query_scalar("SELECT CAST(value AS TEXT) FROM ItemTable WHERE key = ?")
+                .bind(AGENTS_WINDOW_OVERRIDE_KEY)
+                .fetch_optional(&mut connection)
+                .await
+                .unwrap();
+        assert!(override_row.is_none());
+        drop(connection);
+
+        // Idempotent when already in sync.
+        assert!(
+            !sync_agents_window_mode_at(&path, crate::store::AgentWindowMode::Glass)
+                .await
+                .unwrap()
+        );
+
+        // Switching back to Molten flips gate and openBeta back to true.
+        assert!(
+            sync_agents_window_mode_at(&path, crate::store::AgentWindowMode::Molten)
+                .await
+                .unwrap()
+        );
+        let mut connection = SqliteConnection::connect(&format!("sqlite:{}", path.display()))
+            .await
+            .unwrap();
+        let mirror: String =
+            sqlx::query_scalar("SELECT CAST(value AS TEXT) FROM ItemTable WHERE key = ?")
+                .bind(AGENTS_WINDOW_GATE_MIRROR_KEY)
+                .fetch_one(&mut connection)
+                .await
+                .unwrap();
+        let mirror_json: serde_json::Value = serde_json::from_str(&mirror).unwrap();
+        assert_eq!(mirror_json["gate"], true);
+        assert_eq!(mirror_json["openBeta"], true);
     }
 }

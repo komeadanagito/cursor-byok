@@ -7,6 +7,7 @@ mod ca;
 pub mod cli_tools;
 mod proxy;
 mod settings;
+pub mod ssh_molten;
 pub mod transcript_sync;
 pub mod workspace_extension;
 pub mod zed;
@@ -128,6 +129,7 @@ impl CursorHarness {
                 tracing::warn!(%error, "failed to restore local Cursor membership cache");
             }
             self.unhide_configured_manual_models().await;
+            self.sync_agent_window_mode().await;
             Ok(())
         } else {
             settings::clear_stale_managed_settings(
@@ -182,6 +184,7 @@ impl CursorHarness {
                 return Err(error);
             }
             self.unhide_configured_manual_models().await;
+            self.sync_agent_window_mode().await;
             self.inner.store.set_cursor_takeover_enabled(true).await?;
         } else {
             self.inner.store.set_cursor_takeover_enabled(false).await?;
@@ -199,6 +202,23 @@ impl CursorHarness {
         let saved = self.inner.store.set_tab_settings(settings).await?;
         *self.inner.tab_mode.write() = saved.mode;
         Ok(saved)
+    }
+
+    pub fn ca_cert_pem(&self) -> Result<String> {
+        self.inner.ca.read_cert_pem()
+    }
+
+    pub async fn sync_agent_window_mode(&self) {
+        let settings = match self.inner.store.agent_window_settings().await {
+            Ok(settings) => settings,
+            Err(error) => {
+                tracing::warn!(%error, "failed to read AgentWindowSettings for Cursor state sync");
+                return;
+            }
+        };
+        if let Err(error) = account::sync_agents_window_mode(settings.mode).await {
+            tracing::warn!(%error, "failed to synchronize Cursor agentsWindow mode in state.vscdb");
+        }
     }
 
     pub async fn workspace_extension_status(
@@ -261,6 +281,15 @@ impl CursorHarness {
         if let Err(error) = settings::write_proxy_settings(&url) {
             proxy.stop().await;
             return Err(error);
+        }
+        if let Ok(agent_window) = self.inner.store.agent_window_settings().await {
+            if let Err(error) = ssh_molten::sync_local_ssh_config_ports(
+                &agent_window.configured_ssh_hosts,
+                agent_window.ssh_remote_proxy_port,
+                actual_port,
+            ) {
+                tracing::warn!(%error, "failed to sync local SSH RemoteForward ports");
+            }
         }
         Ok(())
     }

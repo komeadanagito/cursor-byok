@@ -38,6 +38,18 @@
         }
       ]
     },
+    "015f0039c9071928": {
+      "source": "未在 ~/.ssh/config 中发现可用主机别名，可在上方手动输入别名进行适配。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/AgentWindowSettingsCard.tsx",
+          "line": 293,
+          "column": 18
+        }
+      ]
+    },
     "0164f80178a2f12a": {
       "source": "全部模型",
       "kind": "text",
@@ -47,6 +59,18 @@
           "file": "features/calls/CallsPage.tsx",
           "line": 100,
           "column": 101
+        }
+      ]
+    },
+    "0171266f56687650": {
+      "source": "手动命令",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/AgentWindowSettingsCard.tsx",
+          "line": 275,
+          "column": 28
         }
       ]
     },
@@ -159,6 +183,23 @@
         }
       ]
     },
+    "047e7ef4e1bb319c": {
+      "source": "Agent 窗口模式",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/AgentWindowSettingsCard.tsx",
+          "line": 156,
+          "column": 22
+        },
+        {
+          "file": "features/settings/AgentWindowSettingsCard.tsx",
+          "line": 167,
+          "column": 26
+        }
+      ]
+    },
     "051836569928a9f9": {
       "source": "编辑",
       "kind": "text",
@@ -201,7 +242,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 236,
+          "line": 237,
           "column": 51
         },
         {
@@ -735,6 +776,18 @@
         }
       ]
     },
+    "1262b2282665af0c": {
+      "source": "配置中…",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/AgentWindowSettingsCard.tsx",
+          "line": 237,
+          "column": 72
+        }
+      ]
+    },
     "1265191535dec096": {
       "source": "隐藏密钥",
       "kind": "text",
@@ -961,6 +1014,20 @@
           "file": "features/agents/AgentProviderPage.tsx",
           "line": 723,
           "column": 17
+        }
+      ]
+    },
+    "167f3291e92d24c6": {
+      "source": "已移除 SSH 主机 {host} 的本地转发与远端配置",
+      "kind": "template",
+      "placeholders": [
+        "host"
+      ],
+      "refs": [
+        {
+          "file": "features/settings/AgentWindowSettingsCard.tsx",
+          "line": 124,
+          "column": 13
         }
       ]
     },
@@ -1258,17 +1325,17 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 82,
+          "line": 83,
           "column": 42
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 241,
+          "line": 242,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 268,
+          "line": 269,
           "column": 58
         }
       ]
@@ -1350,6 +1417,18 @@
           "file": "features/agents/AntigravityPage.tsx",
           "line": 453,
           "column": 31
+        }
+      ]
+    },
+    "1f601fc0b6398187": {
+      "source": "Glass 兼容模式通过本地客户端中继 SSH 推理，无需配置远端主机；切换后需重启 Grok Build。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/AgentWindowSettingsCard.tsx",
+          "line": 159,
+          "column": 19
         }
       ]
     },
@@ -1447,7 +1526,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 334,
+          "line": 336,
           "column": 43
         }
       ]
@@ -1483,7 +1562,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 151,
+          "line": 152,
           "column": 15
         }
       ]
@@ -1497,6 +1576,30 @@
           "file": "features/models/ModelWorkspace.tsx",
           "line": 390,
           "column": 136
+        }
+      ]
+    },
+    "23280f4f003dd7fb": {
+      "source": "Molten 新版模式支持 Canvas、内置浏览器与多主机并行；SSH 主机需通过下方反向隧道访问本地 BYOK 代理。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/AgentWindowSettingsCard.tsx",
+          "line": 160,
+          "column": 19
+        }
+      ]
+    },
+    "23a3bb02b7a2695c": {
+      "source": "一键配置会自动写入本地 ~/.ssh/config 的 RemoteForward、上传本地 CA 证书并在远端登录环境按需导出代理变量（需免密密钥登录；密码/2FA 主机请使用「手动命令」）。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/AgentWindowSettingsCard.tsx",
+          "line": 298,
+          "column": 16
         }
       ]
     },
@@ -1648,6 +1751,18 @@
         }
       ]
     },
+    "271e26e613fb5e63": {
+      "source": "请先在 Grok Build 页面初始化并信任本地 CA、开启接管后再配置 SSH 主机。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/AgentWindowSettingsCard.tsx",
+          "line": 214,
+          "column": 18
+        }
+      ]
+    },
     "274201752ea675cd": {
       "source": "模型角色",
       "kind": "text",
@@ -1681,6 +1796,18 @@
           "file": "features/settings/StorageSettingsCard.tsx",
           "line": 214,
           "column": 31
+        }
+      ]
+    },
+    "292300674981623e": {
+      "source": "已切换为 Molten 新版模式，重启 Grok Build 后生效",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/AgentWindowSettingsCard.tsx",
+          "line": 57,
+          "column": 13
         }
       ]
     },
@@ -1731,7 +1858,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 319,
+          "line": 321,
           "column": 42
         }
       ]
@@ -1892,7 +2019,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 232,
+          "line": 233,
           "column": 81
         },
         {
@@ -2053,7 +2180,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 178,
+          "line": 179,
           "column": 15
         }
       ]
@@ -2201,7 +2328,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 319,
+          "line": 321,
           "column": 52
         }
       ]
@@ -2341,7 +2468,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 299,
+          "line": 301,
           "column": 27
         }
       ]
@@ -2660,7 +2787,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 299,
+          "line": 301,
           "column": 39
         }
       ]
@@ -2737,13 +2864,30 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 326,
+          "line": 328,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 332,
+          "line": 334,
           "column": 26
+        }
+      ]
+    },
+    "3d13cfbbe624cd53": {
+      "source": "一键配置",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/AgentWindowSettingsCard.tsx",
+          "line": 237,
+          "column": 84
+        },
+        {
+          "file": "features/settings/AgentWindowSettingsCard.tsx",
+          "line": 268,
+          "column": 72
         }
       ]
     },
@@ -3062,13 +3206,25 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 307,
+          "line": 309,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 310,
+          "line": 312,
           "column": 73
+        }
+      ]
+    },
+    "45fd61abff66d784": {
+      "source": "已切换为 Glass 兼容模式，重启 Grok Build 后生效",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/AgentWindowSettingsCard.tsx",
+          "line": 56,
+          "column": 13
         }
       ]
     },
@@ -3340,6 +3496,18 @@
         }
       ]
     },
+    "4a7af23b65052f1e": {
+      "source": "重新同步",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/AgentWindowSettingsCard.tsx",
+          "line": 268,
+          "column": 60
+        }
+      ]
+    },
     "4a861200ad513a3c": {
       "source": "初始化插件运行时",
       "kind": "text",
@@ -3385,6 +3553,18 @@
           "file": "features/models/CursorModelEditor.tsx",
           "line": 155,
           "column": 145
+        }
+      ]
+    },
+    "4b523c68524657c8": {
+      "source": "已适配",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/AgentWindowSettingsCard.tsx",
+          "line": 258,
+          "column": 41
         }
       ]
     },
@@ -3609,6 +3789,18 @@
         }
       ]
     },
+    "5280a2cb569a2ea4": {
+      "source": "远端映射端口必须是 1024–65535 之间的整数",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/AgentWindowSettingsCard.tsx",
+          "line": 71,
+          "column": 15
+        }
+      ]
+    },
     "5319e7374f78fb38": {
       "source": "已接管",
       "kind": "text",
@@ -3676,7 +3868,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 230,
+          "line": 231,
           "column": 26
         }
       ]
@@ -3845,6 +4037,21 @@
         }
       ]
     },
+    "571683aa536f1c6f": {
+      "source": "通过 SSH RemoteForward 将远端 127.0.0.1:{remote} 映射至本机代理 127.0.0.1:{local}。",
+      "kind": "template",
+      "placeholders": [
+        "remote",
+        "local"
+      ],
+      "refs": [
+        {
+          "file": "features/settings/AgentWindowSettingsCard.tsx",
+          "line": 184,
+          "column": 23
+        }
+      ]
+    },
     "572cf45ba43634b3": {
       "source": "返回",
       "kind": "text",
@@ -3874,7 +4081,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 292,
+          "line": 294,
           "column": 78
         }
       ]
@@ -3949,7 +4156,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 296,
+          "line": 298,
           "column": 21
         }
       ]
@@ -4115,6 +4322,18 @@
         }
       ]
     },
+    "5eb318ea33654732": {
+      "source": "Molten 新版（SSH 反向隧道）",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/AgentWindowSettingsCard.tsx",
+          "line": 169,
+          "column": 43
+        }
+      ]
+    },
     "5f28be6eb12f3138": {
       "source": "释放详细记录",
       "kind": "text",
@@ -4244,6 +4463,11 @@
           "file": "features/remote/RemoteControlPage.tsx",
           "line": 186,
           "column": 96
+        },
+        {
+          "file": "features/settings/AgentWindowSettingsCard.tsx",
+          "line": 283,
+          "column": 30
         }
       ]
     },
@@ -4258,6 +4482,18 @@
           "file": "features/home/metrics/HomeMetrics.tsx",
           "line": 76,
           "column": 5
+        }
+      ]
+    },
+    "61c92a104f8e3a6e": {
+      "source": "写本地并复制命令",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/AgentWindowSettingsCard.tsx",
+          "line": 244,
+          "column": 18
         }
       ]
     },
@@ -4360,6 +4596,11 @@
           "file": "features/remote/RemoteControlPage.tsx",
           "line": 300,
           "column": 36
+        },
+        {
+          "file": "features/settings/AgentWindowSettingsCard.tsx",
+          "line": 307,
+          "column": 24
         }
       ]
     },
@@ -4398,7 +4639,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 889,
+          "line": 907,
           "column": 43
         }
       ]
@@ -4720,12 +4961,12 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 217,
+          "line": 218,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 223,
+          "line": 224,
           "column": 20
         }
       ]
@@ -4848,7 +5089,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 193,
+          "line": 194,
           "column": 16
         }
       ]
@@ -5028,7 +5269,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 884,
+          "line": 902,
           "column": 43
         }
       ]
@@ -5201,7 +5442,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 172,
+          "line": 173,
           "column": 83
         }
       ]
@@ -5290,7 +5531,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 206,
+          "line": 207,
           "column": 16
         }
       ]
@@ -5331,6 +5572,11 @@
           "file": "features/plugins/PluginManagementPage.tsx",
           "line": 158,
           "column": 7
+        },
+        {
+          "file": "features/settings/AgentWindowSettingsCard.tsx",
+          "line": 258,
+          "column": 52
         }
       ]
     },
@@ -5341,7 +5587,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 821,
+          "line": 839,
           "column": 21
         }
       ]
@@ -5549,6 +5795,23 @@
         }
       ]
     },
+    "870cd2048d82ad97": {
+      "source": "SSH 远端映射端口",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/AgentWindowSettingsCard.tsx",
+          "line": 181,
+          "column": 26
+        },
+        {
+          "file": "features/settings/AgentWindowSettingsCard.tsx",
+          "line": 198,
+          "column": 31
+        }
+      ]
+    },
     "878a8ab176429a86": {
       "source": "查看说明",
       "kind": "text",
@@ -5748,7 +6011,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 242,
+          "line": 243,
           "column": 21
         }
       ]
@@ -5784,7 +6047,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 295,
+          "line": 297,
           "column": 22
         }
       ]
@@ -6024,6 +6287,18 @@
           "file": "shared/ui/Pagination.tsx",
           "line": 22,
           "column": 59
+        }
+      ]
+    },
+    "942a8228fb2784c2": {
+      "source": "请先开启 Grok Build 接管以获取本地代理端口。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/AgentWindowSettingsCard.tsx",
+          "line": 188,
+          "column": 23
         }
       ]
     },
@@ -6594,7 +6869,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 73,
+          "line": 74,
           "column": 34
         }
       ]
@@ -6704,6 +6979,11 @@
           "column": 187
         },
         {
+          "file": "features/settings/AgentWindowSettingsCard.tsx",
+          "line": 207,
+          "column": 45
+        },
+        {
           "file": "features/settings/CommitSettingsCard.tsx",
           "line": 160,
           "column": 36
@@ -6725,7 +7005,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 233,
+          "line": 234,
           "column": 133
         },
         {
@@ -7141,6 +7421,18 @@
         }
       ]
     },
+    "ac09e51bc73bb6ed": {
+      "source": "手动配置命令",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/AgentWindowSettingsCard.tsx",
+          "line": 304,
+          "column": 28
+        }
+      ]
+    },
     "ac58d0f9a3f8d389": {
       "source": "请输入模型备注",
       "kind": "text",
@@ -7324,6 +7616,11 @@
           "file": "features/remote/RemoteControlPage.tsx",
           "line": 159,
           "column": 74
+        },
+        {
+          "file": "features/settings/AgentWindowSettingsCard.tsx",
+          "line": 310,
+          "column": 24
         }
       ]
     },
@@ -7500,7 +7797,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 219,
+          "line": 220,
           "column": 16
         }
       ]
@@ -7596,6 +7893,11 @@
       "kind": "text",
       "placeholders": [],
       "refs": [
+        {
+          "file": "features/settings/AgentWindowSettingsCard.tsx",
+          "line": 221,
+          "column": 30
+        },
         {
           "file": "features/settings/LocalRunSettingsCard.tsx",
           "line": 62,
@@ -8001,6 +8303,18 @@
         }
       ]
     },
+    "c538617a9cdedd08": {
+      "source": "已复制手动配置命令",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/AgentWindowSettingsCard.tsx",
+          "line": 138,
+          "column": 15
+        }
+      ]
+    },
     "c5480e01df652c0e": {
       "source": "{d}天后重置",
       "kind": "template",
@@ -8036,6 +8350,18 @@
           "file": "features/remote/RemoteControlPage.tsx",
           "line": 137,
           "column": 53
+        }
+      ]
+    },
+    "c589fb1161aca46c": {
+      "source": "Agent 窗口与 SSH 适配",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/AgentWindowSettingsCard.tsx",
+          "line": 151,
+          "column": 92
         }
       ]
     },
@@ -8087,6 +8413,20 @@
         }
       ]
     },
+    "c7aaacf34027a637": {
+      "source": "SSH 主机 {host} 已完成 Molten 代理适配，在 Grok Build 中重连该主机即可生效",
+      "kind": "template",
+      "placeholders": [
+        "host"
+      ],
+      "refs": [
+        {
+          "file": "features/settings/AgentWindowSettingsCard.tsx",
+          "line": 104,
+          "column": 17
+        }
+      ]
+    },
     "c7ea2c9bc43134bd": {
       "source": "编辑模型",
       "kind": "text",
@@ -8106,12 +8446,12 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 204,
+          "line": 205,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 210,
+          "line": 211,
           "column": 20
         }
       ]
@@ -8360,12 +8700,12 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 191,
+          "line": 192,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 197,
+          "line": 198,
           "column": 20
         }
       ]
@@ -8377,7 +8717,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 255,
+          "line": 256,
           "column": 21
         }
       ]
@@ -8498,6 +8838,30 @@
         }
       ]
     },
+    "d1f9fbe26aa0624f": {
+      "source": "已移除本地转发（远端主机未连接，跳过远端清理）",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/AgentWindowSettingsCard.tsx",
+          "line": 125,
+          "column": 13
+        }
+      ]
+    },
+    "d2724bdcbbcbe6ed": {
+      "source": "Glass 兼容（SSH 免配置）",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/AgentWindowSettingsCard.tsx",
+          "line": 170,
+          "column": 42
+        }
+      ]
+    },
     "d2909f1647e7c891": {
       "source": "其他",
       "kind": "text",
@@ -8592,6 +8956,11 @@
           "file": "features/models/ModelWorkspace.tsx",
           "line": 400,
           "column": 663
+        },
+        {
+          "file": "features/settings/AgentWindowSettingsCard.tsx",
+          "line": 268,
+          "column": 35
         },
         {
           "file": "shared/ui/Modal.tsx",
@@ -8701,7 +9070,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 304,
+          "line": 306,
           "column": 26
         }
       ]
@@ -8816,6 +9185,18 @@
           "file": "features/agents/AgentProviderPage.tsx",
           "line": 601,
           "column": 13
+        }
+      ]
+    },
+    "d91469f0e9a1d7f5": {
+      "source": "已写入本地 SSH 转发并复制远端配置命令，请在远端终端粘贴执行后重连 SSH",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/AgentWindowSettingsCard.tsx",
+          "line": 101,
+          "column": 17
         }
       ]
     },
@@ -9143,7 +9524,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 349,
+          "line": 351,
           "column": 30
         },
         {
@@ -9306,7 +9687,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 308,
+          "line": 310,
           "column": 21
         }
       ]
@@ -9443,6 +9824,18 @@
         }
       ]
     },
+    "e4ae15c87a7375fb": {
+      "source": "远端映射端口已保存；已适配的 SSH 主机请重新同步以更新远端环境变量",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/AgentWindowSettingsCard.tsx",
+          "line": 82,
+          "column": 15
+        }
+      ]
+    },
     "e4f8e6c95d5666d9": {
       "source": "仅清理本地缓存",
       "kind": "text",
@@ -9508,7 +9901,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 88,
+          "line": 89,
           "column": 17
         }
       ]
@@ -9698,7 +10091,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 188,
+          "line": 189,
           "column": 26
         }
       ]
@@ -9806,7 +10199,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 274,
+          "line": 275,
           "column": 16
         }
       ]
@@ -10062,7 +10455,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 327,
+          "line": 329,
           "column": 21
         }
       ]
@@ -10579,6 +10972,11 @@
       "placeholders": [],
       "refs": [
         {
+          "file": "features/settings/AgentWindowSettingsCard.tsx",
+          "line": 207,
+          "column": 33
+        },
+        {
           "file": "features/settings/CommitSettingsCard.tsx",
           "line": 160,
           "column": 24
@@ -10595,7 +10993,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 233,
+          "line": 234,
           "column": 121
         },
         {
@@ -10624,17 +11022,17 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 83,
+          "line": 84,
           "column": 46
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 254,
+          "line": 255,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 269,
+          "line": 270,
           "column": 58
         }
       ]

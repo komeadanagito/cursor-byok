@@ -22,6 +22,9 @@ const MINIMAL_MODE_KEY: &str = "minimal_mode";
 const RETENTION_SETTINGS_KEY: &str = "retention";
 const LOCAL_RUN_SETTINGS_KEY: &str = "local_run";
 const ZED_HARNESS_SETTINGS_KEY: &str = "zed_harness";
+const AGENT_WINDOW_SETTINGS_KEY: &str = "cursor_agent_window";
+
+pub const DEFAULT_SSH_REMOTE_PROXY_PORT: u16 = 18080;
 
 /// Embedded default system prompts for commit message generation.
 pub const DEFAULT_COMMIT_PROMPT_ZH_CN: &str = include_str!("../../prompt/cursor/commit/zh-CN.md");
@@ -194,6 +197,65 @@ impl RetentionSettings {
             RetentionPolicy::Custom => i64::from(self.custom_days),
         };
         Some(now - days * 24 * 60 * 60 * 1000)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentWindowMode {
+    /// Keep Cursor's Molten Agents Window UI; SSH hosts use RemoteForward + remote env/CA.
+    #[default]
+    Molten,
+    /// Pin Cursor's Agents Window back to Glass so Remote-SSH uses cursor-agent-host
+    /// and obeys `cursorAgentHost.remoteInferenceRoute: "always"` automatically.
+    Glass,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+pub struct AgentWindowSettings {
+    #[serde(default)]
+    pub mode: AgentWindowMode,
+    #[serde(default = "default_ssh_remote_proxy_port")]
+    pub ssh_remote_proxy_port: u16,
+    #[serde(default)]
+    pub configured_ssh_hosts: Vec<String>,
+}
+
+fn default_ssh_remote_proxy_port() -> u16 {
+    DEFAULT_SSH_REMOTE_PROXY_PORT
+}
+
+impl Default for AgentWindowSettings {
+    fn default() -> Self {
+        Self {
+            mode: AgentWindowMode::default(),
+            ssh_remote_proxy_port: default_ssh_remote_proxy_port(),
+            configured_ssh_hosts: Vec::new(),
+        }
+    }
+}
+
+impl AgentWindowSettings {
+    pub fn checked(mut self) -> Result<Self> {
+        if self.ssh_remote_proxy_port < 1024 {
+            return Err(crate::Error::Config(
+                "SSH remote proxy port must be between 1024 and 65535".into(),
+            ));
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        let mut hosts = Vec::new();
+        for host in self.configured_ssh_hosts {
+            let trimmed = host.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if seen.insert(trimmed.to_ascii_lowercase()) {
+                hosts.push(trimmed.to_owned());
+            }
+        }
+        hosts.sort();
+        self.configured_ssh_hosts = hosts;
+        Ok(self)
     }
 }
 
@@ -770,6 +832,29 @@ impl Store {
         Ok(settings)
     }
 
+    pub async fn agent_window_settings(&self) -> Result<AgentWindowSettings> {
+        let value = sqlx::query_scalar::<_, String>(
+            "SELECT value_json FROM service_settings WHERE setting_key = ?",
+        )
+        .bind(AGENT_WINDOW_SETTINGS_KEY)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(value
+            .and_then(|value| serde_json::from_str::<AgentWindowSettings>(&value).ok())
+            .and_then(|settings| settings.checked().ok())
+            .unwrap_or_default())
+    }
+
+    pub async fn set_agent_window_settings(
+        &self,
+        settings: AgentWindowSettings,
+    ) -> Result<AgentWindowSettings> {
+        let settings = settings.checked()?;
+        self.set_setting(AGENT_WINDOW_SETTINGS_KEY, &settings)
+            .await?;
+        Ok(settings)
+    }
+
     pub async fn desktop_settings(&self) -> Result<DesktopSettings> {
         let value = sqlx::query_scalar::<_, String>(
             "SELECT value_json FROM service_settings WHERE setting_key = ?",
@@ -1019,5 +1104,56 @@ mod tests {
         let tunnel = store.web_tunnel_settings().await.unwrap();
         assert_eq!(tunnel.server_url, super::PUBLIC_WEB_TUNNEL_URL);
         assert!(!tunnel.is_bound());
+    }
+
+    #[tokio::test]
+    async fn agent_window_settings_default_to_molten_validate_port_and_persist() {
+        use super::{AgentWindowMode, AgentWindowSettings, DEFAULT_SSH_REMOTE_PROXY_PORT};
+
+        let directory = tempfile::tempdir().unwrap();
+        let url = format!("sqlite://{}", directory.path().join("test.db").display());
+        let store = Store::connect(&url).await.unwrap();
+
+        let defaults = store.agent_window_settings().await.unwrap();
+        assert_eq!(defaults.mode, AgentWindowMode::Molten);
+        assert_eq!(
+            defaults.ssh_remote_proxy_port,
+            DEFAULT_SSH_REMOTE_PROXY_PORT
+        );
+        assert!(defaults.configured_ssh_hosts.is_empty());
+
+        assert!(store
+            .set_agent_window_settings(AgentWindowSettings {
+                mode: AgentWindowMode::Molten,
+                ssh_remote_proxy_port: 80,
+                configured_ssh_hosts: vec![],
+            })
+            .await
+            .is_err());
+
+        let saved = store
+            .set_agent_window_settings(AgentWindowSettings {
+                mode: AgentWindowMode::Glass,
+                ssh_remote_proxy_port: 18999,
+                configured_ssh_hosts: vec![
+                    " prod-b ".into(),
+                    "prod-a".into(),
+                    "PROD-A".into(),
+                    "".into(),
+                ],
+            })
+            .await
+            .unwrap();
+        assert_eq!(saved.mode, AgentWindowMode::Glass);
+        assert_eq!(saved.ssh_remote_proxy_port, 18999);
+        assert_eq!(saved.configured_ssh_hosts, vec!["prod-a", "prod-b"]);
+
+        let reloaded = Store::connect(&url)
+            .await
+            .unwrap()
+            .agent_window_settings()
+            .await
+            .unwrap();
+        assert_eq!(reloaded, saved);
     }
 }

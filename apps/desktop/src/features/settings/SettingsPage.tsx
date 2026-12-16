@@ -17,6 +17,7 @@ import { ExternalApiSettingsCard } from "./ExternalApiSettingsCard";
 import { ProxySettingsCard } from "./ProxySettingsCard";
 import { StorageSettingsCard } from "./StorageSettingsCard";
 import { TabSettingsCard } from "./TabSettingsCard";
+import { AgentWindowSettingsCard } from "./AgentWindowSettingsCard";
 import { ModelPricesCard } from "../calls/ModelPricesCard";
 import { Button } from "../../shared/ui/Button";
 import { FormField, TextInput } from "../../shared/ui/FormControls";
@@ -282,6 +283,7 @@ export function SettingsPage() {
       <ExternalApiSettingsCard />
       <ProxySettingsCard settings={outboundProxy} draft={proxyDraft} editing={editingProxy} saving={savingProxy} onDraftChange={setProxyDraft} onEdit={editProxy} onCancel={cancelProxyEdit} onSave={() => void saveProxy()} />
       <TabSettingsCard settings={tabSettings} draft={tabDraft} editing={editingTab} saving={savingTab} onDraftChange={setTabDraft} onEdit={editTab} onCancel={cancelTabEdit} onSave={() => void saveTab()} />
+      <AgentWindowSettingsCard />
       <VisionSettingsCard />
       <BrowserDevToolsCard />
       <LocalRunSettingsCard />

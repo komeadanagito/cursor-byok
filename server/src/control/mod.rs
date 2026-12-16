@@ -146,6 +146,14 @@ pub fn api_router(service: ControlService) -> Router {
         .route("/__byok-api__/api/settings/cache-warmup", get(settings::get_cache_warmup).put(settings::update_cache_warmup))
         .route("/__byok-api__/api/settings/minimal-mode", get(settings::get_minimal_mode).put(settings::update_minimal_mode))
         .route("/__byok-api__/api/settings/local-run", get(settings::get_local_run).put(settings::update_local_run))
+        .route(
+            "/__byok-api__/api/settings/agent-window",
+            get(settings::get_agent_window).put(settings::update_agent_window),
+        )
+        .route(
+            "/__byok-api__/api/settings/agent-window/ssh/setup",
+            post(settings::setup_agent_window_ssh).delete(settings::remove_agent_window_ssh),
+        )
         .route("/__byok-api__/api/models/discover", post(models::discover))
         .route(
             "/__byok-api__/api/models/import-v0049",

@@ -797,6 +797,24 @@ export interface LocalRunSettingsView {
   known_ssh_hosts: string[];
 }
 
+export type AgentWindowMode = "molten" | "glass";
+
+export interface AgentWindowSettingsView {
+  mode: AgentWindowMode;
+  ssh_remote_proxy_port: number;
+  local_proxy_port: number | null;
+  ca_ready: boolean;
+  configured_ssh_hosts: string[];
+  known_ssh_hosts: string[];
+  manual_setup_snippet: string | null;
+}
+
+export interface AgentWindowSshActionResult {
+  settings: AgentWindowSettingsView;
+  remote_applied: boolean;
+  manual_snippet: string | null;
+}
+
 export interface MinimalModeSettings {
   enabled: boolean;
 }
@@ -962,6 +980,13 @@ export const api = {
   setCacheWarmupSettings: (settings: CacheWarmupSettings) => request<CacheWarmupSettings>("/settings/cache-warmup", { method: "PUT", body: JSON.stringify(settings) }),
   localRunSettings: () => request<LocalRunSettingsView>("/settings/local-run"),
   setLocalRunSettings: (settings: { auto_allow_ssh_hosts: string[] }) => request<LocalRunSettingsView>("/settings/local-run", { method: "PUT", body: JSON.stringify(settings) }),
+  agentWindowSettings: () => request<AgentWindowSettingsView>("/settings/agent-window"),
+  setAgentWindowSettings: (settings: { mode: AgentWindowMode; ssh_remote_proxy_port: number }) =>
+    request<AgentWindowSettingsView>("/settings/agent-window", { method: "PUT", body: JSON.stringify(settings) }),
+  setupAgentWindowSsh: (input: { host: string; local_only?: boolean }) =>
+    request<AgentWindowSshActionResult>("/settings/agent-window/ssh/setup", { method: "POST", body: JSON.stringify(input) }),
+  removeAgentWindowSsh: (input: { host: string }) =>
+    request<AgentWindowSshActionResult>("/settings/agent-window/ssh/setup", { method: "DELETE", body: JSON.stringify(input) }),
   proxySettings: () => request<ProxySettings>("/settings/proxy"),
   setProxySettings: (settings: ProxySettingsInput) => request<ProxySettings>("/settings/proxy", { method: "PUT", body: JSON.stringify(settings) }),
   tabSettings: () => request<TabSettings>("/settings/tab"),

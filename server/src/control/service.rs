@@ -1042,6 +1042,104 @@ impl ControlService {
         self.store.set_local_run_settings(settings).await
     }
 
+    pub async fn agent_window_settings(&self) -> Result<crate::store::AgentWindowSettings> {
+        self.store.agent_window_settings().await
+    }
+
+    pub async fn set_agent_window_settings(
+        &self,
+        mode: crate::store::AgentWindowMode,
+        ssh_remote_proxy_port: u16,
+    ) -> Result<crate::store::AgentWindowSettings> {
+        let mut current = self.store.agent_window_settings().await?;
+        current.mode = mode;
+        current.ssh_remote_proxy_port = ssh_remote_proxy_port;
+        let saved = self.store.set_agent_window_settings(current).await?;
+        if self.store.cursor_takeover_enabled().await.unwrap_or(false) {
+            self.cursor_harness.sync_agent_window_mode().await;
+            if let Some(local_port) = self.active_or_saved_proxy_port().await {
+                if let Err(error) = crate::local_app::ssh_molten::sync_local_ssh_config_ports(
+                    &saved.configured_ssh_hosts,
+                    saved.ssh_remote_proxy_port,
+                    local_port,
+                ) {
+                    tracing::warn!(%error, "failed to sync local SSH RemoteForward ports");
+                }
+            }
+        }
+        Ok(saved)
+    }
+
+    pub async fn active_or_saved_proxy_port(&self) -> Option<u16> {
+        if let Some(port) = self.cursor_harness.proxy_port().await {
+            if port > 0 {
+                return Some(port);
+            }
+        }
+        self.store
+            .port_settings()
+            .await
+            .ok()
+            .map(|ports| ports.proxy_port)
+            .filter(|&port| port > 0)
+    }
+
+    pub async fn setup_agent_window_ssh(
+        &self,
+        host: &str,
+        local_only: bool,
+    ) -> Result<(crate::store::AgentWindowSettings, bool, Option<String>)> {
+        let host = crate::local_app::ssh_molten::validate_ssh_host(host)?;
+        let mut settings = self.store.agent_window_settings().await?;
+        let local_port = self.active_or_saved_proxy_port().await.ok_or_else(|| {
+            Error::Config(
+                "enable Cursor takeover or configure a non-zero proxy port before setting up SSH"
+                    .into(),
+            )
+        })?;
+        let ca_pem = self.cursor_harness.ca_cert_pem()?;
+        let remote_applied = if local_only {
+            crate::local_app::ssh_molten::upsert_local_ssh_config(
+                &host,
+                settings.ssh_remote_proxy_port,
+                local_port,
+            )?;
+            false
+        } else {
+            crate::local_app::ssh_molten::setup_host(
+                &host,
+                &ca_pem,
+                settings.ssh_remote_proxy_port,
+                local_port,
+            )
+            .await?;
+            true
+        };
+        settings.configured_ssh_hosts.push(host.clone());
+        let saved = self.store.set_agent_window_settings(settings).await?;
+        let manual_snippet = Some(crate::local_app::ssh_molten::build_manual_setup_snippet(
+            &host,
+            &ca_pem,
+            saved.ssh_remote_proxy_port,
+            local_port,
+        ));
+        Ok((saved, remote_applied, manual_snippet))
+    }
+
+    pub async fn remove_agent_window_ssh(
+        &self,
+        host: &str,
+    ) -> Result<(crate::store::AgentWindowSettings, bool)> {
+        let host = crate::local_app::ssh_molten::validate_ssh_host(host)?;
+        let remote_applied = crate::local_app::ssh_molten::remove_host(&host).await?;
+        let mut settings = self.store.agent_window_settings().await?;
+        settings
+            .configured_ssh_hosts
+            .retain(|entry| !entry.eq_ignore_ascii_case(&host));
+        let saved = self.store.set_agent_window_settings(settings).await?;
+        Ok((saved, remote_applied))
+    }
+
     pub async fn vision_settings(&self) -> Result<crate::store::VisionSettings> {
         self.store.vision_settings().await
     }
