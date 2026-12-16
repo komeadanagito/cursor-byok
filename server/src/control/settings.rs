@@ -8,9 +8,9 @@ use axum::{
 use serde::{Deserialize, Serialize};
 
 use crate::store::{
-    ClearStorageResult, CommitPromptLocale, CommitSettings, DesktopSettings, ExternalApiSettings,
-    LocalRunSettings, PortSettings, ProxySettings, ProxySettingsInput, StatisticsStorage,
-    StatisticsStorageScope, TabSettings,
+    AgentWindowMode, AgentWindowSettings, ClearStorageResult, CommitPromptLocale, CommitSettings,
+    DesktopSettings, ExternalApiSettings, LocalRunSettings, PortSettings, ProxySettings,
+    ProxySettingsInput, StatisticsStorage, StatisticsStorageScope, TabSettings,
 };
 
 use super::{ControlService, ObservabilitySettings};
@@ -217,6 +217,122 @@ pub async fn update_local_run(
     Ok(Json(LocalRunSettingsView {
         auto_allow_ssh_hosts: saved.auto_allow_ssh_hosts,
         known_ssh_hosts,
+    }))
+}
+
+#[derive(Serialize)]
+pub struct AgentWindowSettingsView {
+    pub mode: AgentWindowMode,
+    pub ssh_remote_proxy_port: u16,
+    pub local_proxy_port: Option<u16>,
+    pub ca_ready: bool,
+    pub configured_ssh_hosts: Vec<String>,
+    pub known_ssh_hosts: Vec<String>,
+    pub manual_setup_snippet: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct UpdateAgentWindowInput {
+    pub mode: AgentWindowMode,
+    pub ssh_remote_proxy_port: u16,
+}
+
+#[derive(Deserialize)]
+pub struct AgentWindowSshHostInput {
+    pub host: String,
+    #[serde(default)]
+    pub local_only: bool,
+}
+
+#[derive(Serialize)]
+pub struct AgentWindowSshActionResult {
+    pub settings: AgentWindowSettingsView,
+    pub remote_applied: bool,
+    pub manual_snippet: Option<String>,
+}
+
+async fn build_agent_window_view(
+    service: &ControlService,
+    settings: AgentWindowSettings,
+) -> AgentWindowSettingsView {
+    let mut configured = settings.configured_ssh_hosts;
+    for host in crate::local_app::ssh_molten::list_managed_hosts() {
+        if !configured
+            .iter()
+            .any(|existing| existing.eq_ignore_ascii_case(&host))
+        {
+            configured.push(host);
+        }
+    }
+    configured.sort();
+    let known_ssh_hosts = discover_ssh_hosts(&configured);
+    let local_proxy_port = service.active_or_saved_proxy_port().await;
+    let ca_pem = service.cursor_harness().ca_cert_pem().ok();
+    let ca_ready = ca_pem.is_some();
+    let manual_setup_snippet = match (ca_pem.as_deref(), local_proxy_port) {
+        (Some(pem), Some(local_port)) => {
+            Some(crate::local_app::ssh_molten::build_manual_setup_snippet(
+                known_ssh_hosts.first().map(String::as_str).unwrap_or(""),
+                pem,
+                settings.ssh_remote_proxy_port,
+                local_port,
+            ))
+        }
+        _ => None,
+    };
+    AgentWindowSettingsView {
+        mode: settings.mode,
+        ssh_remote_proxy_port: settings.ssh_remote_proxy_port,
+        local_proxy_port,
+        ca_ready,
+        configured_ssh_hosts: configured,
+        known_ssh_hosts,
+        manual_setup_snippet,
+    }
+}
+
+pub async fn get_agent_window(
+    State(service): State<ControlService>,
+) -> Result<Json<AgentWindowSettingsView>> {
+    let settings = service.agent_window_settings().await?;
+    Ok(Json(build_agent_window_view(&service, settings).await))
+}
+
+pub async fn update_agent_window(
+    State(service): State<ControlService>,
+    Json(input): Json<UpdateAgentWindowInput>,
+) -> Result<Json<AgentWindowSettingsView>> {
+    let saved = service
+        .set_agent_window_settings(input.mode, input.ssh_remote_proxy_port)
+        .await?;
+    Ok(Json(build_agent_window_view(&service, saved).await))
+}
+
+pub async fn setup_agent_window_ssh(
+    State(service): State<ControlService>,
+    Json(input): Json<AgentWindowSshHostInput>,
+) -> Result<Json<AgentWindowSshActionResult>> {
+    let (saved, remote_applied, manual_snippet) = service
+        .setup_agent_window_ssh(&input.host, input.local_only)
+        .await?;
+    let view = build_agent_window_view(&service, saved).await;
+    Ok(Json(AgentWindowSshActionResult {
+        settings: view,
+        remote_applied,
+        manual_snippet,
+    }))
+}
+
+pub async fn remove_agent_window_ssh(
+    State(service): State<ControlService>,
+    Json(input): Json<AgentWindowSshHostInput>,
+) -> Result<Json<AgentWindowSshActionResult>> {
+    let (saved, remote_applied) = service.remove_agent_window_ssh(&input.host).await?;
+    let view = build_agent_window_view(&service, saved).await;
+    Ok(Json(AgentWindowSshActionResult {
+        settings: view,
+        remote_applied,
+        manual_snippet: None,
     }))
 }
 

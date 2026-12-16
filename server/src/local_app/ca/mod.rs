@@ -78,6 +78,14 @@ impl CaManager {
         })
     }
 
+    pub fn read_cert_pem(&self) -> Result<String> {
+        fs::read_to_string(self.cert_path()).map_err(|error| {
+            Error::Config(format!(
+                "local CA certificate is unavailable (initialize and trust CA first): {error}"
+            ))
+        })
+    }
+
     pub fn install_command(&self) -> Option<String> {
         let path = self.cert_path().to_string_lossy().replace('\'', "'\\''");
         match std::env::consts::OS {

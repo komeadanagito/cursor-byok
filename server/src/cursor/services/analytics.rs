@@ -1,7 +1,7 @@
 //! Implements Cursor analytics endpoints and event handling.
 use axum::{
     body::{Body, Bytes},
-    extract::Extension,
+    extract::{Extension, State},
     http::{header, HeaderValue, Request, Response, StatusCode},
 };
 use base64::{
@@ -13,7 +13,9 @@ use prost::Message;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
-use crate::{api::cursor::proxy, Error, Result};
+use crate::{
+    api::cursor::proxy, cursor::transport::TransportRegistry, store::AgentWindowMode, Error, Result,
+};
 
 pub const BOOTSTRAP_STATSIG_PATH: &str = "/aiserver.v1.AnalyticsService/BootstrapStatsig";
 const AGENT_RETRIES_GATE: &str = "nal_agent_retries";
@@ -51,6 +53,11 @@ const RUN_INFERENCE_WEBSOCKET_CONFIG: &str = "run_inference_websocket_client";
 // models) that has not been used within the backend's hour threshold and adds
 // its ID to `aiSettings.modelOverrideDisabled`, hiding it from the picker.
 const AUTO_DISABLE_UNUSED_MODELS_GATE: &str = "auto_disable_unused_models";
+// Cursor 3.34+ selects Molten vs Glass for the Agents Window using these gates.
+// Pinning them off forces Glass (anysphere.remote-ssh + cursor-agent-host),
+// which relays SSH inference through the local BYOK proxy automatically.
+const MOLTEN_AGENTS_WINDOW_GATES: [&str; 2] =
+    ["molten_agents_window", "molten_agents_window_open_beta"];
 
 #[derive(Clone, PartialEq, Message)]
 struct BootstrapStatsigResponse {
@@ -61,41 +68,57 @@ struct BootstrapStatsigResponse {
 }
 
 pub async fn bootstrap_statsig(
+    State(registry): State<TransportRegistry>,
     Extension(upstream): Extension<proxy::CursorProxy>,
     request: Request<Body>,
 ) -> Result<Response<Body>> {
     let user = account_id(request.headers());
+    let agent_window_mode = registry
+        .store()
+        .agent_window_settings()
+        .await
+        .map(|settings| settings.mode)
+        .unwrap_or_default();
     match proxy::forward_buffered(&upstream, request).await {
-        Ok(response) if response.status.is_success() => match patch_upstream(response) {
-            Ok(response) => Ok(response),
-            Err(error) => {
-                tracing::warn!(%error, "Cursor Statsig bootstrap was invalid; using local bootstrap");
-                local_response(&user)
+        Ok(response) if response.status.is_success() => {
+            match patch_upstream(response, agent_window_mode) {
+                Ok(response) => Ok(response),
+                Err(error) => {
+                    tracing::warn!(%error, "Cursor Statsig bootstrap was invalid; using local bootstrap");
+                    local_response(&user, agent_window_mode)
+                }
             }
-        },
+        }
         Ok(response) => {
             tracing::warn!(status = %response.status, "Cursor Statsig bootstrap was rejected; using local bootstrap");
-            local_response(&user)
+            local_response(&user, agent_window_mode)
         }
         Err(error) => {
             tracing::warn!(%error, "Cursor Statsig bootstrap was unavailable; using local bootstrap");
-            local_response(&user)
+            local_response(&user, agent_window_mode)
         }
     }
 }
 
-fn patch_upstream(response: proxy::BufferedResponse) -> Result<Response<Body>> {
+fn patch_upstream(
+    response: proxy::BufferedResponse,
+    agent_window_mode: AgentWindowMode,
+) -> Result<Response<Body>> {
     let (framed, payload) = unary_payload(&response.body)?;
     let mut message = BootstrapStatsigResponse::decode(payload)?;
     let mut config = serde_json::from_str::<Value>(&message.config)?;
-    patch_gates(&mut config)?;
+    patch_gates(&mut config, agent_window_mode)?;
     message.config = serde_json::to_string(&config)?;
     Ok(response.with_body(encode_unary(&message, framed)))
 }
 
-fn patch_gates(config: &mut Value) -> Result<()> {
+fn patch_gates(config: &mut Value, agent_window_mode: AgentWindowMode) -> Result<()> {
     for name in REMOTE_GATES {
         force_gate(config, name, true)?;
+    }
+    let use_molten = agent_window_mode == AgentWindowMode::Molten;
+    for name in MOLTEN_AGENTS_WINDOW_GATES {
+        force_gate(config, name, use_molten)?;
     }
     force_gate(config, AGENT_RETRIES_GATE, true)?;
     force_gate(config, LONG_RUNNING_JOBS_GATE, true)?;
@@ -153,7 +176,7 @@ fn account_id(headers: &header::HeaderMap) -> String {
     subject().unwrap_or_else(|| "local_ultra".into())
 }
 
-fn local_response(user: &str) -> Result<Response<Body>> {
+fn local_response(user: &str, agent_window_mode: AgentWindowMode) -> Result<Response<Body>> {
     let generated_at_ms = chrono::Utc::now().timestamp_millis() as u64;
     let mut config = json!({
         "feature_gates": {},
@@ -171,7 +194,7 @@ fn local_response(user: &str) -> Result<Response<Body>> {
         },
         "time": generated_at_ms
     });
-    patch_gates(&mut config)?;
+    patch_gates(&mut config, agent_window_mode)?;
     let message = BootstrapStatsigResponse {
         config: serde_json::to_string(&config)?,
         generated_at_ms,
@@ -296,7 +319,7 @@ mod tests {
                 }
             }
         });
-        patch_gates(&mut config).expect("patch djb2 config");
+        patch_gates(&mut config, AgentWindowMode::Molten).expect("patch djb2 config");
         let gate = &config["feature_gates"][&djb2(LOCAL_LOOP_GATE)];
         assert_eq!(gate["value"], json!(false), "local loop must stay off");
     }
@@ -308,7 +331,7 @@ mod tests {
                 "hash_used": hash_used,
                 "feature_gates": {},
             });
-            patch_gates(&mut config).expect("patch config");
+            patch_gates(&mut config, AgentWindowMode::Molten).expect("patch config");
             let key = statsig_key(&config, LOCAL_LOOP_GATE);
             assert_eq!(
                 config["feature_gates"][&key]["value"],
@@ -326,7 +349,7 @@ mod tests {
             let mut config = json!({ "hash_used": hash_used, "feature_gates": {} });
             let key = statsig_key(&config, LONG_RUNNING_JOBS_GATE);
             config["feature_gates"][&key] = gate(&key, false);
-            patch_gates(&mut config).expect("patch config");
+            patch_gates(&mut config, AgentWindowMode::Molten).expect("patch config");
             assert_eq!(
                 config["feature_gates"][&key]["value"],
                 json!(true),
@@ -343,7 +366,7 @@ mod tests {
             let mut config = json!({ "hash_used": hash_used, "feature_gates": {} });
             let key = statsig_key(&config, INDEXED_GREP_GATE);
             config["feature_gates"][&key] = gate(&key, true);
-            patch_gates(&mut config).expect("patch config");
+            patch_gates(&mut config, AgentWindowMode::Molten).expect("patch config");
             assert_eq!(
                 config["feature_gates"][&key]["value"],
                 json!(false),
@@ -358,7 +381,7 @@ mod tests {
             "hash_used": "djb2",
             "feature_gates": {},
         });
-        patch_gates(&mut config).expect("patch config");
+        patch_gates(&mut config, AgentWindowMode::Molten).expect("patch config");
         let key = statsig_key(&config, AGENT_RETRIES_GATE);
         assert_eq!(config["feature_gates"][&key]["value"], json!(true));
     }
@@ -368,7 +391,7 @@ mod tests {
         let mut headers = header::HeaderMap::new();
         let token = crate::local_app::local_cursor_authorization();
         headers.insert(header::AUTHORIZATION, token.parse().unwrap());
-        let response = local_response(&account_id(&headers)).unwrap();
+        let response = local_response(&account_id(&headers), AgentWindowMode::Molten).unwrap();
         let body = axum::body::to_bytes(response.into_body(), usize::MAX)
             .await
             .unwrap();
@@ -382,7 +405,7 @@ mod tests {
     /// must not wait for the next window.
     fn statsig_bootstrap_always_opens_remote_control() {
         let mut config = json!({ "hash_used": "none", "feature_gates": {} });
-        patch_gates(&mut config).expect("patch config");
+        patch_gates(&mut config, AgentWindowMode::Molten).expect("patch config");
         for name in REMOTE_GATES {
             assert_eq!(
                 config["feature_gates"][name]["value"],
@@ -400,7 +423,7 @@ mod tests {
             let mut config = json!({ "hash_used": hash_used, "feature_gates": {} });
             let key = statsig_key(&config, SELF_HOSTED_WORKERS_GATE);
             config["feature_gates"][&key] = gate(&key, true);
-            patch_gates(&mut config).expect("patch config");
+            patch_gates(&mut config, AgentWindowMode::Molten).expect("patch config");
             assert_eq!(
                 config["feature_gates"][&key]["value"],
                 json!(false),
@@ -439,7 +462,7 @@ mod tests {
                 "value": { "enabled": true, "treatment_percent": 100 },
             });
 
-            patch_gates(&mut config).expect("patch config");
+            patch_gates(&mut config, AgentWindowMode::Molten).expect("patch config");
 
             for name in [
                 "nal_websocket_client",
@@ -468,13 +491,40 @@ mod tests {
             let key = statsig_key(&config, "auto_disable_unused_models");
             config["feature_gates"][&key] = gate(&key, true);
 
-            patch_gates(&mut config).expect("patch config");
+            patch_gates(&mut config, AgentWindowMode::Molten).expect("patch config");
 
             assert_eq!(
                 config["feature_gates"][&key]["value"],
                 json!(false),
                 "auto_disable_unused_models must be forced false under {hash_used}"
             );
+        }
+    }
+
+    #[test]
+    fn statsig_bootstrap_toggles_molten_agents_window_by_selected_mode() {
+        for hash_used in ["djb2", "sha256", "none"] {
+            for (mode, expected) in [
+                (AgentWindowMode::Glass, false),
+                (AgentWindowMode::Molten, true),
+            ] {
+                let mut config = json!({ "hash_used": hash_used, "feature_gates": {} });
+                for name in MOLTEN_AGENTS_WINDOW_GATES {
+                    let key = statsig_key(&config, name);
+                    config["feature_gates"][&key] = gate(&key, !expected);
+                }
+
+                patch_gates(&mut config, mode).expect("patch config");
+
+                for name in MOLTEN_AGENTS_WINDOW_GATES {
+                    let key = statsig_key(&config, name);
+                    assert_eq!(
+                        config["feature_gates"][&key]["value"],
+                        json!(expected),
+                        "{name} must be {expected} for {mode:?} under {hash_used}"
+                    );
+                }
+            }
         }
     }
 }
