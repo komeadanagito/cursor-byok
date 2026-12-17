@@ -29,17 +29,31 @@ pub const DEFAULT_RELEASE_URL: &str =
 /// inside the .app bundle on macOS, registers a `cursor` shim in ~/.local/bin or
 /// the install prefix on Linux, and installs `cursor.cmd` under
 /// %LOCALAPPDATA%\Programs\Cursor\resources\app\bin on Windows.
+#[cfg(any(target_os = "macos", test))]
+fn macos_cli_candidates(app_dirs: &[PathBuf]) -> Vec<PathBuf> {
+    let mut candidates = Vec::new();
+    for dir in app_dirs {
+        candidates.push(dir.join("Grok Build.app/Contents/Resources/app/bin/grok-build"));
+        candidates.push(dir.join("Grok Build.app/Contents/Resources/app/bin/cursor"));
+        candidates.push(dir.join("Cursor.app/Contents/Resources/app/bin/cursor"));
+    }
+    candidates
+}
+
 fn cli_candidates() -> Vec<PathBuf> {
     let mut candidates = Vec::new();
     #[cfg(target_os = "macos")]
     {
-        candidates.push("/Applications/Cursor.app/Contents/Resources/app/bin/cursor".into());
+        let mut app_dirs = vec![PathBuf::from("/Applications")];
         if let Some(home) = dirs::home_dir() {
-            candidates.push(home.join("Applications/Cursor.app/Contents/Resources/app/bin/cursor"));
+            app_dirs.push(home.join("Applications"));
         }
+        candidates.extend(macos_cli_candidates(&app_dirs));
     }
     #[cfg(target_os = "windows")]
     if let Ok(local) = std::env::var("LOCALAPPDATA") {
+        candidates
+            .push(PathBuf::from(&local).join("Programs/Grok Build/resources/app/bin/cursor.cmd"));
         candidates.push(PathBuf::from(&local).join("Programs/Cursor/resources/app/bin/cursor.cmd"));
     }
     for entry in std::env::var_os("PATH")
@@ -52,7 +66,10 @@ fn cli_candidates() -> Vec<PathBuf> {
             candidates.push(entry.join("cursor.exe"));
         }
         #[cfg(not(target_os = "windows"))]
-        candidates.push(entry.join("cursor"));
+        {
+            candidates.push(entry.join("grok-build"));
+            candidates.push(entry.join("cursor"));
+        }
     }
     candidates
 }
@@ -662,5 +679,19 @@ mod tests {
             Some(sha.as_str())
         );
         assert_eq!(parse_sha256(b"garbage"), None);
+    }
+
+    #[test]
+    fn macos_cli_candidates_include_grok_build_and_cursor_bundles() {
+        let candidates = macos_cli_candidates(&[PathBuf::from("/Applications")]);
+        assert!(candidates.contains(&PathBuf::from(
+            "/Applications/Grok Build.app/Contents/Resources/app/bin/grok-build"
+        )));
+        assert!(candidates.contains(&PathBuf::from(
+            "/Applications/Grok Build.app/Contents/Resources/app/bin/cursor"
+        )));
+        assert!(candidates.contains(&PathBuf::from(
+            "/Applications/Cursor.app/Contents/Resources/app/bin/cursor"
+        )));
     }
 }
