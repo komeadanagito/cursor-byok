@@ -515,13 +515,19 @@ fn find_zed_binary() -> Option<PathBuf> {
     }
     #[cfg(target_os = "macos")]
     {
-        for abs in [
-            "/Applications/Zed.app/Contents/MacOS/zed",
-            "/Applications/Zed Preview.app/Contents/MacOS/zed",
-        ] {
-            let candidate = PathBuf::from(abs);
-            if candidate.is_file() {
-                return Some(candidate);
+        let mut app_dirs = vec![PathBuf::from("/Applications")];
+        if let Some(home) = dirs::home_dir() {
+            app_dirs.push(home.join("Applications"));
+        }
+        for dir in app_dirs {
+            for rel in [
+                "Zed.app/Contents/MacOS/zed",
+                "Zed Preview.app/Contents/MacOS/zed",
+            ] {
+                let candidate = dir.join(rel);
+                if candidate.is_file() {
+                    return Some(candidate);
+                }
             }
         }
     }
@@ -549,13 +555,19 @@ fn find_delta_binary() -> Option<PathBuf> {
     }
     #[cfg(target_os = "macos")]
     {
-        for abs in [
-            "/Applications/Delta.app/Contents/MacOS/delta",
-            "/Applications/Delta.app/Contents/MacOS/Delta",
-        ] {
-            let candidate = PathBuf::from(abs);
-            if candidate.is_file() {
-                return Some(candidate);
+        let mut app_dirs = vec![PathBuf::from("/Applications")];
+        if let Some(home) = dirs::home_dir() {
+            app_dirs.push(home.join("Applications"));
+        }
+        for dir in app_dirs {
+            for rel in [
+                "Delta.app/Contents/MacOS/delta",
+                "Delta.app/Contents/MacOS/Delta",
+            ] {
+                let candidate = dir.join(rel);
+                if candidate.is_file() {
+                    return Some(candidate);
+                }
             }
         }
     }

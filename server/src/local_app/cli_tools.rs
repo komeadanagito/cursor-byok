@@ -67,18 +67,42 @@ pub fn resolve_executable(name_or_path: &str) -> Option<PathBuf> {
     if candidate.components().count() > 1 || candidate.is_absolute() {
         return candidate.is_file().then(|| candidate.to_path_buf());
     }
-    let path_var = std::env::var_os("PATH")?;
+    let mut dirs = std::env::var_os("PATH")
+        .map(|path_var| std::env::split_paths(&path_var).collect::<Vec<_>>())
+        .unwrap_or_default();
+    // Finder/Dock-launched macOS bundles inherit a minimal PATH without Homebrew or user bins.
+    #[cfg(target_os = "macos")]
+    {
+        for extra in ["/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin"] {
+            dirs.push(PathBuf::from(extra));
+        }
+        if let Some(home) = dirs::home_dir() {
+            for rel in [
+                ".local/bin",
+                ".npm-global/bin",
+                ".bun/bin",
+                ".volta/bin",
+                ".cargo/bin",
+            ] {
+                dirs.push(home.join(rel));
+            }
+        }
+    }
+    resolve_executable_in_dirs(name_or_path, &dirs)
+}
+
+fn resolve_executable_in_dirs(name: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
     #[cfg(windows)]
     let exts: &[&str] = &[".exe", ".cmd", ".bat", ".ps1", ""];
     #[cfg(not(windows))]
     let exts: &[&str] = &[""];
 
-    for dir in std::env::split_paths(&path_var) {
+    for dir in dirs {
         for ext in exts {
             let file = if ext.is_empty() {
-                dir.join(name_or_path)
+                dir.join(name)
             } else {
-                dir.join(format!("{name_or_path}{ext}"))
+                dir.join(format!("{name}{ext}"))
             };
             if file.is_file() {
                 return Some(file);
@@ -155,15 +179,31 @@ fn find_agy_executable_in(home: &Path) -> Option<PathBuf> {
     None
 }
 
+#[cfg(any(target_os = "macos", test))]
+fn find_cursor_install_in_macos_dirs(app_dirs: &[PathBuf]) -> Option<(PathBuf, Option<PathBuf>)> {
+    for dir in app_dirs {
+        for name in ["Grok Build.app", "Cursor.app"] {
+            let app = dir.join(name);
+            let pkg = app.join("Contents/Resources/app/package.json");
+            if app.is_dir() || pkg.is_file() {
+                return Some((app, pkg.is_file().then_some(pkg)));
+            }
+        }
+    }
+    None
+}
+
 fn find_cursor_install() -> Option<(PathBuf, Option<PathBuf>)> {
-    if let Some(exe) = resolve_executable("cursor") {
-        // e.g. D:\cursor\resources\app\bin\cursor.cmd -> D:\cursor\resources\app\package.json
-        let pkg = exe
-            .parent()
-            .and_then(Path::parent)
-            .map(|p| p.join("package.json"))
-            .filter(|p| p.is_file());
-        return Some((exe, pkg));
+    for name in ["grok-build", "cursor"] {
+        if let Some(exe) = resolve_executable(name) {
+            // e.g. D:\cursor\resources\app\bin\cursor.cmd -> D:\cursor\resources\app\package.json
+            let pkg = exe
+                .parent()
+                .and_then(Path::parent)
+                .map(|p| p.join("package.json"))
+                .filter(|p| p.is_file());
+            return Some((exe, pkg));
+        }
     }
     #[cfg(windows)]
     {
@@ -192,15 +232,12 @@ fn find_cursor_install() -> Option<(PathBuf, Option<PathBuf>)> {
     }
     #[cfg(target_os = "macos")]
     {
-        let mut bases = vec![PathBuf::from("/Applications/Cursor.app")];
+        let mut app_dirs = vec![PathBuf::from("/Applications")];
         if let Some(home) = dirs::home_dir() {
-            bases.push(home.join("Applications/Cursor.app"));
+            app_dirs.push(home.join("Applications"));
         }
-        for app in bases {
-            let pkg = app.join("Contents/Resources/app/package.json");
-            if app.is_dir() || pkg.is_file() {
-                return Some((app, pkg.is_file().then_some(pkg)));
-            }
+        if let Some(found) = find_cursor_install_in_macos_dirs(&app_dirs) {
+            return Some(found);
         }
     }
     #[cfg(target_os = "linux")]
@@ -519,6 +556,20 @@ fn find_zed_install_in(base: &Path) -> Option<(PathBuf, Option<PathBuf>)> {
     }
 }
 
+#[cfg(any(target_os = "macos", test))]
+fn find_zed_install_in_macos_dirs(app_dirs: &[PathBuf]) -> Option<(PathBuf, Option<PathBuf>)> {
+    for dir in app_dirs {
+        for name in ["Zed.app", "Zed Preview.app"] {
+            let app = dir.join(name);
+            if app.is_dir() {
+                let cli = app.join("Contents/MacOS/cli");
+                return Some((app, cli.is_file().then_some(cli)));
+            }
+        }
+    }
+    None
+}
+
 fn find_zed_install() -> Option<(PathBuf, Option<PathBuf>)> {
     if let Some(exe) = resolve_executable("zed") {
         return Some((exe.clone(), Some(exe)));
@@ -542,15 +593,12 @@ fn find_zed_install() -> Option<(PathBuf, Option<PathBuf>)> {
     }
     #[cfg(target_os = "macos")]
     {
-        let mut bases = vec![PathBuf::from("/Applications/Zed.app")];
+        let mut app_dirs = vec![PathBuf::from("/Applications")];
         if let Some(home) = dirs::home_dir() {
-            bases.push(home.join("Applications/Zed.app"));
+            app_dirs.push(home.join("Applications"));
         }
-        for app in bases {
-            if app.is_dir() {
-                let cli = app.join("Contents/MacOS/cli");
-                return Some((app, cli.is_file().then_some(cli)));
-            }
+        if let Some(found) = find_zed_install_in_macos_dirs(&app_dirs) {
+            return Some(found);
         }
     }
     #[cfg(target_os = "linux")]
@@ -570,10 +618,15 @@ fn find_zed_install() -> Option<(PathBuf, Option<PathBuf>)> {
 /// Requires an actual Delta desktop app bundle (`delta-app.exe` / `Delta.app`) so a standalone
 /// `git-delta` syntax-highlighting binary on PATH is never misidentified as Zed Industries Delta.
 fn find_delta_install_in(base: &Path) -> Option<(PathBuf, Option<PathBuf>)> {
-    let app = ["delta-app.exe", "Delta.exe", "Contents/MacOS/Delta"]
-        .iter()
-        .map(|rel| base.join(rel))
-        .find(|p| p.is_file())?;
+    let app = [
+        "delta-app.exe",
+        "Delta.exe",
+        "Contents/MacOS/delta",
+        "Contents/MacOS/Delta",
+    ]
+    .iter()
+    .map(|rel| base.join(rel))
+    .find(|p| p.is_file())?;
     let cli = ["bin/delta.exe", "bin/delta", "Contents/MacOS/cli"]
         .iter()
         .map(|rel| base.join(rel))
@@ -994,6 +1047,73 @@ mod tests {
         assert_eq!(
             find_delta_install_in(real_delta.path()),
             Some((app_exe, Some(cli_exe)))
+        );
+    }
+
+    #[test]
+    fn delta_install_locator_accepts_lowercase_macos_binary() {
+        let delta_app = tempfile::tempdir().unwrap();
+        let bin = delta_app
+            .path()
+            .join("Contents")
+            .join("MacOS")
+            .join("delta");
+        let cli = delta_app.path().join("Contents").join("MacOS").join("cli");
+        fs::create_dir_all(bin.parent().unwrap()).unwrap();
+        fs::write(&bin, b"").unwrap();
+        fs::write(&cli, b"").unwrap();
+
+        assert_eq!(
+            find_delta_install_in(delta_app.path()),
+            Some((bin, Some(cli)))
+        );
+    }
+
+    #[test]
+    fn macos_cursor_locator_detects_grok_build_app_bundle() {
+        let apps = tempfile::tempdir().unwrap();
+        let app = apps.path().join("Grok Build.app");
+        let pkg = app
+            .join("Contents")
+            .join("Resources")
+            .join("app")
+            .join("package.json");
+        fs::create_dir_all(pkg.parent().unwrap()).unwrap();
+        fs::write(&pkg, r#"{"version":"3.35.4"}"#).unwrap();
+
+        assert_eq!(
+            find_cursor_install_in_macos_dirs(&[apps.path().to_path_buf()]),
+            Some((app, Some(pkg)))
+        );
+    }
+
+    #[test]
+    fn macos_zed_locator_detects_zed_preview_app_bundle() {
+        let apps = tempfile::tempdir().unwrap();
+        let app = apps.path().join("Zed Preview.app");
+        let cli = app.join("Contents").join("MacOS").join("cli");
+        fs::create_dir_all(cli.parent().unwrap()).unwrap();
+        fs::write(&cli, b"").unwrap();
+
+        assert_eq!(
+            find_zed_install_in_macos_dirs(&[apps.path().to_path_buf()]),
+            Some((app, Some(cli)))
+        );
+    }
+
+    #[test]
+    fn executable_resolver_searches_fallback_dirs_when_primary_path_misses() {
+        let primary = tempfile::tempdir().unwrap();
+        let fallback = tempfile::tempdir().unwrap();
+        let bin = fallback.path().join("claude");
+        fs::write(&bin, b"").unwrap();
+
+        assert_eq!(
+            resolve_executable_in_dirs(
+                "claude",
+                &[primary.path().to_path_buf(), fallback.path().to_path_buf()]
+            ),
+            Some(bin)
         );
     }
 }
