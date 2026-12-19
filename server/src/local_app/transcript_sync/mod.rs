@@ -61,15 +61,15 @@ pub(super) fn file_mtime_ms(modified: Option<SystemTime>) -> i64 {
 /// Runs all local official-agent transcript syncers on a 2-second loop until `shutdown`.
 pub fn spawn(store: Store, shutdown: CancellationToken) {
     tokio::spawn(async move {
-        let mut antigravity = antigravity::AntigravitySync::default_brain_dir()
-            .map(antigravity::AntigravitySync::new);
+        let mut antigravity =
+            antigravity::AntigravitySync::new(antigravity::AntigravitySync::default_brain_dirs());
         let mut claude = claude::ClaudeSync::default_projects_dir().map(claude::ClaudeSync::new);
         let mut codex = codex::CodexSync::default_sessions_dir().map(codex::CodexSync::new);
         let mut zed = zed::ZedSync::new(zed::ZedSync::default_db_paths());
 
         run_tick(
             &store,
-            antigravity.as_mut(),
+            &mut antigravity,
             claude.as_mut(),
             codex.as_mut(),
             &mut zed,
@@ -85,7 +85,7 @@ pub fn spawn(store: Store, shutdown: CancellationToken) {
                 _ = ticker.tick() => {
                     run_tick(
                         &store,
-                        antigravity.as_mut(),
+                        &mut antigravity,
                         claude.as_mut(),
                         codex.as_mut(),
                         &mut zed,
@@ -99,15 +99,13 @@ pub fn spawn(store: Store, shutdown: CancellationToken) {
 
 async fn run_tick(
     store: &Store,
-    antigravity: Option<&mut antigravity::AntigravitySync>,
+    antigravity: &mut antigravity::AntigravitySync,
     claude: Option<&mut claude::ClaudeSync>,
     codex: Option<&mut codex::CodexSync>,
     zed: &mut zed::ZedSync,
 ) {
-    if let Some(sync) = antigravity {
-        if let Err(error) = sync.sync_once(store).await {
-            tracing::debug!(%error, "Antigravity transcript sync failed");
-        }
+    if let Err(error) = antigravity.sync_once(store).await {
+        tracing::debug!(%error, "Antigravity transcript sync failed");
     }
     if let Some(sync) = claude {
         if let Err(error) = sync.sync_once(store).await {
