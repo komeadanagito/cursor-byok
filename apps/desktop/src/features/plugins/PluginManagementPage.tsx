@@ -12,6 +12,7 @@ import { TooltipTrigger } from "../../shared/ui/TooltipTrigger";
 import { useMessage } from "../../shared/ui/message";
 import { TruncatedButton } from "../../shared/ui/TruncatedButton";
 import { PluginAddPanel, PluginSettingsPanel } from "./PluginResourcePanels";
+import { AcpEntry } from "./AcpEntry";
 import { MagpieEntry } from "./MagpieEntry";
 import { WorkspaceSearchEntry } from "./WorkspaceSearchEntry";
 import styles from "./PluginManagementPage.module.scss";
@@ -70,6 +71,7 @@ export function PluginManagementPage() {
     <div className={styles.pluginGrid}>
       <WorkspaceSearchEntry />
       <MagpieEntry />
+      <AcpEntry />
       {pluginRuntime?.state === "ready" && plugins.map((plugin) => (
         <PluginCard key={plugin.id} plugin={plugin} onOpen={(pluginId, mode) => setSelected({ pluginId, mode })} />
       ))}
@@ -78,7 +80,7 @@ export function PluginManagementPage() {
       <RuntimeGate status={pluginRuntime} starting={starting} onInitialize={() => void initialize()} />
     )}
   </>;
-  const estimatedHeight = Math.max(320, Math.ceil((plugins.length + 2) / 3) * 180);
+  const estimatedHeight = Math.max(320, Math.ceil((plugins.length + 3) / 3) * 180);
 
   return <>
     <PageContent

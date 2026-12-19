@@ -19,6 +19,7 @@ import { CursorModelEditor, emptyCursorModelDraft, type CursorModelDraft } from 
 import { CursorModelTestResult, type CursorModelTestState } from "./CursorModelTestResult";
 import styles from "./CursorSettings.module.scss";
 import { LegacyModelImport } from "./LegacyModelImport";
+import { AcpModelsModal } from "./AcpProvider";
 import { MagpieModelsModal } from "./MagpieProvider";
 
 export interface ModelWorkspaceProps {
@@ -61,6 +62,7 @@ export function ModelWorkspace({
   const [searchParams, setSearchParams] = useSearchParams();
   const message = useMessage();
   const [magpieOpen, setMagpieOpen] = useState(false);
+  const [acpOpen, setAcpOpen] = useState(false);
   const [draft, setDraft] = useState<CursorModelDraft | null>(null);
   const [editing, setEditing] = useState<Model | null>(null);
   const [modelOptions, setModelOptions] = useState<string[]>([]);
@@ -101,6 +103,12 @@ export function ModelWorkspace({
       setMagpieOpen(true);
       const next = new URLSearchParams(searchParams);
       next.delete("magpie");
+      setSearchParams(next, { replace: true });
+    }
+    if (searchParams.get("acp") === "1") {
+      setAcpOpen(true);
+      const next = new URLSearchParams(searchParams);
+      next.delete("acp");
       setSearchParams(next, { replace: true });
     }
   }, [searchParams, setSearchParams]);
@@ -391,6 +399,7 @@ export function ModelWorkspace({
           {canGroupByType && <button type="button" aria-pressed={grouping === "type"} onClick={() => setGrouping("type")}>{t("按类型")}</button>}
           <button type="button" disabled={busy || (!batchTesting && testingModelHashes.size > 0)} onClick={() => void (batchTesting ? cancelAllModelTests() : testAllModels())}>{batchTesting ? t("取消全部测试") : t("一键测试")}</button>
           <button type="button" onClick={() => setMagpieOpen(true)}>Magpie</button>
+          <button type="button" onClick={() => setAcpOpen(true)}>ACP</button>
         </div>}
       </div>
     </PageActions>
@@ -401,6 +410,7 @@ export function ModelWorkspace({
       {draft && <CursorModelEditor draft={draft} existingGroups={providerGroups} modelOptions={modelOptions} discovering={discovering} onChange={setDraft} onDiscover={discover} />}
     </Modal>
     <MagpieModelsModal open={magpieOpen} onClose={() => setMagpieOpen(false)} />
+    <AcpModelsModal open={acpOpen} onClose={() => setAcpOpen(false)} />
     <Modal open={settingsGroup !== null} title={t("分组设置")} busy={groupSettingsBusy || busy} onClose={() => setSettingsGroup(null)} onSubmit={() => void saveGroupSettings()} submitLabel={t("保存")}>
       {settingsGroup && <div className={styles.editor}>
         <FormField label={t("分组名称")} hint={t("应用于该分组下的全部模型，并作为 Grok Build 模型选择器中的徽章标签；清空则恢复显示服务器域名。")}>

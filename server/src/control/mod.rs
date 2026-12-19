@@ -1,4 +1,5 @@
 //! Exposes the local control API.
+mod acp;
 pub(crate) mod agents;
 mod browser_devtools;
 mod calls;
@@ -141,6 +142,9 @@ pub fn api_router(service: ControlService) -> Router {
         .route("/__byok-api__/api/providers/magpie",get(magpie::status).post(magpie::connect).delete(magpie::disconnect))
         .route("/__byok-api__/api/providers/magpie/selection",put(magpie::select))
         .route("/__byok-api__/api/providers/magpie/customize",put(magpie::customize))
+        .route("/__byok-api__/api/providers/acp",get(acp::status).post(acp::connect).delete(acp::disconnect))
+        .route("/__byok-api__/api/providers/acp/selection",put(acp::select))
+        .route("/__byok-api__/api/providers/acp/customize",put(acp::customize))
         .route("/__byok-api__/api/settings/vision", get(settings::get_vision).put(settings::update_vision))
         .route("/__byok-api__/api/settings/semantic-search", get(settings::get_semantic_search).put(settings::update_semantic_search))
         .route("/__byok-api__/api/settings/cache-warmup", get(settings::get_cache_warmup).put(settings::update_cache_warmup))

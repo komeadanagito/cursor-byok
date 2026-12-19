@@ -24,6 +24,8 @@ pub struct ProviderRouter {
     clients: crate::network::NetworkClients,
     request_timeout: Duration,
     stream_idle_timeout: Duration,
+    acp_pool: Option<Arc<super::acp::AcpPool>>,
+    acp_mcp: Option<super::acp::AcpMcpServer>,
 }
 
 impl ProviderRouter {
@@ -40,7 +42,19 @@ impl ProviderRouter {
             clients,
             request_timeout,
             stream_idle_timeout,
+            acp_pool: None,
+            acp_mcp: None,
         }
+    }
+
+    pub fn with_acp(
+        mut self,
+        pool: Arc<super::acp::AcpPool>,
+        mcp: Option<super::acp::AcpMcpServer>,
+    ) -> Self {
+        self.acp_pool = Some(pool);
+        self.acp_mcp = mcp;
+        self
     }
 }
 
@@ -55,12 +69,27 @@ impl Provider for ProviderRouter {
         let clients = self.clients.clone();
         let request_timeout = self.request_timeout;
         let stream_idle_timeout = self.stream_idle_timeout;
+        let acp_pool = self.acp_pool.clone();
+        let acp_mcp = self.acp_mcp.clone();
         Box::pin(try_stream! {
             let selected = invocation.request.model.model_id.clone();
             // 两条分支只负责装配 Recorder 与 Provider 流;
             // 事件消费(空闲超时看门狗、记录、错误规范化)对两者完全一致。
             let (recorder, _cancel_on_drop, mut stream): (CallRecorder, CancelOnDrop, ProviderStream) =
-                if selected.starts_with(ADAPTER_ID_PREFIX) {
+                if selected.starts_with(super::acp::PREFIX) {
+                    let mut routed = invocation.clone();
+                    let model = store.configured_model(&selected).await?.ok_or_else(|| Error::Provider(format!("unknown model: {selected}")))?;
+                    let pool = acp_pool.clone().ok_or_else(|| Error::Provider("Antigravity ACP pool is not configured".into()))?;
+                    let request_url = model.request_url()?;
+                    model.configure(&mut routed.request.model);
+                    routed.request.model.model_id = model.model_id.clone();
+                    let recorder = start_recorder(&store, &routed, &model.model_hash, &model.display_name, ProviderType::Plugin, &request_url, &model.model_id).await?;
+                    let guard = recorder.cancel_on_drop();
+                    let provider: Arc<dyn Provider> = Arc::new(NormalizedProvider::new(Arc::new(
+                        super::acp::AcpProvider::new(pool, acp_mcp.clone()).with_recorder(Some(recorder.clone())),
+                    )));
+                    (recorder, guard, provider.stream(routed, cancellation.clone()))
+                } else if selected.starts_with(ADAPTER_ID_PREFIX) {
                     // 插件模型与内置模型走完全相同的流程:资源选择与将来的
                     // 负载均衡都在插件 Provider 内部。
                     let plan = plugins.plan_model(&selected).await?;
