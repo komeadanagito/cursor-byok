@@ -1,17 +1,16 @@
 use std::collections::HashMap;
 use std::process::ExitCode;
 
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", test))]
+use std::io::{Cursor, Read};
+#[cfg(any(target_os = "windows", target_os = "macos", test))]
+use std::path::Path;
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 use std::{
     fs::{self, OpenOptions},
     io::Write,
     path::PathBuf,
     process::Command,
-};
-#[cfg(any(target_os = "windows", test))]
-use std::{
-    io::{Cursor, Read},
-    path::Path,
 };
 
 use serde::{Deserialize, Serialize};
@@ -69,11 +68,21 @@ pub(crate) async fn check_portable_update(
 ) -> Result<Option<PortableUpdateInfo>, String> {
     let update = latest_update(&app).await?;
     Ok(update.map(|update| PortableUpdateInfo {
-        can_install_in_app: cfg!(target_os = "windows") && update.windows_url.is_some(),
+        can_install_in_app: can_install_update_in_app(&update),
         version: update.version,
         release_url: update.release_url,
         notes: update.notes,
     }))
+}
+
+fn can_install_update_in_app(update: &ResolvedPortableUpdate) -> bool {
+    if cfg!(target_os = "windows") {
+        update.windows_url.is_some()
+    } else if cfg!(target_os = "macos") {
+        update.macos_url.is_some() && current_macos_app_bundle().is_some()
+    } else {
+        false
+    }
 }
 
 #[tauri::command]
@@ -124,10 +133,46 @@ pub(crate) async fn install_portable_update(
         app.exit(0);
         Ok(())
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
+    {
+        let update = latest_update(&app)
+            .await?
+            .ok_or_else(|| "the selected update is no longer available".to_string())?;
+        if update.version != expected_version {
+            return Err(format!(
+                "available update changed from {expected_version} to {}",
+                update.version
+            ));
+        }
+        let download_url = update
+            .macos_url
+            .ok_or_else(|| format!("update manifest does not include {}", macos_platform_key()))?;
+        let target_app = current_macos_app_bundle()
+            .ok_or_else(|| "current executable is not running inside a .app bundle".to_string())?;
+        ensure_target_writable(&target_app)
+            .map_err(|error| format!("the application directory is not writable: {error}"))?;
+
+        let bytes = download_update_bytes(&download_url).await?;
+        let pid = std::process::id();
+        let dmg_path =
+            std::env::temp_dir().join(format!("queryone-byok-update-{expected_version}-{pid}.dmg"));
+        let mount_dir =
+            std::env::temp_dir().join(format!("queryone-byok-mount-{expected_version}-{pid}"));
+        fs::write(&dmg_path, &bytes)
+            .map_err(|error| format!("failed to write downloaded DMG: {error}"))?;
+
+        spawn_macos_dmg_updater(&dmg_path, &mount_dir, &target_app, pid).map_err(|error| {
+            let _ = fs::remove_file(&dmg_path);
+            error
+        })?;
+
+        app.exit(0);
+        Ok(())
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
         let _ = (app, expected_version);
-        Err("in-app portable updates are only supported on Windows".into())
+        Err("in-app updates are only supported on Windows and macOS".into())
     }
 }
 
@@ -150,6 +195,7 @@ struct ResolvedPortableUpdate {
     release_url: String,
     notes: Option<String>,
     windows_url: Option<String>,
+    macos_url: Option<String>,
 }
 
 fn update_http_client() -> Result<reqwest::Client, String> {
@@ -163,6 +209,108 @@ fn update_http_client() -> Result<reqwest::Client, String> {
 fn release_page_url(version: &str) -> String {
     let clean = version.trim().trim_start_matches('v');
     format!("{RELEASES_BASE_URL}/v{clean}")
+}
+
+fn macos_platform_key() -> &'static str {
+    if cfg!(target_arch = "aarch64") {
+        "darwin-aarch64"
+    } else {
+        "darwin-x86_64"
+    }
+}
+
+fn current_macos_app_bundle() -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    {
+        let exe = std::env::current_exe().ok()?;
+        macos_app_bundle_from_exe(&exe)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        None
+    }
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn macos_app_bundle_from_exe(exe: &Path) -> Option<PathBuf> {
+    let contents = exe.parent()?.parent()?;
+    if contents.file_name()?.to_str()? != "Contents" {
+        return None;
+    }
+    let app = contents.parent()?;
+    if app.extension()?.to_str()? != "app" {
+        return None;
+    }
+    Some(app.to_path_buf())
+}
+
+#[cfg(target_os = "macos")]
+fn spawn_macos_dmg_updater(
+    dmg_path: &Path,
+    mount_dir: &Path,
+    target_app: &Path,
+    wait_pid: u32,
+) -> Result<(), String> {
+    let parent = target_app
+        .parent()
+        .ok_or_else(|| "target .app bundle has no parent directory".to_string())?;
+    let app_name = target_app
+        .file_name()
+        .ok_or_else(|| "target .app bundle has no file name".to_string())?;
+    let staged_app = parent.join(format!(".{}.update-{wait_pid}", app_name.to_string_lossy()));
+    let backup_app = parent.join(format!(".{}.backup-{wait_pid}", app_name.to_string_lossy()));
+    let script = r#"
+set -eu
+DMG="$1"
+MOUNT_DIR="$2"
+TARGET_APP="$3"
+STAGED_APP="$4"
+BACKUP_APP="$5"
+WAIT_PID="$6"
+
+cleanup() {
+  hdiutil detach "$MOUNT_DIR" -quiet >/dev/null 2>&1 || hdiutil detach "$MOUNT_DIR" -force -quiet >/dev/null 2>&1 || true
+  rm -rf "$MOUNT_DIR" "$DMG" "$STAGED_APP"
+}
+trap cleanup EXIT
+
+while kill -0 "$WAIT_PID" >/dev/null 2>&1; do
+  sleep 0.1
+done
+
+mkdir -p "$MOUNT_DIR"
+hdiutil attach -nobrowse -readonly -mountpoint "$MOUNT_DIR" "$DMG" >/dev/null
+
+SRC_APP=$(find "$MOUNT_DIR" -maxdepth 1 -name '*.app' -print -quit)
+if [ -z "$SRC_APP" ]; then
+  exit 1
+fi
+
+rm -rf "$STAGED_APP" "$BACKUP_APP"
+ditto "$SRC_APP" "$STAGED_APP"
+xattr -cr "$STAGED_APP" >/dev/null 2>&1 || true
+
+mv "$TARGET_APP" "$BACKUP_APP"
+if ! mv "$STAGED_APP" "$TARGET_APP"; then
+  mv "$BACKUP_APP" "$TARGET_APP" || true
+  exit 1
+fi
+rm -rf "$BACKUP_APP"
+open "$TARGET_APP"
+"#;
+    Command::new("/bin/sh")
+        .arg("-c")
+        .arg(script)
+        .arg("queryone-byok-updater")
+        .arg(dmg_path)
+        .arg(mount_dir)
+        .arg(target_app)
+        .arg(staged_app)
+        .arg(backup_app)
+        .arg(wait_pid.to_string())
+        .spawn()
+        .map_err(|error| format!("failed to launch macOS update helper: {error}"))?;
+    Ok(())
 }
 
 fn resolve_manifest_update(
@@ -182,12 +330,18 @@ fn resolve_manifest_update(
         .get("windows-x86_64")
         .map(|platform| platform.url.clone())
         .filter(|url| !url.trim().is_empty());
+    let macos_url = manifest
+        .platforms
+        .get(macos_platform_key())
+        .map(|platform| platform.url.clone())
+        .filter(|url| !url.trim().is_empty());
 
     Some(ResolvedPortableUpdate {
         release_url: release_page_url(&clean_version),
         version: clean_version,
         notes,
         windows_url,
+        macos_url,
     })
 }
 
@@ -207,7 +361,7 @@ async fn latest_update(app: &AppHandle) -> Result<Option<ResolvedPortableUpdate>
     Ok(resolve_manifest_update(&current, manifest))
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 async fn download_update_bytes(url: &str) -> Result<Vec<u8>, String> {
     let bytes = update_http_client()?
         .get(url)
@@ -297,7 +451,7 @@ async fn wait_for_replacement_start(
     result
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 fn ensure_target_writable(target: &Path) -> std::io::Result<()> {
     let parent = target
         .parent()
@@ -426,5 +580,34 @@ mod tests {
         let same_manifest: PortableManifest =
             serde_json::from_str(r#"{"version":"1.1.18","platforms":{}}"#).unwrap();
         assert!(resolve_manifest_update("1.1.18", same_manifest).is_none());
+    }
+
+    #[test]
+    fn resolves_macos_dmg_url_and_app_bundle_path() {
+        let key = macos_platform_key();
+        let raw = format!(
+            r#"{{
+                "version": "1.1.20",
+                "platforms": {{
+                    "{key}": {{
+                        "url": "https://github.com/komeadanagito/cursor-byok/releases/download/v1.1.20/QueryOne-Byok_1.1.20_aarch64.dmg"
+                    }}
+                }}
+            }}"#
+        );
+        let manifest: PortableManifest = serde_json::from_str(&raw).unwrap();
+        let resolved = resolve_manifest_update("1.1.19", manifest).expect("newer update");
+        assert!(resolved.macos_url.as_deref().unwrap().ends_with(".dmg"));
+
+        assert_eq!(
+            macos_app_bundle_from_exe(Path::new(
+                "/Applications/QueryOne-Byok.app/Contents/MacOS/cursor-byok-desktop"
+            )),
+            Some(PathBuf::from("/Applications/QueryOne-Byok.app"))
+        );
+        assert_eq!(
+            macos_app_bundle_from_exe(Path::new("/usr/local/bin/cursor-byok-desktop")),
+            None
+        );
     }
 }
