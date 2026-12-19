@@ -235,7 +235,7 @@ test('conversations group by project, date or status, with pinned ones first and
 test('every icon referenced in remote client modules is defined in dom.js', () => {
   const clientDir = path.resolve(import.meta.dirname, '../../../server/src/remote/client');
   const referenced = new Set();
-  for (const file of ['app.js', 'chat.js', 'dock.js', 'conversations.js', 'waiting.js', 'tune.js', 'settings.js', 'sidebar.js']) {
+  for (const file of ['app.js', 'chat.js', 'dock.js', 'conversations.js', 'waiting.js', 'tune.js', 'settings.js', 'sidebar.js', 'workspace.js']) {
     const source = fs.readFileSync(path.join(clientDir, file), 'utf8');
     for (const match of source.matchAll(/icon\(\s*["']([a-zA-Z0-9_-]+)["']\s*\)/g)) {
       referenced.add(match[1]);
@@ -524,4 +524,82 @@ test('the open conversation is told by its own stream, which hears a short turn 
   const answered = withOpen(at('idle'), { id: 'a', state: 'idle' });
   assert.deepEqual(changesOf(sent, answered), [{ id: 'a', label: 'A', kind: 'done' }]);
   assert.deepEqual(withOpen(at('idle'), null), at('idle'));
+});
+
+test('only connected Cursor projects offer Grok Build, local folders offer installed CLIs', async () => {
+  const { projectAgents } = await import('../../../server/src/remote/client/model.js');
+  const overview = { cursor: true, workspaces: [{ id: '/repo', cursor: true }], agents: [
+    { id: 'codex', available: true }, { id: 'claude_code', available: false },
+    { id: 'antigravity', available: true },
+  ] };
+  assert.deepEqual(projectAgents(overview, '/repo'), ['cursor', 'codex', 'antigravity']);
+  assert.deepEqual(projectAgents(overview, '/scratch'), ['codex', 'antigravity']);
+  assert.deepEqual(projectAgents({ ...overview, agents: [], cursor: false }, '/repo'), []);
+});
+
+test('desktop starts without the server working directory and keeps explicitly added projects once', async () => {
+  const { workspaceProjects } = await import('../../../server/src/remote/client/model.js');
+  const implicit = { id: '/', title: '/', chats: [] };
+  const cursor = { id: '/shop', title: 'shop', cursor: true, chats: [] };
+  const cli = { id: '/tools', title: 'tools', chats: [{ id: 'codex:1' }] };
+  assert.deepEqual(workspaceProjects([implicit], []), []);
+  assert.deepEqual(workspaceProjects([cursor, cli], ['/shop', '/src/docs']), [
+    { id: '/src/docs', title: 'docs', chats: [] }, cursor, cli,
+  ]);
+});
+
+test('scratch chats have a short readable project name and retain their actual path', async () => {
+  const { workspaceProjects } = await import('../../../server/src/remote/client/model.js');
+  const id = '/data/cursor-byok/scratch/fe234123-5c4d-42b4-aa73-1b164233474d';
+  for (const existing of [[], [{ id, title: id.split('/').pop(), chats: [{ id: 'codex:2' }] }]]) {
+    const [project] = workspaceProjects(existing, [id]);
+    assert.equal(project.title, 'Scratch · fe234123');
+    assert.equal(project.id, id);
+  }
+});
+
+test('the Agent workspace starts in the desktop theme and respects an explicit appearance choice', async () => {
+  const { workspaceTheme } = await import('../../../server/src/remote/client/model.js');
+  assert.equal(workspaceTheme(null, 'default-dark'), 'dark');
+  assert.equal(workspaceTheme(null, 'default-light'), 'light');
+  assert.equal(workspaceTheme('auto', 'default-dark'), 'auto');
+  assert.equal(workspaceTheme('light', 'default-dark'), 'light');
+  assert.equal(workspaceTheme(null, null), 'light');
+});
+
+test('mobile search matches folders and individual chats without changing the shared overview', async () => {
+  const { searchProjects } = await import('../../../server/src/remote/client/model.js');
+  const shop = { id: '/work/shop', title: 'Shop', chats: [{label:'Fix login'}, {label:'支付'}] };
+  const projects = [shop, {id:'/demo', title:'Demo', chats:[]}];
+  assert.deepEqual(searchProjects(projects, ' SHOP '), [shop]);
+  assert.deepEqual(searchProjects(projects, 'login')[0].chats, [{ label:'Fix login' }]);
+  assert.equal(searchProjects(projects, '支付')[0].chats.length, 1);
+  assert.deepEqual(searchProjects(projects, 'missing'), []);
+  assert.equal(searchProjects(projects, '')[0].chats.length, 2);
+});
+
+test('approval prompts name the agent that actually requested the action', async () => {
+  const { approvalTitle } = await import('../../../server/src/remote/client/dock.js');
+  for (const [agent, name] of [['codex','Codex'], ['claude_code','Claude Code'], ['antigravity','Antigravity'], [undefined,'Grok Build']]) {
+    assert.ok(approvalTitle(agent, 'command').startsWith(name));
+    assert.ok(approvalTitle(agent, 'questions').startsWith(name));
+  }
+});
+
+test('revoking a device dismisses open workspace dialogs before showing the pairing screen', async (t) => {
+  const { Views } = await import('../../../server/src/remote/client/views.js');
+  const sheet = { open: true, close() { this.open = false; } };
+  const saved = { document: globalThis.document, history: globalThis.history, addEventListener: globalThis.addEventListener };
+  t.after(() => {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete globalThis[key];
+      else globalThis[key] = value;
+    }
+  });
+  globalThis.document = { body: { dataset: { view: 'chat' } }, getElementById: () => sheet };
+  globalThis.history = { replaceState() {} };
+  globalThis.addEventListener = () => {};
+  const views = new Views(() => assert.equal(sheet.open, false));
+  views.reset('gate');
+  assert.equal(views.now, 'gate');
 });

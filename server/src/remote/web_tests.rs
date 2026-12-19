@@ -1251,3 +1251,62 @@ async fn handoff_prepares_structured_context_for_target_agent_in_same_workspace(
         .await;
     assert_eq!(unknown["type"], "refused");
 }
+
+#[test]
+fn desktop_agent_requires_an_explicit_matching_loopback_origin() {
+    use super::super::desktop::desktop_origin;
+    let mut headers = HeaderMap::new();
+    headers.insert(header::HOST, "127.0.0.1:3001".parse().unwrap());
+    assert!(!desktop_origin(&headers));
+    headers.insert(header::ORIGIN, "http://127.0.0.1:3002".parse().unwrap());
+    assert!(!desktop_origin(&headers));
+    headers.insert(header::ORIGIN, "http://127.0.0.1:3001".parse().unwrap());
+    assert!(desktop_origin(&headers));
+    headers.insert(header::HOST, "evil.example".parse().unwrap());
+    headers.insert(header::ORIGIN, "http://evil.example".parse().unwrap());
+    assert!(!desktop_origin(&headers));
+}
+
+#[tokio::test]
+async fn paired_clients_share_empty_projects_before_the_first_turn_and_after_reconnect() {
+    let computer = Computer::start().await;
+    let mut first = computer.phone().await;
+    let mut second = computer.phone().await;
+    second.hear_type("overview").await;
+    let project = tempfile::tempdir().unwrap();
+    let path = project.path().to_str().unwrap();
+    let add = json!({"type":"add_project","path":path});
+    for invalid in ["relative", &format!("{path}/missing")] {
+        let reply = first
+            .command(json!({"type":"add_project","path":invalid}))
+            .await;
+        assert_eq!(reply["type"], "refused");
+    }
+    let new = first.command(add.clone()).await;
+    assert_eq!(new["type"], "done");
+    assert_eq!(new["workspace"], path);
+    let listed = |msg: &Value| {
+        msg["workspaces"]
+            .as_array()
+            .is_some_and(|items| items.iter().any(|item| item["id"] == path))
+    };
+    let changed = second.hear(listed).await;
+    assert!(changed["workspaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|item| item["id"] == path && item["chats"] == json!([])));
+    assert_eq!(second.command(add).await["type"], "done");
+    drop(second);
+    let mut again = computer.phone().await;
+    let overview = again.hear(listed).await;
+    assert_eq!(
+        overview["workspaces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|item| item["id"] == path)
+            .count(),
+        1
+    );
+}

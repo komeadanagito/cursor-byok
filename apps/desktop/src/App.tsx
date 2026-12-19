@@ -14,6 +14,7 @@ import { CursorSettingsPage } from "./features/models/CursorSettingsPage";
 import { ZedSettingsPage } from "./features/models/ZedSettingsPage";
 import { HomePage } from "./features/home/HomePage";
 import { PluginManagementPage } from "./features/plugins/PluginManagementPage";
+import { AgentPage } from "./features/remote/AgentPage";
 import { RemoteControlPage } from "./features/remote/RemoteControlPage";
 import { SettingsPage } from "./features/settings/SettingsPage";
 import { useAppStore } from "./shared/store/appStore";
@@ -28,6 +29,7 @@ export function App() {
         <Routes>
           <Route path="calls/:callId" element={<ErrorBoundary><CallDetailsPage /></ErrorBoundary>} />
           <Route element={<AppFrame />}>
+            <Route path="remote/agent" element={<AgentPage />} />
             <Route element={<AppLayout />}>
               <Route index element={<HomePage />} />
               <Route path="calls" element={<CallsPage />} />

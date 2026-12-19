@@ -1,0 +1,7 @@
+.workspace {
+  position: absolute;
+  inset: var(--window-safe-top) 0 var(--window-corner-safe-bottom);
+  width: 100%;
+  height: calc(100% - var(--window-safe-top) - var(--window-corner-safe-bottom));
+  border: 0;
+}

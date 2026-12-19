@@ -191,6 +191,7 @@ impl Overview {
             "reachable": true,
             "workspaces": listed.into_iter().map(|(id, workspace)| json!({
                 "id": id,
+                "cursor": self.has_workspace(&id),
                 "title": file_name(workspace.path),
                 "host": workspace.host,
                 "chats": workspace.chats.into_iter().map(|(_, chat)| chat).collect::<Vec<_>>(),

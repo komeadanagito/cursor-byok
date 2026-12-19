@@ -1,5 +1,6 @@
 //! Serves paired phones and browsers: the page they load, pairing, and their live session.
 use std::{
+    collections::BTreeSet,
     pin::Pin,
     sync::{
         atomic::{AtomicU64, Ordering},
@@ -51,10 +52,11 @@ const HTML: &str = "text/html; charset=utf-8";
 const CSS: &str = "text/css; charset=utf-8";
 const JS: &str = "text/javascript; charset=utf-8";
 const SVG: &str = "image/svg+xml; charset=utf-8";
-const CLIENT: [(&str, &str, &str); 23] = [
+const CLIENT: [(&str, &str, &str); 24] = [
     ("/", HTML, include_str!("client/index.html")),
     ("/style.css", CSS, include_str!("client/style.css")),
     ("/icon.svg", SVG, include_str!("client/icon.svg")),
+    ("/workspace.js", JS, include_str!("client/workspace.js")),
     ("/app.js", JS, include_str!("client/app.js")),
     ("/link.js", JS, include_str!("client/link.js")),
     ("/native.js", JS, include_str!("client/native.js")),
@@ -92,6 +94,7 @@ pub(super) struct Phones {
     agents: AgentHub,
     models: Models,
     overview: watch::Sender<Overview>,
+    projects: watch::Sender<BTreeSet<String>>,
     tunnel_secret: String,
 }
 
@@ -103,6 +106,7 @@ impl Phones {
             agents,
             models,
             overview: watch::channel(Overview::default()).0,
+            projects: watch::channel(BTreeSet::new()).0,
             tunnel_secret: uuid::Uuid::new_v4().simple().to_string(),
         }
     }
@@ -119,28 +123,45 @@ impl Phones {
 
 /// Kept apart from the management router: a tunnel reaches everything here.
 pub(super) fn router(phones: Phones) -> Router {
-    let mut router = Router::new();
-    for (path, content_type, body) in CLIENT {
-        router = router.route(path, get(move || async move { asset(content_type, body) }));
-    }
-    router
+    assets(false)
         .route("/api/pair", post(pair))
         .route("/api/file", get(file))
         .route("/ws", get(connect))
         .with_state(phones)
 }
 
-fn asset(content_type: &'static str, body: &'static str) -> impl IntoResponse {
+pub(super) fn assets<S: Clone + Send + Sync + 'static>(desktop: bool) -> Router<S> {
+    let mut router = Router::new();
+    for (path, content_type, body) in CLIENT {
+        let path = if desktop && path == "/" {
+            "/index.html"
+        } else {
+            path
+        };
+        router = router.route(
+            path,
+            get(move || async move { asset(content_type, body, desktop) }),
+        );
+    }
+    router
+}
+
+fn asset(content_type: &'static str, body: &'static str, desktop: bool) -> impl IntoResponse {
+    let (ancestors, referrer, connect) = if desktop {
+        ("'self'", "same-origin", "'self' ws://127.0.0.1:*")
+    } else {
+        ("'none'", "no-referrer", "'self'")
+    };
     (
         [
-            (header::CONTENT_TYPE, content_type),
-            (header::CACHE_CONTROL, "no-store"),
-            (header::REFERRER_POLICY, "no-referrer"),
-            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            (header::CONTENT_TYPE, content_type.to_owned()),
+            (header::CACHE_CONTROL, "no-store".to_owned()),
+            (header::REFERRER_POLICY, referrer.to_owned()),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
             (
                 header::CONTENT_SECURITY_POLICY,
-                "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; \
-                 base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+                format!("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src {connect}; \
+                 base-uri 'none'; form-action 'none'; frame-ancestors {ancestors}"),
             ),
         ],
         body,
@@ -203,7 +224,7 @@ async fn pair(
 const MAX_FILE_BYTES: u64 = 256 * 1024;
 
 #[derive(Deserialize)]
-struct FileQuery {
+pub(super) struct FileQuery {
     token: Option<String>,
     path: String,
 }
@@ -222,6 +243,10 @@ async fn file(
     if phones.access.session(token).await.is_none() {
         return StatusCode::UNAUTHORIZED.into_response();
     }
+    preview(phones, query).await
+}
+
+pub(super) async fn preview(phones: Phones, query: FileQuery) -> Response {
     let Ok(path) = std::fs::canonicalize(&query.path) else {
         return StatusCode::NOT_FOUND.into_response();
     };
@@ -270,6 +295,26 @@ fn file_content_type(path: &std::path::Path, bytes: &[u8]) -> &'static str {
     } else {
         "application/octet-stream"
     }
+}
+
+pub(super) fn desktop_connection(
+    upgrade: WebSocketUpgrade,
+    phones: Phones,
+    stop: CancellationToken,
+) -> Response {
+    upgrade
+        .max_message_size(MAX_MESSAGE_BYTES)
+        .on_upgrade(move |socket| async move {
+            let mut wire = Wire::Browser(Box::new(socket));
+            tokio::select! {
+                () = stop.cancelled() => {}
+                result = Session::new(&mut wire, &phones).run() => {
+                    if let Err(error) = result {
+                        tracing::debug!(%error, "desktop Agent session ended");
+                    }
+                }
+            }
+        })
 }
 
 async fn connect(
@@ -392,6 +437,10 @@ enum Request {
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 enum Command {
+    AddProject {
+        path: String,
+    },
+    StartScratch,
     Send {
         text: String,
     },
@@ -471,6 +520,7 @@ const MODES: [(&str, pb::AgentMode); 5] = [
 
 /// Why a command was not carried out, as a code the phone has words for.
 enum Refusal {
+    InvalidProject,
     Offline,
     /// Answered elsewhere, or no longer asked.
     Gone,
@@ -489,6 +539,7 @@ impl From<Error> for Refusal {
 impl Refusal {
     fn code(&self) -> &'static str {
         match self {
+            Self::InvalidProject => "invalid_project",
             Self::Offline => "offline",
             Self::Gone => "gone",
             Self::NoModel => "no_model",
@@ -604,6 +655,7 @@ struct Session<'a> {
     phones: &'a Phones,
     overview: watch::Receiver<Overview>,
     agent_overview: watch::Receiver<u64>,
+    projects: watch::Receiver<BTreeSet<String>>,
     chat: Option<Chat>,
 }
 
@@ -614,6 +666,7 @@ impl<'a> Session<'a> {
             phones,
             overview: phones.overview.subscribe(),
             agent_overview: phones.agents.subscribe_overview(),
+            projects: phones.projects.subscribe(),
             chat: None,
         }
     }
@@ -631,6 +684,7 @@ impl<'a> Session<'a> {
                     None => return Ok(()),
                 },
                 Ok(()) = self.overview.changed() => self.list().await?,
+                Ok(()) = self.projects.changed() => self.list().await?,
                 Ok(()) = self.agent_overview.changed() => self.list().await?,
                 event = heard(&mut self.chat) => self.hear(event).await,
                 _ = publish.tick() => self.publish().await?,
@@ -717,8 +771,37 @@ impl<'a> Session<'a> {
         }
     }
 
+    fn register_project(&self, path: String) -> Value {
+        // An empty project has no agent session yet. Keep it across socket reconnects
+        // for the lifetime of remote control, without granting file preview access.
+        self.phones
+            .projects
+            .send_if_modified(|projects| projects.insert(path.clone()));
+        json!({"type":"done","workspace":path})
+    }
+
     async fn carry_out(&mut self, command: Command) -> Result<Value, Refusal> {
         match command {
+            Command::AddProject { path } => {
+                let folder = std::path::Path::new(&path);
+                if !folder.is_absolute()
+                    || !tokio::fs::metadata(folder).await.is_ok_and(|m| m.is_dir())
+                {
+                    return Err(Refusal::InvalidProject);
+                }
+                Ok(self.register_project(path))
+            }
+            Command::StartScratch => {
+                let root = dirs::data_local_dir().ok_or(Refusal::InvalidProject)?;
+                let path = root
+                    .join("cursor-byok")
+                    .join("scratch")
+                    .join(uuid::Uuid::new_v4().to_string());
+                tokio::fs::create_dir_all(&path)
+                    .await
+                    .map_err(|_| Refusal::InvalidProject)?;
+                Ok(self.register_project(path.to_string_lossy().into_owned()))
+            }
             Command::GitStatus => {
                 if self.is_read_only() {
                     return Err(Refusal::ReadOnly);
@@ -919,6 +1002,8 @@ impl<'a> Session<'a> {
             | Command::CheckpointList
             | Command::CheckpointDiff { .. }
             | Command::CheckpointRevert { .. }
+            | Command::StartScratch
+            | Command::AddProject { .. }
             | Command::Handoff { .. } => unreachable!("handled above"),
         }
         Ok(json!({"type": "done"}))
@@ -1067,6 +1152,8 @@ impl<'a> Session<'a> {
             | Command::CheckpointList
             | Command::CheckpointDiff { .. }
             | Command::CheckpointRevert { .. }
+            | Command::StartScratch
+            | Command::AddProject { .. }
             | Command::Handoff { .. } => unreachable!("handled above"),
         }
         Ok(json!({ "type": "done" }))
@@ -1440,14 +1527,11 @@ impl<'a> Session<'a> {
             }
         }
 
-        // Ensure at least one workspace exists when an agent is available so "New chat" works.
-        if workspaces.is_empty() && any_agent {
-            for ws_id in self.phones.agents.workspaces() {
+        for path in self.projects.borrow_and_update().iter() {
+            if !workspaces.iter().any(|ws| ws["id"] == *path) {
                 workspaces.push(json!({
-                    "id": ws_id,
-                    "title": file_name(&ws_id),
-                    "host": Value::Null,
-                    "chats": [],
+                    "id": path, "title": file_name(path), "host": Value::Null,
+                    "chats": [], "added": true,
                 }));
             }
         }

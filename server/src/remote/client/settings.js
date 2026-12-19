@@ -2,7 +2,7 @@
 import { copy } from "./copy.js";
 import { h, icon, redraw } from "./dom.js";
 import { feels, vibrates } from "./feel.js";
-import { native, route, version } from "./native.js";
+import { desktop, native, route, version } from "./native.js";
 import { segments } from "./segments.js";
 
 export class Settings {
@@ -69,7 +69,7 @@ export class Settings {
           row(copy.agents?.[id] ?? id, available ? copy.agentReady : copy.agentUnavailable, available ? "online" : "offline"),
         ),
         native ? h("button", { type: "button", class: "card-row", onclick: this.#actions.onPair }, icon("plus"), h("span", {}, copy.addComputer)) : null,
-        h("button", { type: "button", class: "card-row danger", onclick: () => this.#leave() }, icon("cross"), h("span", {}, this.#confirming ? copy.leaveSure : copy.leave)),
+        desktop ? null : h("button", { type: "button", class: "card-row danger", onclick: () => this.#leave() }, icon("cross"), h("span", {}, this.#confirming ? copy.leaveSure : copy.leave)),
       ],
     );
   }

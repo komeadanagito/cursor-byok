@@ -2,7 +2,8 @@
 import { copy } from "./copy.js";
 import { busyCount, changesOf } from "./model.js";
 
-const tauri = globalThis.__TAURI__;
+export const desktop = globalThis.location?.pathname === "/__byok-api__/api/remote/agent/index.html";
+const tauri = !desktop && globalThis.__TAURI__;
 
 /** Whether this page is the app's, rather than one a browser loaded from the computer. */
 export const native = Boolean(tauri);

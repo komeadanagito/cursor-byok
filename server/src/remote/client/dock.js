@@ -13,15 +13,21 @@ const words = (text) => text.split(/(\s+)/).map((part) => (part.trim() ? h("span
 /** What is chosen and typed so far, by what asked; Cursor hears of it only when it is submitted. */
 const given = new Map();
 
+export function approvalTitle(agent, kind) {
+  const name = copy.agents[agent ?? "cursor"];
+  return name + " " + (copy.asked[kind] ?? copy.asked.unknown);
+}
+
 /** Shows what is asked, oldest first, or nothing. `run` carries out a command. */
 export function drawAsked(root, chat, run) {
   const asked = chat?.asked ?? [];
-  redraw(root, JSON.stringify(asked), () => {
+  redraw(root, JSON.stringify([chat?.agent, asked]), () => {
     for (const id of given.keys()) if (!asked.some((item) => item.id === id)) given.delete(id);
     if (!asked.length) return [];
     const [first, ...rest] = asked;
+    const title = approvalTitle(chat.agent, first.kind);
     return [
-      ...(first.kind === "questions" ? questions(first, run) : approval(first, run)),
+      ...(first.kind === "questions" ? questions(first, run, title) : approval(first, run, title)),
       rest.length ? h("p", { class: "asked-more" }, copy.more(rest.length)) : null,
     ];
   });
@@ -43,18 +49,18 @@ function answering(id, run) {
   return button;
 }
 
-function approval({ id, kind, subject, why }, run) {
+function approval({ id, kind, subject, why }, run, title) {
   const button = answering(id, run);
   const text = kind === "switch_mode" ? (copy.modes[subject] ?? subject) : subject;
   return [
-    h("p", { class: "asked-title", "data-tone": "caution" }, icon(ASKED_ICONS[kind] ?? "alert"), copy.asked[kind] ?? copy.asked.unknown),
+    h("p", { class: "asked-title", "data-tone": "caution" }, icon(ASKED_ICONS[kind] ?? "alert"), title),
     text ? h("pre", { class: "asked-subject", tabindex: "0" }, words(text)) : null,
     why ? h("p", { class: "asked-why" }, why) : null,
     kind === "unknown" ? null : h("div", { class: "asked-buttons" }, button(copy.approve, "go", () => "approve"), button(copy.approveAlways, "quiet", () => "always"), button(copy.reject, "quiet", () => "reject")),
   ];
 }
 
-function questions({ id, list }, run) {
+function questions({ id, list }, run, title) {
   const answers = given.get(id) ?? {};
   given.set(id, answers);
   const button = answering(id, run);
@@ -75,7 +81,7 @@ function questions({ id, list }, run) {
     return h("fieldset", { class: "question" }, h("legend", {}, text), elements, field);
   };
   return [
-    h("p", { class: "asked-title", "data-tone": "accent" }, icon("question"), copy.question),
+    h("p", { class: "asked-title", "data-tone": "accent" }, icon("question"), title),
     list.map(question),
     h("div", { class: "asked-buttons" }, submit, button(copy.skip, "quiet", () => "reject")),
   ];

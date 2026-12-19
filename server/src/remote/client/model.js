@@ -214,3 +214,43 @@ export function shownRows(rows, chat, sending, quiet = false, line = null) {
     ...(thinks ? [{ key: "thinking", kind: "thinking", status: "loading", ...held }] : []),
   ];
 }
+
+/** Cursor can only create sessions in projects already open in its Agents window. */
+export function projectAgents(overview, workspace) {
+  const agents = [];
+  if (overview?.cursor && overview.workspaces.some((item) => item.id === workspace && item.cursor && !item.host)) agents.push("cursor");
+  for (const item of overview?.agents ?? []) {
+    if (item.available) agents.push(item.id);
+  }
+  return agents;
+}
+
+/** The initiating client may receive the command reply before the shared overview. */
+export function workspaceProjects(workspaces, added) {
+  const projects = workspaces.filter((project) => project.cursor || project.added || project.chats.length);
+  for (const id of added) {
+    if (!projects.some((project) => project.id === id)) {
+      projects.unshift({ id, title: id.split(/[\\/]/).pop() || id, chats: [] });
+    }
+  }
+  return projects.map((project) => {
+    const scratch = /[/\\]cursor-byok[/\\]scratch[/\\]([\da-f]{8})-[\da-f-]{27}$/i.exec(project.id);
+    return scratch ? { ...project, title: `Scratch · ${scratch[1]}` } : project;
+  });
+}
+
+export function workspaceTheme(preference, desktopTheme) {
+  if (["dark", "light", "auto"].includes(preference)) return preference;
+  return desktopTheme === "default-dark" ? "dark" : "light";
+}
+
+export function searchProjects(workspaces, text) {
+  const query = text.trim().toLowerCase();
+  if (!query) return workspaces;
+  const matches = (value) => value?.toLowerCase().includes(query);
+  return workspaces.flatMap((project) => {
+    if (matches(project.title) || matches(project.id)) return [project];
+    const chats = project.chats.filter((chat) => matches(chat.label));
+    return chats.length ? [{ ...project, chats }] : [];
+  });
+}
