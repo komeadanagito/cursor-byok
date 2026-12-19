@@ -40,6 +40,14 @@ struct DesktopRuntime {
 }
 
 #[tauri::command]
+async fn choose_agent_folder() -> Option<String> {
+    rfd::AsyncFileDialog::new()
+        .pick_folder()
+        .await
+        .map(|folder| folder.path().to_string_lossy().into_owned())
+}
+
+#[tauri::command]
 fn open_terminal_with_command(command: String) -> tauri::Result<()> {
     #[cfg(target_os = "macos")]
     {
@@ -268,6 +276,7 @@ pub fn run() -> ExitCode {
     let app = tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             open_terminal_with_command,
+            choose_agent_folder,
             crate::update::check_portable_update,
             crate::update::install_portable_update,
         ])

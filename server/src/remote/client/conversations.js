@@ -74,7 +74,7 @@ export class Conversations {
     const workspaces = overview?.workspaces ?? [];
     if (!workspaces.length) {
       this.#groups.clear();
-      const wording = overview ? (overview.reachable ? [copy.noWorkspaces, "folder"] : [copy.unreachable, "wifiOff"]) : null;
+      const wording = overview ? view.empty ? [[view.empty], "folder"] : (overview.reachable ? [copy.noWorkspaces, "folder"] : [copy.unreachable, "wifiOff"]) : null;
       redraw(this.root, JSON.stringify(wording), () => [wording ? notice(...wording) : h("div", { class: "skeleton", "aria-label": copy.connecting }, h("i"), h("i"), h("i"))]);
       return;
     }

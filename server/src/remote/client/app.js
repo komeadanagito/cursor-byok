@@ -1,4 +1,5 @@
 //! Holds what is known about the computer and shows it: the conversations, one of them, or why none.
+import { workspace, wordmark } from "./workspace.js";
 import { logo } from "./brands.js";
 import { Transcript } from "./chat.js";
 import { Computers, ticketOf } from "./computers.js";
@@ -10,8 +11,8 @@ import { h, icon, redraw } from "./dom.js";
 import { feel, feelTouches, setFeel } from "./feel.js";
 import { drawLine, drawStretches } from "./line.js";
 import { Link, pair } from "./link.js";
-import { buildThreads, chatState, delivered, hostsOf, lineOf, placeName, projectsOf, resolveTheme, scoped, sendingAfter, shownRows, spliceRows, waitingCount, withOpen, workspaceOf } from "./model.js";
-import { alert, alertOpened, native, paintBars, scan } from "./native.js";
+import { buildThreads, chatState, delivered, workspaceProjects, hostsOf, lineOf, placeName, projectAgents, projectsOf, resolveTheme, scoped, sendingAfter, shownRows, spliceRows, waitingCount, withOpen, workspaceOf, workspaceTheme } from "./model.js";
+import { alert, alertOpened, desktop, native, paintBars, scan } from "./native.js";
 import { Settings } from "./settings.js";
 import { Sidebar } from "./sidebar.js";
 import { drawTune } from "./tune.js";
@@ -28,7 +29,7 @@ const PINNED_KEY = "cursor-byok-remote-pinned";
 /** Whose conversations are shown, by computer. */
 const SCOPES_KEY = "cursor-byok-remote-scopes";
 const FOLDERS_KEY = "cursor-byok-remote-folders";
-const wide = matchMedia("(min-width: 900px)");
+const wide = matchMedia("(min-width: 760px)");
 const lightMedia = matchMedia("(prefers-color-scheme: light)");
 const themeColor = $("theme-color");
 
@@ -59,11 +60,6 @@ function readJson(key, fallback) {
   }
 }
 
-function savedTheme() {
-  const value = readStorage(THEME_KEY, "light");
-  return value === "dark" || value === "light" || value === "auto" ? value : "light";
-}
-
 function savedGroupBy() {
   const value = readStorage(GROUP_KEY, "project");
   return value === "date" || value === "status" ? value : "project";
@@ -86,7 +82,7 @@ const state = {
   changed: 0,
   follow: true,
   sidebarCollapsed: false,
-  theme: savedTheme(),
+  theme: workspaceTheme(readStorage(THEME_KEY, null), desktop ? readStorage("cursor-byok.theme", null) : null),
   groupBy: savedGroupBy(),
   pinned: new Set(readJson(PINNED_KEY, [])),
   /** Folders opened or folded by hand. */
@@ -126,6 +122,9 @@ const computers = new Computers(localStorage);
 const link = new Link(computers, {
   open() {
     state.online = true;
+    if (desktop) {
+      for (const path of addedProjects) void link.command({ type: "add_project", path });
+    }
     if (state.place) enter();
     draw();
   },
@@ -139,16 +138,18 @@ const link = new Link(computers, {
   },
   // What was read stays in sight; its light says that the computer is away. A browser's page came from the computer, so only its address could be wrong.
   away: () => native && !state.overview && gate(copy.away, "wifiOff"),
-  unpaired: () => gate(native ? copy.scan : copy.gate, "link"),
+  unpaired() {
+    clear();
+    gate(native ? copy.scan : copy.gate, "link");
+  },
   expired: () => gate(copy.expired, "link"),
   message(message) {
     if (views.now === "gate") views.reset("home");
     if (message.type === "overview") {
       state.overview = message;
+      message.workspaces = workspaceProjects(message.workspaces, []);
       tell();
       if (!document.hidden) showOpened();
-      const newest = message.workspaces.flatMap((workspace) => workspace.chats)[0];
-      if (wide.matches && !state.place && newest) open({ session: newest.id });
     } else if (message.type === "chat" && shown(message)) {
       hear(message);
     }
@@ -287,13 +288,37 @@ function select({ id }) {
 
 const here = () => state.place?.draft ?? workspaceOf(state.overview?.workspaces, state.place?.session)?.id;
 
-function availableAgents() {
-  const list = [];
-  if (state.overview?.cursor !== false) list.push("cursor");
-  for (const item of state.overview?.agents ?? []) {
-    if (item.available) list.push(item.id);
+const addedProjects = new Set(desktop ? readJson("agent-projects", []) : []);
+async function addProject(path, form, agent) {
+  const reply = await link.command(agent ? { type: "start_scratch" } : { type: "add_project", path });
+  if (form && (!form.isConnected || !$("sheet").open)) return;
+  if (reply.type !== "done") {
+    const reason = reply.code === "offline" ? copy.offline : agent ? copy.scratchFailed : copy.invalidProject;
+    if (form) return reason;
+    toast(reason);
+    return;
   }
-  return list.length ? list : ["cursor"];
+  if (form) $("sheet").close();
+  if (!state.overview) return;
+  if (desktop) {
+    addedProjects.add(reply.workspace);
+    writeStorage("agent-projects", JSON.stringify([...addedProjects]));
+  }
+  desk.reset();
+  if (scopeNow() !== "all" && !desktop) setScope("all");
+  state.overview.workspaces = workspaceProjects(state.overview.workspaces, [reply.workspace]);
+  draw();
+  begin(reply.workspace, agent);
+}
+
+function chooseAgent(choices, pick) {
+  if (!choices.length) return toast(copy.noAgent);
+  if (choices.length === 1) return pick(choices[0]);
+  sheet(copy.newChatWith, choices.map((id) => ({ label: copy.agents[id], pick: () => pick(id) })));
+}
+
+function startScratch() {
+  chooseAgent(projectAgents(state.overview, null), (agent) => addProject(null, null, agent));
 }
 
 /** Where it begins is asked for only when that is not plain. */
@@ -304,13 +329,8 @@ function begin(workspace, agent) {
     if (projects.length) sheet(copy.newChatIn, projects.map(({ id, title }) => ({ label: title, pick: () => begin(id, agent) })));
     return;
   }
-  const choices = availableAgents();
-  if (!agent && choices.length > 1) {
-    sheet(copy.newChatWith, choices.map((id) => ({ label: copy.agents?.[id] ?? id, pick: () => begin(project.id, id) })));
-    return;
-  }
-  const chosenAgent = agent ?? choices[0];
-  if (state.place?.draft !== project.id || state.place?.agent !== chosenAgent) open({ draft: project.id, agent: chosenAgent });
+  if (!agent) return chooseAgent(projectAgents(state.overview, project.id), (id) => begin(project.id, id));
+  if (state.place?.draft !== project.id || state.place?.agent !== agent) open({ draft: project.id, agent });
   views.go("chat");
   draw();
 }
@@ -370,6 +390,7 @@ const actions = {
 };
 const sidebar = new Sidebar($("sidebar"), actions);
 const conversations = new Conversations(actions);
+const desk = workspace({ wide, add: addProject, scratch: startScratch, draw, openSheet });
 const host = () => (wide.matches ? sidebar.body : $("home-lists")).append(conversations.root);
 wide.addEventListener("change", host);
 host();
@@ -393,6 +414,7 @@ const settings = new Settings($("settings-body"), {
 function clear() {
   Object.assign(state, { overview: null, online: false, slow: false, place: null, chat: null, rows: [], checkpoints: [], checkpointRev: -1, sending: null });
   alert(null);
+  desk.reset();
   seen.clear();
   for (const kind of Object.keys(menus)) delete menus[kind];
 }
@@ -436,10 +458,12 @@ function draw() {
   };
   const scope = scopeNow();
   const within = overview && { ...overview, workspaces: scoped(overview.workspaces, scope) };
-  const threads = buildThreads(overview?.workspaces, { current: place?.session, open: chat, pinned });
+  desk.update(place, overview, online);
+  if (within) within.workspaces = desk.filter(within.workspaces);
+  const threads = buildThreads(within?.workspaces, { current: place?.session, open: chat, pinned });
   sidebar.draw({ overview, online, ...connection });
   const places = new Set(within?.workspaces.map(({ id }) => id));
-  conversations.draw({ overview: within, current: place?.session, groupBy, folders, threads: threads.filter(({ workspace }) => places.has(workspace)) });
+  conversations.draw({ empty: overview?.workspaces.length ? copy.noMatches : copy.noProjects, overview: within, current: place?.session, groupBy, folders, threads: threads.filter(({ workspace }) => places.has(workspace)) });
   $("home-title").textContent = scope === "all" ? copy.homeTab : (copy.scopes[scope] ?? scope);
   $("home-computer").textContent = computers.current?.name ?? "";
   const line = lineOf({ online, known: Boolean(overview), slow: state.slow, reachable: overview?.reachable, chat });
@@ -459,7 +483,9 @@ function draw() {
   const reachable = online && Boolean(overview?.reachable);
   const told = reachable ? (chat ? chatState(chat) : (listed?.state ?? "idle")) : "offline";
   // The conversation's own title leads; the project is where it is.
-  $("name").textContent = place ? (listed?.label || (place.draft ? copy.newChat : copy.untitled)) : "";
+  const agentName = copy.agents[chat?.agent ?? place?.agent ?? listed?.agent];
+  const title = listed?.label || (place?.draft ? copy.newChat : copy.untitled);
+  $("name").textContent = place ? [agentName, title].filter(Boolean).join(" · ") : "";
   $("title").textContent = workspace ? placeName(workspace) : "";
   $("title").hidden = !workspace;
   // The light on the other side tells what is wrong with the connection.
@@ -620,14 +646,7 @@ function openCheckpointRevert(cp) {
 }
 
 function handoffTargets() {
-  const list = [];
-  for (const item of state.overview?.agents ?? []) {
-    if (item.available) list.push(item.id);
-  }
-  const currentWs = here();
-  const cursorHasWs = state.overview?.cursor !== false && state.overview?.workspaces?.some((w) => w.id === currentWs && !w.host);
-  if (cursorHasWs) list.push("cursor");
-  return list;
+  return projectAgents(state.overview, here());
 }
 
 function openHandoffSheet() {
@@ -856,17 +875,7 @@ function toast(text) {
 function gate(wording, iconName = "link") {
   views.reset("gate");
   const others = native && wording !== copy.joining ? computers.list : [];
-  const brand = h(
-    "div",
-    { class: "gate-brand" },
-    h(
-      "span",
-      { class: "q-wordmark", "aria-label": "QueryOne api remote" },
-      h("span", { class: "q-wordmark__signature" }, "QueryOne"),
-      h("span", { class: "q-wordmark__suffix" }, "api"),
-      h("span", { class: "q-wordmark__tag" }, "remote"),
-    ),
-  );
+  const brand = h("div", { class: "gate-brand" }, wordmark("remote"));
   $("gate").replaceChildren(h("div", { class: "gate-card" }, brand, notice(wording, iconName), native && wording !== copy.joining ? pairing() : null, others.map(({ id, name }) => h("button", { type: "button", class: "pill other", onclick: () => turn(id, true) }, icon("monitor"), name ?? copy.computer))));
 }
 
@@ -918,7 +927,7 @@ setInterval(() => document.hidden || draw(), 60_000);
 document.addEventListener("visibilitychange", () => document.hidden || showOpened());
 applyTheme();
 gate(copy.joining, "link");
-const paired = await pair(computers);
+const paired = desktop ? "paired" : await pair(computers);
 if (paired === "paired") {
   views.reset("home");
   link.connect();

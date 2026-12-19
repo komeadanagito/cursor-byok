@@ -1,5 +1,6 @@
 //! Dedicated page for phone remote control, QueryOne web tunnel sign-in, QR pairing, and device management.
 import { useCallback, useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useKeepAliveContext } from "keepalive-for-react";
 import { api, type PairingLink, type PairingQr, type RemoteAgentId, type RemoteStatus } from "../../shared/api";
 import { PageActions } from "../../shell/PageActions";
@@ -24,6 +25,7 @@ const REMOTE_AGENT_NAMES: Record<RemoteAgentId, string> = {
 };
 
 export function RemoteControlPage() {
+  const navigate = useNavigate();
   const { active } = useKeepAliveContext();
   const message = useMessage();
   const [status, setStatus] = useState<RemoteStatus | null>(null);
@@ -109,6 +111,9 @@ export function RemoteControlPage() {
   const content = (
     <div className={styles.page}>
       <PageActions>
+        <Button size="small" disabled={!enabled || busy} onClick={() => navigate("/remote/agent")}>
+          {t("进入 Agent")}
+        </Button>
         {enabled && (
           <Button variant="primary" size="small" disabled={busy} onClick={() => void run(async () => setPairing(await api.pairRemote()))}>
             {t("配对手机")}

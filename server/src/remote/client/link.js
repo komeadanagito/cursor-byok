@@ -1,7 +1,7 @@
 //! Pairs this device and keeps its live session with the computer.
 import { ticketOf } from "./computers.js";
 import { deviceName } from "./model.js";
-import { AppSocket, native } from "./native.js";
+import { AppSocket, desktop, native } from "./native.js";
 
 const RETRY_MS = 2_000;
 /** A computer that reads a long conversation answers late; one that is gone, never. */
@@ -94,7 +94,7 @@ export class Link {
     replaced?.close();
     socket.onopen = () => {
       if (this.#socket !== socket) return;
-      socket.send(JSON.stringify(this.#pending ? { code: ticketOf(this.#pending).code, name: deviceName(navigator.userAgent), device: this.#computers.deviceId } : { token: this.#computers.current.token }));
+      if (!desktop) socket.send(JSON.stringify(this.#pending ? { code: ticketOf(this.#pending).code, name: deviceName(navigator.userAgent), device: this.#computers.deviceId } : { token: this.#computers.current.token }));
       this.#heard();
       this.#on.open();
     };

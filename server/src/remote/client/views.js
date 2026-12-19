@@ -34,6 +34,7 @@ export class Views {
   }
 
   #show(view) {
+    if (view === "gate") document.getElementById("sheet").close();
     document.body.dataset.view = view;
     // A view pushed over a tab keeps it underneath.
     if (TABS.includes(view)) document.body.dataset.tab = view;

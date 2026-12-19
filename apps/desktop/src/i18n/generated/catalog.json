@@ -45,7 +45,7 @@
       "refs": [
         {
           "file": "features/settings/AgentWindowSettingsCard.tsx",
-          "line": 290,
+          "line": 293,
           "column": 18
         }
       ]
@@ -69,7 +69,7 @@
       "refs": [
         {
           "file": "features/settings/AgentWindowSettingsCard.tsx",
-          "line": 272,
+          "line": 275,
           "column": 28
         }
       ]
@@ -452,7 +452,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 208,
+          "line": 213,
           "column": 30
         },
         {
@@ -680,12 +680,12 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 122,
+          "line": 127,
           "column": 22
         },
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 124,
+          "line": 129,
           "column": 26
         }
       ]
@@ -800,7 +800,7 @@
       "refs": [
         {
           "file": "features/settings/AgentWindowSettingsCard.tsx",
-          "line": 235,
+          "line": 237,
           "column": 72
         }
       ]
@@ -1292,7 +1292,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 348,
+          "line": 353,
           "column": 31
         }
       ]
@@ -1579,7 +1579,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 114,
+          "line": 119,
           "column": 14
         }
       ]
@@ -1627,7 +1627,7 @@
       "refs": [
         {
           "file": "features/settings/AgentWindowSettingsCard.tsx",
-          "line": 295,
+          "line": 298,
           "column": 16
         }
       ]
@@ -1639,7 +1639,7 @@
       "refs": [
         {
           "file": "features/settings/StorageSettingsCard.tsx",
-          "line": 408,
+          "line": 409,
           "column": 73
         }
       ]
@@ -1696,7 +1696,7 @@
       "refs": [
         {
           "file": "features/settings/StorageSettingsCard.tsx",
-          "line": 404,
+          "line": 405,
           "column": 34
         }
       ]
@@ -1787,7 +1787,7 @@
       "refs": [
         {
           "file": "features/settings/AgentWindowSettingsCard.tsx",
-          "line": 213,
+          "line": 214,
           "column": 18
         }
       ]
@@ -2023,7 +2023,7 @@
         },
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 198,
+          "line": 203,
           "column": 22
         },
         {
@@ -2053,7 +2053,7 @@
         },
         {
           "file": "features/settings/StorageSettingsCard.tsx",
-          "line": 403,
+          "line": 404,
           "column": 22
         },
         {
@@ -2133,7 +2133,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 363,
+          "line": 368,
           "column": 30
         }
       ]
@@ -2223,7 +2223,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 287,
+          "line": 292,
           "column": 23
         }
       ]
@@ -2850,7 +2850,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 290,
+          "line": 295,
           "column": 66
         }
       ]
@@ -2920,12 +2920,12 @@
       "refs": [
         {
           "file": "features/settings/AgentWindowSettingsCard.tsx",
-          "line": 235,
+          "line": 237,
           "column": 84
         },
         {
           "file": "features/settings/AgentWindowSettingsCard.tsx",
-          "line": 265,
+          "line": 268,
           "column": 72
         }
       ]
@@ -2971,7 +2971,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 158,
+          "line": 163,
           "column": 18
         }
       ]
@@ -2997,7 +2997,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 375,
+          "line": 380,
           "column": 23
         }
       ]
@@ -3436,7 +3436,7 @@
         {
           "file": "features/settings/VisionSettingsCard.tsx",
           "line": 66,
-          "column": 102
+          "column": 68
         }
       ]
     },
@@ -3574,7 +3574,7 @@
       "refs": [
         {
           "file": "features/settings/AgentWindowSettingsCard.tsx",
-          "line": 265,
+          "line": 268,
           "column": 60
         }
       ]
@@ -3634,7 +3634,7 @@
       "refs": [
         {
           "file": "features/settings/AgentWindowSettingsCard.tsx",
-          "line": 255,
+          "line": 258,
           "column": 41
         }
       ]
@@ -3908,7 +3908,7 @@
       "refs": [
         {
           "file": "features/settings/StorageSettingsCard.tsx",
-          "line": 421,
+          "line": 422,
           "column": 20
         }
       ]
@@ -3956,7 +3956,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 203,
+          "line": 208,
           "column": 10
         }
       ]
@@ -4135,7 +4135,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 342,
+          "line": 347,
           "column": 18
         }
       ]
@@ -4333,7 +4333,7 @@
         },
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 272,
+          "line": 277,
           "column": 29
         },
         {
@@ -4374,7 +4374,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 326,
+          "line": 331,
           "column": 31
         }
       ]
@@ -4554,12 +4554,12 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 186,
+          "line": 191,
           "column": 96
         },
         {
           "file": "features/settings/AgentWindowSettingsCard.tsx",
-          "line": 280,
+          "line": 283,
           "column": 30
         }
       ]
@@ -4585,7 +4585,7 @@
       "refs": [
         {
           "file": "features/settings/AgentWindowSettingsCard.tsx",
-          "line": 241,
+          "line": 244,
           "column": 18
         }
       ]
@@ -4640,7 +4640,7 @@
         },
         {
           "file": "features/settings/StorageSettingsCard.tsx",
-          "line": 391,
+          "line": 392,
           "column": 20
         }
       ]
@@ -4687,12 +4687,12 @@
         },
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 300,
+          "line": 305,
           "column": 36
         },
         {
           "file": "features/settings/AgentWindowSettingsCard.tsx",
-          "line": 304,
+          "line": 307,
           "column": 24
         }
       ]
@@ -4706,7 +4706,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 151,
+          "line": 156,
           "column": 14
         }
       ]
@@ -5422,7 +5422,7 @@
       "refs": [
         {
           "file": "features/settings/StorageSettingsCard.tsx",
-          "line": 404,
+          "line": 405,
           "column": 46
         }
       ]
@@ -5583,7 +5583,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 339,
+          "line": 344,
           "column": 25
         }
       ]
@@ -5668,7 +5668,7 @@
         },
         {
           "file": "features/settings/AgentWindowSettingsCard.tsx",
-          "line": 255,
+          "line": 258,
           "column": 52
         }
       ]
@@ -5847,7 +5847,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 137,
+          "line": 142,
           "column": 31
         }
       ]
@@ -6164,7 +6164,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 199,
+          "line": 204,
           "column": 23
         }
       ]
@@ -6251,7 +6251,7 @@
         },
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 300,
+          "line": 305,
           "column": 25
         }
       ]
@@ -6263,7 +6263,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 273,
+          "line": 278,
           "column": 9
         }
       ]
@@ -6907,7 +6907,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 129,
+          "line": 134,
           "column": 37
         }
       ]
@@ -7090,7 +7090,7 @@
         },
         {
           "file": "features/settings/AgentWindowSettingsCard.tsx",
-          "line": 206,
+          "line": 207,
           "column": 45
         },
         {
@@ -7261,7 +7261,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 359,
+          "line": 364,
           "column": 31
         },
         {
@@ -7321,7 +7321,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 106,
+          "line": 108,
           "column": 7
         }
       ]
@@ -7415,7 +7415,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 272,
+          "line": 277,
           "column": 40
         }
       ]
@@ -7429,6 +7429,18 @@
           "file": "features/agents/CliStatusBar.tsx",
           "line": 118,
           "column": 60
+        }
+      ]
+    },
+    "a9110e8f424a5574": {
+      "source": "输入项目文件夹的绝对路径",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/AgentPage.tsx",
+          "line": 21,
+          "column": 27
         }
       ]
     },
@@ -7565,7 +7577,7 @@
       "refs": [
         {
           "file": "features/settings/AgentWindowSettingsCard.tsx",
-          "line": 301,
+          "line": 304,
           "column": 28
         }
       ]
@@ -7751,12 +7763,12 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 159,
+          "line": 164,
           "column": 74
         },
         {
           "file": "features/settings/AgentWindowSettingsCard.tsx",
-          "line": 307,
+          "line": 310,
           "column": 24
         }
       ]
@@ -7898,7 +7910,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 144,
+          "line": 149,
           "column": 36
         }
       ]
@@ -8020,7 +8032,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 295,
+          "line": 300,
           "column": 50
         }
       ]
@@ -8032,7 +8044,7 @@
       "refs": [
         {
           "file": "features/settings/AgentWindowSettingsCard.tsx",
-          "line": 220,
+          "line": 221,
           "column": 30
         },
         {
@@ -8360,7 +8372,7 @@
       "refs": [
         {
           "file": "features/settings/StorageSettingsCard.tsx",
-          "line": 401,
+          "line": 402,
           "column": 16
         }
       ]
@@ -8422,7 +8434,7 @@
       "refs": [
         {
           "file": "features/settings/StorageSettingsCard.tsx",
-          "line": 385,
+          "line": 386,
           "column": 31
         }
       ]
@@ -8450,7 +8462,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 129,
+          "line": 134,
           "column": 24
         }
       ]
@@ -8500,7 +8512,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 137,
+          "line": 142,
           "column": 53
         }
       ]
@@ -8549,6 +8561,18 @@
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
           "line": 444,
+          "column": 66
+        }
+      ]
+    },
+    "c6ffcc6d7f4cba36": {
+      "source": "Agent 工作区",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/AgentPage.tsx",
+          "line": 31,
           "column": 66
         }
       ]
@@ -8780,7 +8804,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 176,
+          "line": 181,
           "column": 22
         }
       ]
@@ -8816,7 +8840,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 339,
+          "line": 344,
           "column": 37
         }
       ]
@@ -8966,6 +8990,18 @@
         }
       ]
     },
+    "d11d91999131f6e5": {
+      "source": "进入 Agent",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 115,
+          "column": 12
+        }
+      ]
+    },
     "d1251cd752d4ec25": {
       "source": "留空时使用 adaptive thinking。",
       "kind": "text",
@@ -9111,7 +9147,7 @@
         },
         {
           "file": "features/settings/AgentWindowSettingsCard.tsx",
-          "line": 265,
+          "line": 268,
           "column": 35
         },
         {
@@ -9222,7 +9258,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 196,
+          "line": 201,
           "column": 16
         }
       ]
@@ -9952,7 +9988,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 144,
+          "line": 149,
           "column": 72
         }
       ]
@@ -10350,7 +10386,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 172,
+          "line": 177,
           "column": 26
         }
       ]
@@ -10488,7 +10524,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 375,
+          "line": 380,
           "column": 35
         }
       ]
@@ -10618,7 +10654,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 164,
+          "line": 169,
           "column": 21
         }
       ]
@@ -10647,7 +10683,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 104,
+          "line": 106,
           "column": 7
         }
       ]
@@ -10659,7 +10695,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 107,
+          "line": 109,
           "column": 7
         }
       ]
@@ -10750,7 +10786,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 319,
+          "line": 324,
           "column": 16
         }
       ]
@@ -11023,7 +11059,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 102,
+          "line": 104,
           "column": 7
         }
       ]
@@ -11047,7 +11083,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 388,
+          "line": 393,
           "column": 76
         }
       ]
@@ -11208,7 +11244,7 @@
       "refs": [
         {
           "file": "features/settings/AgentWindowSettingsCard.tsx",
-          "line": 206,
+          "line": 207,
           "column": 33
         },
         {
@@ -11279,7 +11315,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 263,
+          "line": 268,
           "column": 15
         }
       ]

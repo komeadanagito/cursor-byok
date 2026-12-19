@@ -135,6 +135,7 @@ fn proxy_error(error: impl std::fmt::Display) -> Response<Body> {
 
 pub fn api_router(service: ControlService) -> Router {
     Router::new()
+        .nest("/__byok-api__/api/remote/agent", service.remote().desktop_router())
         .route(
             "/__byok-api__/api/models",
             get(models::list).post(models::create),

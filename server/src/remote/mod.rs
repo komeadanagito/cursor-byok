@@ -2,6 +2,7 @@
 mod access;
 mod agents;
 mod checkpoint;
+mod desktop;
 mod git;
 mod handoff;
 mod kept;
@@ -483,6 +484,71 @@ mod tests {
             UpstreamRetries::default(),
         );
         RemoteControl::build(store, None, relay, sessions)
+    }
+
+    #[tokio::test]
+    async fn desktop_follows_the_remote_lifecycle_without_pairing_a_phone() {
+        use futures_util::{SinkExt, StreamExt};
+        use tokio_tungstenite::{connect_async, tungstenite::client::IntoClientRequest};
+
+        let remote = remote().await;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let router = Router::new().nest("/agent", remote.desktop_router());
+        let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let connect = || {
+            let mut request = format!("ws://{address}/agent/ws")
+                .into_client_request()
+                .unwrap();
+            request
+                .headers_mut()
+                .insert("origin", format!("http://{address}").parse().unwrap());
+            connect_async(request)
+        };
+        assert!(connect().await.is_err());
+        for _ in 0..2 {
+            remote.enable().await.unwrap();
+            let (mut socket, _) = connect().await.unwrap();
+            let overview = socket.next().await.unwrap().unwrap().into_text().unwrap();
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(&overview).unwrap()["type"],
+                "overview"
+            );
+            socket
+                .send(r#"{"draft":{"workspace":"/demo","agent":"codex"}}"#.into())
+                .await
+                .unwrap();
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while let Some(frame) = socket.next().await {
+                    let frame = frame.unwrap();
+                    if frame.is_text() {
+                        let event: serde_json::Value =
+                            serde_json::from_str(frame.to_text().unwrap()).unwrap();
+                        if event["type"] == "chat" {
+                            assert_eq!(event["agent"], "codex");
+                            assert_eq!(event["draft"], "/demo");
+                            return;
+                        }
+                    }
+                }
+                panic!("connection ended before draft");
+            })
+            .await
+            .unwrap();
+            assert!(remote.status().await.unwrap().devices.is_empty());
+            remote.disable().await.unwrap();
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while let Some(Ok(frame)) = socket.next().await {
+                    if frame.is_close() {
+                        break;
+                    }
+                }
+            })
+            .await
+            .unwrap();
+            assert!(connect().await.is_err());
+        }
+        server.abort();
     }
 
     async fn start_mock_relay(close_after: Option<Duration>) -> String {
