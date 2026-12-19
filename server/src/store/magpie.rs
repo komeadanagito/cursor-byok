@@ -31,12 +31,21 @@ impl Store {
         if let Some(catalog) = self.magpie_catalog().await? {
             all.extend(catalog.configurations());
         }
+        if let Some(catalog) = self.acp_catalog().await? {
+            all.extend(catalog.configurations());
+        }
         Ok(all)
     }
     pub(crate) async fn configured_model(&self, id: &str) -> Result<Option<ModelConfig>> {
         if id.starts_with(PREFIX) {
             return Ok(self
                 .magpie_catalog()
+                .await?
+                .and_then(|c| c.configurations().find(|m| m.model_hash == id)));
+        }
+        if id.starts_with(crate::provider::acp::PREFIX) {
+            return Ok(self
+                .acp_catalog()
                 .await?
                 .and_then(|c| c.configurations().find(|m| m.model_hash == id)));
         }

@@ -171,6 +171,9 @@ fn default_image_support() -> bool {
 
 impl ModelConfig {
     pub fn provider_type(&self) -> ProviderType {
+        if self.model_hash.starts_with(crate::provider::acp::PREFIX) {
+            return ProviderType::Plugin;
+        }
         match self.model_type {
             ModelType::Anthropic => ProviderType::Anthropic,
             ModelType::OpenAi if self.openai_endpoint == OPENAI_RESPONSES_ENDPOINT => {
@@ -181,6 +184,9 @@ impl ModelConfig {
     }
 
     pub fn request_url(&self) -> Result<String> {
+        if self.model_hash.starts_with(crate::provider::acp::PREFIX) {
+            return Ok(crate::provider::acp::PROVIDER_URL.into());
+        }
         resolve_request_url(
             self.model_type,
             &self.base_url,

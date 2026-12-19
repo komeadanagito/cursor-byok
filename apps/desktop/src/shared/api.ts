@@ -34,6 +34,28 @@ export interface MagpieCustomize {
   image_model?: string;
 }
 
+export interface AcpCatalog {
+  binary_path: string | null;
+  models: Array<{
+    id: string;
+    name?: string | null;
+    efforts: string[];
+    context_window?: number | null;
+    supports_images: boolean;
+  }>;
+  disabled: string[];
+  aliases: Record<string, string>;
+  group_name: string | null;
+  native_agent: boolean;
+}
+
+export interface AcpCustomize {
+  group_name?: string;
+  aliases?: Record<string, string>;
+  binary_path?: string;
+  native_agent?: boolean;
+}
+
 export type VisionSettings = { mode: "cursor" } | { mode: "model"; model_id: string } | { mode: "mcp"; url: string; tool: string };
 
 export interface SemanticSearchSettings {
@@ -859,6 +881,11 @@ export const api = {
   disconnectMagpie: () => request<void>("/providers/magpie", {method: "DELETE"}),
   selectMagpieModels: (ids: string[]) => request<void>("/providers/magpie/selection", {method: "PUT", body: JSON.stringify(ids)}),
   customizeMagpie: (input: MagpieCustomize) => request<MagpieCatalog | null>("/providers/magpie/customize", {method: "PUT", body: JSON.stringify(input)}),
+  acp: () => request<AcpCatalog | null>("/providers/acp"),
+  connectAcp: (binaryPath?: string) => request<void>("/providers/acp", {method: "POST", body: JSON.stringify({binary_path: binaryPath || undefined})}),
+  disconnectAcp: () => request<void>("/providers/acp", {method: "DELETE"}),
+  selectAcpModels: (ids: string[]) => request<void>("/providers/acp/selection", {method: "PUT", body: JSON.stringify(ids)}),
+  customizeAcp: (input: AcpCustomize) => request<AcpCatalog | null>("/providers/acp/customize", {method: "PUT", body: JSON.stringify(input)}),
   models: () => request<Model[]>("/models"),
   createModels: (models: ModelInput[]) => request<Model[]>("/models", { method: "POST", body: JSON.stringify({ models }) }),
   reorderModels: (modelHashes: string[]) => request<Model[]>("/models/order", { method: "PUT", body: JSON.stringify({ model_hashes: modelHashes }) }),

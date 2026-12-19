@@ -109,117 +109,6 @@ const GROK_AUTH: &[(&str, &str)] = &[
     ),
 ];
 
-const ANTIGRAVITY_AUTH: &[(&str, &str)] = &[
-    (
-        "plugin.json",
-        include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/plugins/build-in/antigravity-auth/plugin.json"
-        )),
-    ),
-    (
-        "main.ts",
-        include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/plugins/build-in/antigravity-auth/main.ts"
-        )),
-    ),
-    (
-        "provider.ts",
-        include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/plugins/build-in/antigravity-auth/provider.ts"
-        )),
-    ),
-    (
-        "models.ts",
-        include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/plugins/build-in/antigravity-auth/models.ts"
-        )),
-    ),
-    (
-        "oauth.ts",
-        include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/plugins/build-in/antigravity-auth/oauth.ts"
-        )),
-    ),
-    (
-        "google_oauth.ts",
-        include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/plugins/build-in/antigravity-auth/google_oauth.ts"
-        )),
-    ),
-    (
-        "resources.ts",
-        include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/plugins/build-in/antigravity-auth/resources.ts"
-        )),
-    ),
-    (
-        "assets/antigravity.svg",
-        include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/plugins/build-in/antigravity-auth/assets/antigravity.svg"
-        )),
-    ),
-];
-
-const ZCODE_AUTH: &[(&str, &str)] = &[
-    (
-        "plugin.json",
-        include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/plugins/build-in/zcode-auth/plugin.json"
-        )),
-    ),
-    (
-        "main.ts",
-        include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/plugins/build-in/zcode-auth/main.ts"
-        )),
-    ),
-    (
-        "headers.ts",
-        include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/plugins/build-in/zcode-auth/headers.ts"
-        )),
-    ),
-    (
-        "models.ts",
-        include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/plugins/build-in/zcode-auth/models.ts"
-        )),
-    ),
-    (
-        "provider.ts",
-        include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/plugins/build-in/zcode-auth/provider.ts"
-        )),
-    ),
-    (
-        "resources.ts",
-        include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/plugins/build-in/zcode-auth/resources.ts"
-        )),
-    ),
-    (
-        "assets/zcode.svg",
-        include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/plugins/build-in/zcode-auth/assets/zcode.svg"
-        )),
-    ),
-];
-
 const ZED_AUTH: &[(&str, &str)] = &[
     (
         "plugin.json",
@@ -341,8 +230,6 @@ const WORKBUDDY_CN_AUTH: &[(&str, &str)] = &[
 const PLUGINS: &[(&str, &[(&str, &str)])] = &[
     ("codex-auth", CODEX_AUTH),
     ("grok-auth", GROK_AUTH),
-    ("antigravity-auth", ANTIGRAVITY_AUTH),
-    ("zcode-auth", ZCODE_AUTH),
     ("zed-auth", ZED_AUTH),
     ("workbuddy-cn-auth", WORKBUDDY_CN_AUTH),
 ];
@@ -445,10 +332,6 @@ mod tests {
             std::fs::read_to_string(plugin.join("main.ts")).unwrap(),
             embedded_main()
         );
-        assert!(root
-            .path()
-            .join("antigravity-auth/assets/antigravity.svg")
-            .is_file());
         assert!(root.path().join("zed-auth/assets/zed.svg").is_file());
         assert!(root.path().join("zed-auth/main.ts").is_file());
 

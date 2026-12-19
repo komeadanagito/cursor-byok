@@ -1,4 +1,5 @@
 //! Exposes the local persistence interface.
+mod acp;
 mod cas;
 mod checkpoints;
 mod conversations;

@@ -27,6 +27,8 @@ pub struct App {
     registry: TransportRegistry,
     harness: CursorHarness,
     magpie: crate::provider::magpie::Magpie,
+    acp_pool: std::sync::Arc<crate::provider::acp::AcpPool>,
+    acp_mcp: crate::provider::acp::AcpMcpServer,
     remote: crate::remote::RemoteControl,
     plugins: PluginRegistry,
     store: Store,
@@ -65,13 +67,21 @@ impl App {
             config.app_version.clone(),
         )?;
         let clients = crate::network::NetworkClients::new(store.clone());
-        let provider = std::sync::Arc::new(ProviderRouter::new(
+        let acp_pool = std::sync::Arc::new(crate::provider::acp::AcpPool::managed(
             store.clone(),
-            plugins.clone(),
-            clients.clone(),
-            config.provider_request_timeout,
-            config.provider_stream_idle_timeout,
-        ));
+            &config.app_version,
+        )?);
+        let acp_mcp = crate::provider::acp::AcpMcpServer::start(config.app_version.clone()).await?;
+        let provider = std::sync::Arc::new(
+            ProviderRouter::new(
+                store.clone(),
+                plugins.clone(),
+                clients.clone(),
+                config.provider_request_timeout,
+                config.provider_stream_idle_timeout,
+            )
+            .with_acp(acp_pool.clone(), Some(acp_mcp.clone())),
+        );
         let inference = api::byok::router(
             store.clone(),
             plugins.clone(),
@@ -106,7 +116,8 @@ impl App {
             clients.clone(),
             remote.clone(),
             config.app_version.clone(),
-        )?;
+        )?
+        .with_acp(acp_pool.clone());
         let harness = control.cursor_harness().clone();
         let mut router = api::router(registry.clone(), clients, &remote)?.nest(
             "/byok",
@@ -127,6 +138,8 @@ impl App {
             registry,
             harness,
             magpie: control.magpie().clone(),
+            acp_pool,
+            acp_mcp,
             remote,
             plugins,
             store,
@@ -229,6 +242,8 @@ impl App {
             () = self.magpie.follow() => unreachable!("catalog follower runs until shutdown"),
             result = &mut server => {
                 self.remote.close().await;
+                self.acp_pool.shutdown().await;
+                self.acp_mcp.shutdown();
                 if let Err(error) = harness.disable().await {
                     tracing::warn!(%error, "failed to disable Cursor harness after server stop");
                 }
@@ -236,6 +251,8 @@ impl App {
             },
             () = shutdown.cancelled() => {
                 self.remote.close().await;
+                self.acp_pool.shutdown().await;
+                self.acp_mcp.shutdown();
                 if let Err(error) = harness.disable().await {
                     tracing::warn!(%error, "failed to disable Cursor harness during shutdown");
                 }

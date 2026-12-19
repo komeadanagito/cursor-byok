@@ -1,4 +1,5 @@
 //! Defines the provider interface and exports provider implementations.
+pub(crate) mod acp;
 mod anthropic;
 mod attempt;
 mod event;
