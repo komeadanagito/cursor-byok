@@ -8,6 +8,9 @@ const QUIET_MS = 10_000;
 const SLOW_MS = 2_500;
 const REPLY_MS = 12_000;
 
+/** Server `Request` enum only accepts `"overview"` (not `"ping"`) as a keepalive probe. */
+export const KEEPALIVE_REQUEST = "overview";
+
 const TOKEN_STORAGE_PREFIX = "cursor-byok-remote-token:";
 const APPROVAL_STORAGE_PREFIX = "queryone:approval:";
 const DEVICE_ID_KEY = "cursor-byok-remote-device-id";
@@ -281,6 +284,7 @@ export class RemoteLink {
     this.token = token;
     this.cb = cb;
     window.addEventListener("online", this.handleWake);
+    window.addEventListener("focus", this.handleWake);
     document.addEventListener("visibilitychange", this.handleVisibility);
   }
 
@@ -360,6 +364,7 @@ export class RemoteLink {
   destroy() {
     this.closed = true;
     window.removeEventListener("online", this.handleWake);
+    window.removeEventListener("focus", this.handleWake);
     document.removeEventListener("visibilitychange", this.handleVisibility);
     this.clearRetry();
     this.clearTimers();
@@ -424,7 +429,9 @@ export class RemoteLink {
 
   private sendPing() {
     if (this.socket?.readyState !== WebSocket.OPEN) return;
-    this.tell("ping");
+    // Server `enum Request` only recognizes `"overview"` (no `"ping"` variant);
+    // sending `"overview"` both probes liveness and refreshes sidebar state.
+    this.tell(KEEPALIVE_REQUEST);
     this.clearTimers();
     this.lateTimer = window.setTimeout(() => {
       this.slow = true;

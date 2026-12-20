@@ -1,7 +1,7 @@
 //! Regression tests for relay-safe URL resolution and browser identity across `/m/<id>` and `/preview`.
 import { describe, expect, it } from "vitest";
 
-import { baseHref, browserId, isRelayMount, resolveUrl } from "./link";
+import { baseHref, browserId, isRelayMount, KEEPALIVE_REQUEST, resolveUrl } from "./link";
 
 describe("relay URL resolution", () => {
   it("resolves API and WS paths beneath machine and preview mounts even without a trailing slash", () => {
@@ -30,5 +30,9 @@ describe("relay URL resolution", () => {
     expect(isRelayMount({ pathname: "/m/box1/" })).toBe(true);
     expect(isRelayMount({ pathname: "/preview/" })).toBe(true);
     expect(isRelayMount({ pathname: "/" })).toBe(false);
+  });
+
+  it("uses the server-supported overview probe for keepalive instead of ping", () => {
+    expect(KEEPALIVE_REQUEST).toBe("overview");
   });
 });

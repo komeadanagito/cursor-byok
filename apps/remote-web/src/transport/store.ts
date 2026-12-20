@@ -46,6 +46,34 @@ const GROUP_KEY = "cursor-byok-remote-group";
 const COLLAPSED_FOLDERS_KEY = "cursor-byok-remote-collapsed-folders";
 const STICKY_MODEL_KEY = "cursor-byok-remote-sticky-models";
 const IMAGE_CHUNK_BYTES = 96 * 1024;
+const MAX_CACHED_THREADS = 24;
+
+interface CachedThread {
+  chat: ChatPayload | null;
+  rows: TranscriptRow[];
+  checkpoints: CheckpointItem[];
+  checkpointRev: number;
+}
+
+const threadCache = new Map<string, CachedThread>();
+
+function cacheThread(sessionId: string, entry: CachedThread) {
+  threadCache.delete(sessionId);
+  threadCache.set(sessionId, entry);
+  if (threadCache.size > MAX_CACHED_THREADS) {
+    const oldest = threadCache.keys().next().value;
+    if (oldest !== undefined) threadCache.delete(oldest);
+  }
+}
+
+function getCachedThread(sessionId: string): CachedThread | undefined {
+  const hit = threadCache.get(sessionId);
+  if (!hit) return undefined;
+  // Refresh LRU recency
+  threadCache.delete(sessionId);
+  threadCache.set(sessionId, hit);
+  return hit;
+}
 
 function readStickyModels(): Record<string, { id: string; label?: string; name?: string }> {
   try {
@@ -102,6 +130,8 @@ let activeLink: RemoteLink | null = null;
 let approvalTimer: number | null = null;
 let approvalSeq = 0;
 let toastSeq = 0;
+let chatFlushRaf: number | null = null;
+let pendingChatPayloads: ChatPayload[] = [];
 
 function clearApprovalPoll() {
   approvalSeq += 1;
@@ -124,6 +154,7 @@ interface RemoteStoreState {
   place: ActivePlace | null;
   chat: ChatPayload | null;
   rows: TranscriptRow[];
+  loadingThread: boolean;
   draftTextByKey: Record<string, string>;
   menuCache: Record<string, MenuItemOption[]>;
   checkpoints: CheckpointItem[];
@@ -259,6 +290,7 @@ export const useRemoteStore = create<RemoteStoreState>((set, get) => {
     place: null,
     chat: null,
     rows: [],
+    loadingThread: false,
     draftTextByKey: {},
     menuCache: {},
     checkpoints: [],
@@ -376,8 +408,106 @@ export const useRemoteStore = create<RemoteStoreState>((set, get) => {
       activeLink = null;
       set({ gate: "connecting", approvalTicket: null, online: false, slow: false });
 
+      const flushPendingChats = () => {
+        chatFlushRaf = null;
+        if (pendingChatPayloads.length === 0) return;
+        const batch = pendingChatPayloads;
+        pendingChatPayloads = [];
+
+        let activeChat = get().chat;
+        let activeRows = get().rows;
+        let activePlace = get().place;
+        let activeRev = get().checkpointRev;
+        let activeChanged = false;
+        let shouldRefreshCheckpoints = false;
+
+        for (const payload of batch) {
+          // Always keep background cache warm even if the user switched threads mid-flight.
+          if (payload.session) {
+            const cached = getCachedThread(payload.session);
+            const isCurrent =
+              activePlace?.kind === "session" && activePlace.session === payload.session;
+            const baseRows = isCurrent ? activeRows : (cached?.rows ?? []);
+            const nextCachedRows = spliceRows(baseRows, payload.from, payload.rows);
+            const nextRev =
+              typeof payload.checkpointRev === "number"
+                ? payload.checkpointRev
+                : (cached?.checkpointRev ?? -1);
+            cacheThread(payload.session, {
+              chat: payload,
+              rows: nextCachedRows,
+              checkpoints: cached?.checkpoints ?? (isCurrent ? get().checkpoints : []),
+              checkpointRev: nextRev,
+            });
+          }
+
+          const matchesSession =
+            Boolean(payload.session) &&
+            activePlace?.kind === "session" &&
+            activePlace.session === payload.session;
+          const matchesDraft =
+            !payload.session &&
+            Boolean(payload.draft) &&
+            activePlace?.kind === "draft" &&
+            activePlace.workspace === payload.draft;
+          const transitionedFromDraft =
+            Boolean(payload.session) && activePlace?.kind === "draft";
+
+          if (!matchesSession && !matchesDraft && !transitionedFromDraft) {
+            continue;
+          }
+
+          activeRows = spliceRows(
+            transitionedFromDraft ? [] : activeRows,
+            payload.from,
+            payload.rows,
+          );
+          if (transitionedFromDraft && payload.session && activePlace) {
+            activePlace = {
+              kind: "session",
+              session: payload.session,
+              workspace: activePlace.workspace,
+              agent: payload.agent ?? activePlace.agent,
+            };
+          }
+          const incomingRev =
+            typeof payload.checkpointRev === "number" ? payload.checkpointRev : activeRev;
+          if (activePlace?.kind === "session" && incomingRev !== activeRev) {
+            shouldRefreshCheckpoints = true;
+          }
+          activeRev = incomingRev;
+          activeChat = payload;
+          activeChanged = true;
+        }
+
+        if (activeChanged) {
+          set({
+            place: activePlace,
+            chat: activeChat,
+            rows: activeRows,
+            checkpointRev: activeRev,
+            loadingThread: false,
+          });
+          if (shouldRefreshCheckpoints) {
+            void get().refreshCheckpoints();
+          }
+        }
+      };
+
+      const enqueueChat = (payload: ChatPayload) => {
+        pendingChatPayloads.push(payload);
+        if (chatFlushRaf === null) {
+          chatFlushRaf = window.requestAnimationFrame(flushPendingChats);
+        }
+      };
+
       const connectWithToken = (id: string, token: string) => {
         clearApprovalPoll();
+        if (chatFlushRaf !== null) {
+          window.cancelAnimationFrame(chatFlushRaf);
+          chatFlushRaf = null;
+        }
+        pendingChatPayloads = [];
         set({ approvalTicket: null });
         const link = new RemoteLink(id, token, {
           onOpen: () => {
@@ -389,7 +519,16 @@ export const useRemoteStore = create<RemoteStoreState>((set, get) => {
           },
           onSlow: (slow) => set({ slow }),
           onUnpaired: () => {
-            set({ gate: "unpaired", online: false, overview: null, place: null, chat: null, rows: [] });
+            threadCache.clear();
+            set({
+              gate: "unpaired",
+              online: false,
+              overview: null,
+              place: null,
+              chat: null,
+              rows: [],
+              loadingThread: false,
+            });
           },
           onMessage: (raw) => {
             const type = String(raw.type ?? "");
@@ -411,53 +550,7 @@ export const useRemoteStore = create<RemoteStoreState>((set, get) => {
               return;
             }
             if (type === "chat") {
-              const payload = raw as unknown as ChatPayload;
-              const currentPlace = get().place;
-              const matchesSession =
-                payload.session &&
-                currentPlace?.kind === "session" &&
-                currentPlace.session === payload.session;
-              const matchesDraft =
-                !payload.session &&
-                payload.draft &&
-                currentPlace?.kind === "draft" &&
-                currentPlace.workspace === payload.draft;
-
-              // Transition draft -> real session once first prompt creates a session
-              const transitionedFromDraft =
-                Boolean(payload.session) && currentPlace?.kind === "draft";
-
-              if (!matchesSession && !matchesDraft && !transitionedFromDraft) {
-                return;
-              }
-
-              const nextRows = spliceRows(
-                transitionedFromDraft ? [] : get().rows,
-                payload.from,
-                payload.rows,
-              );
-              const nextPlace: ActivePlace | null = transitionedFromDraft && payload.session
-                ? {
-                    kind: "session",
-                    session: payload.session,
-                    workspace: currentPlace.workspace,
-                    agent: payload.agent ?? currentPlace.agent,
-                  }
-                : currentPlace;
-
-              const prevRev = get().checkpointRev;
-              const incomingRev = typeof payload.checkpointRev === "number" ? payload.checkpointRev : prevRev;
-
-              set({
-                place: nextPlace,
-                chat: payload,
-                rows: nextRows,
-                checkpointRev: incomingRev,
-              });
-
-              if (nextPlace?.kind === "session" && incomingRev !== prevRev) {
-                void get().refreshCheckpoints();
-              }
+              enqueueChat(raw as unknown as ChatPayload);
             }
           },
         });
@@ -526,7 +619,21 @@ export const useRemoteStore = create<RemoteStoreState>((set, get) => {
     },
 
     selectSession: (sessionId) => {
-      const ws = workspaceOfSession(get().overview, sessionId);
+      const current = get();
+      if (current.place?.kind === "session" && current.place.session === sessionId) {
+        if (current.mobileSidebarOpen) set({ mobileSidebarOpen: false });
+        return;
+      }
+      // Snapshot outgoing thread into LRU cache before switching.
+      if (current.place?.kind === "session" && (current.rows.length > 0 || current.chat)) {
+        cacheThread(current.place.session, {
+          chat: current.chat,
+          rows: current.rows,
+          checkpoints: current.checkpoints,
+          checkpointRev: current.checkpointRev,
+        });
+      }
+      const ws = workspaceOfSession(current.overview, sessionId);
       const summary = ws?.chats.find((c) => c.id === sessionId);
       const nextPlace: ActivePlace = {
         kind: "session",
@@ -534,12 +641,14 @@ export const useRemoteStore = create<RemoteStoreState>((set, get) => {
         workspace: ws?.id,
         agent: summary?.agent ?? null,
       };
+      const cached = getCachedThread(sessionId);
       set({
         place: nextPlace,
-        chat: null,
-        rows: [],
-        checkpoints: [],
-        checkpointRev: -1,
+        chat: cached?.chat ?? null,
+        rows: cached?.rows ?? [],
+        loadingThread: !cached,
+        checkpoints: cached?.checkpoints ?? [],
+        checkpointRev: cached?.checkpointRev ?? -1,
         gitStatus: null,
         gitDiffPath: null,
         gitDiffText: "",
@@ -552,7 +661,16 @@ export const useRemoteStore = create<RemoteStoreState>((set, get) => {
     },
 
     startDraft: (workspaceId, preferredAgent) => {
-      const agents = projectAgents(get().overview, workspaceId);
+      const current = get();
+      if (current.place?.kind === "session" && (current.rows.length > 0 || current.chat)) {
+        cacheThread(current.place.session, {
+          chat: current.chat,
+          rows: current.rows,
+          checkpoints: current.checkpoints,
+          checkpointRev: current.checkpointRev,
+        });
+      }
+      const agents = projectAgents(current.overview, workspaceId);
       const agent =
         preferredAgent && agents.includes(preferredAgent)
           ? preferredAgent
@@ -568,6 +686,7 @@ export const useRemoteStore = create<RemoteStoreState>((set, get) => {
         place: nextPlace,
         chat: null,
         rows: [],
+        loadingThread: false,
         checkpoints: [],
         checkpointRev: -1,
         gitStatus: null,

@@ -156,6 +156,9 @@ export function getCopy(locale: Locale) {
       stepsSummary: (count: number) => (zh ? `${count} 个执行步骤` : `${count} tool steps`),
       previewFile: zh ? "预览文件" : "Preview file",
       latest: zh ? "回到底部" : "Jump to latest",
+      loadingThread: zh ? "正在加载会话记录…" : "Loading conversation…",
+      loadEarlier: (count: number) =>
+        zh ? `加载更早的 ${count} 条记录` : `Load ${count} earlier messages`,
       todos: (done: number, total: number) => (zh ? `任务清单 (${done}/${total})` : `Tasks (${done}/${total})`),
       emptyConversation: zh ? "发送第一条消息开始这段对话" : "Send a message to start this conversation",
     },

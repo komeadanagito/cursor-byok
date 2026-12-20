@@ -440,6 +440,12 @@
   max-width: var(--chat-content-max-width);
 }
 
+/* T3 Code timeline virtualization hint: skip off-screen layout/paint for long threads */
+.q-timeline-item {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 110px;
+}
+
 /* QueryOne Editorial Serif Wordmark */
 .q-wordmark {
   font-family: var(--font-serif);

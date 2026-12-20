@@ -1,4 +1,4 @@
-//! T3 Code centered MessagesTimeline with auto-follow, checkpoints, todos, and work logs.
+//! T3 Code centered MessagesTimeline with tail-first windowing, memoized rows, and rAF auto-follow.
 import {
   ArrowDownIcon,
   CheckIcon,
@@ -7,23 +7,28 @@ import {
   RotateCcwIcon,
   XIcon,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { AssistantBlocks } from "~/components/chat/AssistantBlocks";
 import { ThreadFindBar } from "~/components/chat/ThreadFindBar";
 import { WorkLogGroup } from "~/components/chat/WorkLog";
 import { Button } from "~/components/ui/button";
+import { Spinner } from "~/components/ui/primitives";
 import { getCopy } from "~/lib/i18n";
 import {
   groupTimelineRows,
   matchCheckpointsToGroups,
   type CheckpointItem,
+  type GroupedTimelineItem,
   type TranscriptRow,
 } from "~/lib/protocol";
 import { cn } from "~/lib/utils";
-import { useRemoteStore } from "~/transport/store";
+import { placeKey, useRemoteStore } from "~/transport/store";
 
-function UserBubble({
+const INITIAL_VISIBLE_GROUPS = 40;
+const LOAD_MORE_STEP = 40;
+
+const UserBubble = memo(function UserBubble({
   row,
   checkpoint,
   onViewDiff,
@@ -106,9 +111,9 @@ function UserBubble({
       </div>
     </div>
   );
-}
+});
 
-function TodosCard({ row }: { row: TranscriptRow }) {
+const TodosCard = memo(function TodosCard({ row }: { row: TranscriptRow }) {
   const locale = useRemoteStore((s) => s.locale);
   const copy = getCopy(locale);
   const todos = row.todos ?? [];
@@ -151,7 +156,68 @@ function TodosCard({ row }: { row: TranscriptRow }) {
       </ul>
     </section>
   );
-}
+});
+
+const TimelineGroupRow = memo(function TimelineGroupRow({
+  group,
+  checkpoint,
+  isMatched,
+  isActiveMatch,
+  onViewDiff,
+  onRevert,
+  onPreviewFile,
+}: {
+  group: GroupedTimelineItem;
+  checkpoint?: CheckpointItem;
+  isMatched: boolean;
+  isActiveMatch: boolean;
+  onViewDiff: (cp: CheckpointItem) => void;
+  onRevert: (cp: CheckpointItem) => void;
+  onPreviewFile: (path: string) => void;
+}) {
+  const wrapClass = cn(
+    "q-timeline-item rounded-[16px] transition-[background-color,box-shadow] duration-150",
+    isActiveMatch
+      ? "bg-warning/10 ring-1 ring-warning/50 px-2 -mx-2"
+      : isMatched
+        ? "bg-warning/5 px-2 -mx-2"
+        : undefined,
+  );
+
+  if (group.kind === "human") {
+    return (
+      <div data-group-key={group.key} className={wrapClass}>
+        <UserBubble
+          row={group.rows[0]}
+          checkpoint={checkpoint}
+          onViewDiff={onViewDiff}
+          onRevert={onRevert}
+        />
+      </div>
+    );
+  }
+  if (group.kind === "assistant") {
+    const blocks = group.rows[0]?.blocks ?? [];
+    if (!blocks.length) return null;
+    return (
+      <div data-group-key={group.key} className={cn("px-1 py-2", wrapClass)}>
+        <AssistantBlocks blocks={blocks} />
+      </div>
+    );
+  }
+  if (group.kind === "todos") {
+    return (
+      <div data-group-key={group.key} className={wrapClass}>
+        <TodosCard row={group.rows[0]} />
+      </div>
+    );
+  }
+  return (
+    <div data-group-key={group.key} className={wrapClass}>
+      <WorkLogGroup rows={group.rows} onPreviewFile={onPreviewFile} />
+    </div>
+  );
+});
 
 function WorkingTimerRow({ running }: { running: boolean }) {
   const locale = useRemoteStore((s) => s.locale);
@@ -182,8 +248,10 @@ function WorkingTimerRow({ running }: { running: boolean }) {
 }
 
 export function MessagesTimeline() {
+  const place = useRemoteStore((s) => s.place);
   const rows = useRemoteStore((s) => s.rows);
   const chat = useRemoteStore((s) => s.chat);
+  const loadingThread = useRemoteStore((s) => s.loadingThread);
   const checkpoints = useRemoteStore((s) => s.checkpoints);
   const locale = useRemoteStore((s) => s.locale);
   const threadFindQuery = useRemoteStore((s) => s.threadFindQuery);
@@ -193,9 +261,21 @@ export function MessagesTimeline() {
   const setCheckpointRevertTarget = useRemoteStore((s) => s.setCheckpointRevertTarget);
 
   const copy = getCopy(locale);
+  const threadKey = placeKey(place);
   const scrollerRef = useRef<HTMLDivElement>(null);
   const followRef = useRef(true);
+  const followRafRef = useRef<number | null>(null);
+  const preserveScrollRef = useRef<{ height: number; top: number } | null>(null);
   const [showJump, setShowJump] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE_GROUPS);
+
+  // Reset window size and follow-bottom state whenever switching threads.
+  useEffect(() => {
+    setVisibleCount(INITIAL_VISIBLE_GROUPS);
+    followRef.current = true;
+    setShowJump(false);
+    preserveScrollRef.current = null;
+  }, [threadKey]);
 
   const groups = useMemo(() => groupTimelineRows(rows), [rows]);
   const cpMap = useMemo(
@@ -224,8 +304,38 @@ export function MessagesTimeline() {
     return out;
   }, [groups, threadFindQuery]);
 
+  const matchedSet = useMemo(() => new Set(matchedKeys), [matchedKeys]);
   const activeMatchKey =
     matchedKeys.length > 0 ? matchedKeys[Math.min(threadFindIndex, matchedKeys.length - 1)] : null;
+
+  // If find query matches an earlier hidden group, expand window to reveal it.
+  const effectiveVisible = threadFindQuery.trim() ? groups.length : visibleCount;
+  const hiddenCount = Math.max(0, groups.length - effectiveVisible);
+  const visibleGroups = useMemo(
+    () => (hiddenCount > 0 ? groups.slice(hiddenCount) : groups),
+    [groups, hiddenCount],
+  );
+
+  const loadEarlier = useCallback(() => {
+    if (hiddenCount <= 0) return;
+    const el = scrollerRef.current;
+    if (el) {
+      preserveScrollRef.current = { height: el.scrollHeight, top: el.scrollTop };
+    }
+    setVisibleCount((prev) => prev + LOAD_MORE_STEP);
+  }, [hiddenCount]);
+
+  // Preserve visual scroll position when prepending earlier history.
+  useLayoutEffect(() => {
+    const snap = preserveScrollRef.current;
+    const el = scrollerRef.current;
+    if (!snap || !el) return;
+    preserveScrollRef.current = null;
+    const delta = el.scrollHeight - snap.height;
+    if (delta > 0) {
+      el.scrollTop = snap.top + delta;
+    }
+  }, [visibleGroups.length]);
 
   useEffect(() => {
     if (!activeMatchKey || !scrollerRef.current) return;
@@ -235,12 +345,47 @@ export function MessagesTimeline() {
     node?.scrollIntoView({ behavior: "smooth", block: "center" });
   }, [activeMatchKey, threadFindIndex]);
 
-  // Follow bottom smoothly whenever new content streams in
+  // Coalesce follow-bottom scrolling to one animation frame per tick.
   useEffect(() => {
-    const el = scrollerRef.current;
-    if (!el || !followRef.current) return;
-    el.scrollTop = el.scrollHeight;
-  }, [rows, chat?.running]);
+    if (!followRef.current) return;
+    if (followRafRef.current !== null) return;
+    followRafRef.current = window.requestAnimationFrame(() => {
+      followRafRef.current = null;
+      const el = scrollerRef.current;
+      if (el && followRef.current) {
+        el.scrollTop = el.scrollHeight;
+      }
+    });
+  }, [visibleGroups, chat?.running]);
+
+  useEffect(() => {
+    return () => {
+      if (followRafRef.current !== null) {
+        window.cancelAnimationFrame(followRafRef.current);
+      }
+    };
+  }, []);
+
+  const handleViewDiff = useCallback(
+    (cp: CheckpointItem) => {
+      void openCheckpointDiff(cp);
+    },
+    [openCheckpointDiff],
+  );
+
+  const handleRevert = useCallback(
+    (cp: CheckpointItem) => {
+      setCheckpointRevertTarget(cp);
+    },
+    [setCheckpointRevertTarget],
+  );
+
+  const handlePreviewFile = useCallback(
+    (path: string) => {
+      setPreviewFilePath(path);
+    },
+    [setPreviewFilePath],
+  );
 
   const handleScroll = () => {
     const el = scrollerRef.current;
@@ -248,6 +393,9 @@ export function MessagesTimeline() {
     const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 96;
     followRef.current = nearBottom;
     setShowJump(!nearBottom && rows.length > 0);
+    if (hiddenCount > 0 && el.scrollTop < 120 && !preserveScrollRef.current) {
+      loadEarlier();
+    }
   };
 
   const jumpToBottom = () => {
@@ -267,60 +415,37 @@ export function MessagesTimeline() {
         className="topbar-scroll-fade h-full overflow-y-auto px-(--workspace-gutter-start) pt-5 pb-6"
       >
         <div className="chat-content-lane space-y-1">
-          {groups.length === 0 && !chat?.running ? (
+          {hiddenCount > 0 ? (
+            <div className="flex justify-center pb-3">
+              <Button variant="glass" size="sm-pill" onClick={loadEarlier}>
+                <span>{copy.timeline.loadEarlier(hiddenCount)}</span>
+              </Button>
+            </div>
+          ) : null}
+
+          {loadingThread && groups.length === 0 ? (
+            <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
+              <Spinner className="size-3.5" />
+              <span>{copy.timeline.loadingThread}</span>
+            </div>
+          ) : groups.length === 0 && !chat?.running ? (
             <div className="py-16 text-center text-sm text-muted-foreground">
               {copy.timeline.emptyConversation}
             </div>
           ) : null}
 
-          {groups.map((group) => {
-            const isMatched = matchedKeys.includes(group.key);
-            const isActiveMatch = activeMatchKey === group.key;
-            const wrapClass = cn(
-              "rounded-[16px] transition-[background-color,box-shadow] duration-150",
-              isActiveMatch
-                ? "bg-warning/10 ring-1 ring-warning/50 px-2 -mx-2"
-                : isMatched
-                  ? "bg-warning/5 px-2 -mx-2"
-                  : undefined,
-            );
-            if (group.kind === "human") {
-              return (
-                <div key={group.key} data-group-key={group.key} className={wrapClass}>
-                  <UserBubble
-                    row={group.rows[0]}
-                    checkpoint={cpMap.get(group.key)}
-                    onViewDiff={(cp) => void openCheckpointDiff(cp)}
-                    onRevert={(cp) => setCheckpointRevertTarget(cp)}
-                  />
-                </div>
-              );
-            }
-            if (group.kind === "assistant") {
-              const blocks = group.rows[0]?.blocks ?? [];
-              if (!blocks.length) return null;
-              return (
-                <div key={group.key} data-group-key={group.key} className={cn("px-1 py-2", wrapClass)}>
-                  <AssistantBlocks blocks={blocks} />
-                </div>
-              );
-            }
-            if (group.kind === "todos") {
-              return (
-                <div key={group.key} data-group-key={group.key} className={wrapClass}>
-                  <TodosCard row={group.rows[0]} />
-                </div>
-              );
-            }
-            return (
-              <div key={group.key} data-group-key={group.key} className={wrapClass}>
-                <WorkLogGroup
-                  rows={group.rows}
-                  onPreviewFile={(path) => setPreviewFilePath(path)}
-                />
-              </div>
-            );
-          })}
+          {visibleGroups.map((group) => (
+            <TimelineGroupRow
+              key={group.key}
+              group={group}
+              checkpoint={cpMap.get(group.key)}
+              isMatched={matchedSet.has(group.key)}
+              isActiveMatch={activeMatchKey === group.key}
+              onViewDiff={handleViewDiff}
+              onRevert={handleRevert}
+              onPreviewFile={handlePreviewFile}
+            />
+          ))}
 
           <WorkingTimerRow running={Boolean(chat?.running)} />
         </div>

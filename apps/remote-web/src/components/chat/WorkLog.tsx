@@ -11,7 +11,7 @@ import {
   TerminalIcon,
   WrenchIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { memo, useState } from "react";
 
 import { getCopy } from "~/lib/i18n";
 import type { TranscriptRow } from "~/lib/protocol";
@@ -189,7 +189,7 @@ function WorkLogStepRow({
 }
 
 /** T3 Code grouped WorkLog section: collapses 3+ finished steps behind a clean summary row. */
-export function WorkLogGroup({
+export const WorkLogGroup = memo(function WorkLogGroup({
   rows,
   onPreviewFile,
 }: {
@@ -237,4 +237,4 @@ export function WorkLogGroup({
       ) : null}
     </div>
   );
-}
+});

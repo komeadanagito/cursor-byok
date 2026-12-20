@@ -1,6 +1,6 @@
 //! Renders cursor-byok structured assistant prose blocks in T3 Code's editorial markdown style.
 import { CheckIcon, CopyIcon } from "lucide-react";
-import { useState } from "react";
+import { memo, useState } from "react";
 
 import { getCopy } from "~/lib/i18n";
 import type { ProseBlock, ProseRun } from "~/lib/protocol";
@@ -73,7 +73,7 @@ function CodeBlock({ text, lang }: { text: string; lang?: string }) {
   );
 }
 
-export function AssistantBlocks({ blocks }: { blocks: ProseBlock[] }) {
+export const AssistantBlocks = memo(function AssistantBlocks({ blocks }: { blocks: ProseBlock[] }) {
   return (
     <div className="space-y-2.5 text-[14.5px] leading-[1.68] text-foreground/94 select-text">
       {blocks.map((item, idx) => {
@@ -172,4 +172,4 @@ export function AssistantBlocks({ blocks }: { blocks: ProseBlock[] }) {
       })}
     </div>
   );
-}
+});
