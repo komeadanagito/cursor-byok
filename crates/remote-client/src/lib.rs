@@ -1,25 +1,16 @@
-//! Serves the same locally bundled UI through desktop and mobile entry points.
+//! Serves the bundled QueryOne × T3 Code Agent workspace through desktop and mobile entry points.
 #[cfg(test)]
 mod tests;
 
 use axum::{http::header, response::IntoResponse, routing::get, Router};
 use include_dir::{include_dir, Dir};
 
+static APP: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/app");
 static WEB: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/web");
 static CLOUD: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/cloud");
 type Asset = (&'static str, &'static str, &'static [u8]);
 
-const ICONS: [Asset; 4] = [
-    (
-        "cursor.svg",
-        "image/svg+xml",
-        include_bytes!("../../../apps/desktop/src/shared/assets/icons/cursor.svg"),
-    ),
-    (
-        "antigravity.svg",
-        "image/svg+xml",
-        include_bytes!("../../../apps/desktop/src/shared/assets/icons/antigravity.svg"),
-    ),
+const CLOUD_ICONS: [Asset; 2] = [
     (
         "icon-256.png",
         "image/png",
@@ -33,7 +24,7 @@ const ICONS: [Asset; 4] = [
 ];
 
 pub fn files() -> impl Iterator<Item = Asset> {
-    walk(&WEB).chain(ICONS)
+    walk(&APP)
 }
 
 fn walk(dir: &'static Dir<'static>) -> Box<dyn Iterator<Item = Asset>> {
@@ -44,6 +35,9 @@ fn walk(dir: &'static Dir<'static>) -> Box<dyn Iterator<Item = Asset>> {
             "manifest.webmanifest" => "application/manifest+json; charset=utf-8",
             _ if path.ends_with(".css") => "text/css; charset=utf-8",
             _ if path.ends_with(".js") => "text/javascript; charset=utf-8",
+            _ if path.ends_with(".svg") => "image/svg+xml; charset=utf-8",
+            _ if path.ends_with(".png") => "image/png",
+            _ if path.ends_with(".woff2") => "font/woff2",
             _ => return None,
         };
         Some((path, mime, file.contents()))
@@ -69,8 +63,9 @@ pub fn assets<S: Clone + Send + Sync + 'static>(desktop: bool) -> Router<S> {
 
 /// Account sign-in lives at the relay origin and never loads the machine session client.
 pub fn cloud<S: Clone + Send + Sync + 'static>() -> Router<S> {
-    let shared =
-        files().filter(|(name, ..)| matches!(*name, "style.css" | "icon-256.png" | "dom.js"));
+    let shared = walk(&WEB)
+        .chain(CLOUD_ICONS)
+        .filter(|(name, ..)| matches!(*name, "style.css" | "icon-256.png" | "dom.js"));
     let mut router = Router::new();
     for (name, mime, body) in walk(&CLOUD).chain(shared) {
         let path = if name == "index.html" {
@@ -97,8 +92,10 @@ pub fn asset(content_type: &'static str, body: &'static [u8], desktop: bool) -> 
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
             (
                 header::CONTENT_SECURITY_POLICY,
-                format!("default-src 'none'; script-src 'self'; manifest-src 'self'; worker-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src {connect}; \
-                 base-uri 'none'; form-action 'none'; frame-ancestors {ancestors}"),
+                format!(
+                    "default-src 'none'; script-src 'self'; manifest-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; connect-src {connect}; \
+                 base-uri 'none'; form-action 'none'; frame-ancestors {ancestors}"
+                ),
             ),
         ],
         body,

@@ -14,14 +14,27 @@
     top: calc(var(--window-safe-top) + 12px);
     left: 18px;
   }
-  padding: 0 8px 0 4px;
-  border-radius: 6px;
+  padding: 0 11px 0 7px;
+  border-radius: var(--q-radius-pill);
+  background: var(--q-glass-bg);
+  border: 1px solid var(--q-glass-border);
+  box-shadow: var(--q-glass-rim), 0 4px 12px rgb(0 0 0 / 8%);
+  backdrop-filter: var(--q-glass-blur);
+  -webkit-backdrop-filter: var(--q-glass-blur);
   color: var(--vscode-foreground);
   font-size: type.$font-size-xs;
   font-weight: 500;
   text-decoration: none;
+  transition: transform 140ms var(--q-ease-spring), background-color 140ms ease, border-color 140ms ease;
 
-  &:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
+  &:hover {
+    background: var(--q-glass-bg-strong);
+    border-color: var(--q-card-hover-border);
+  }
+
+  &:active {
+    transform: scale(0.97);
+  }
 }
 
 .workspace {

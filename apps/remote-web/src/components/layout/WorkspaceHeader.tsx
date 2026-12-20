@@ -1,0 +1,219 @@
+//! T3 Code 52px Liquid Glass WorkspacePageHeader with WorkspaceBreadcrumb and action controls.
+import {
+  ArrowRightLeftIcon,
+  GitBranchIcon,
+  GitCompareArrowsIcon,
+  HistoryIcon,
+  PanelLeftIcon,
+  SearchIcon,
+} from "lucide-react";
+
+import { AgentIcon } from "~/components/brand/AgentIcon";
+import { Badge } from "~/components/ui/badge";
+import { Button } from "~/components/ui/button";
+import { getCopy } from "~/lib/i18n";
+import { projectAgents, workspaceOfSession } from "~/lib/protocol";
+import { cn, workspaceTitle } from "~/lib/utils";
+import { isDesktopEmbed } from "~/transport/link";
+import { useRemoteStore } from "~/transport/store";
+
+export function WorkspaceHeader() {
+  const overview = useRemoteStore((s) => s.overview);
+  const place = useRemoteStore((s) => s.place);
+  const chat = useRemoteStore((s) => s.chat);
+  const checkpoints = useRemoteStore((s) => s.checkpoints);
+  const gitStatus = useRemoteStore((s) => s.gitStatus);
+  const sidebarOpen = useRemoteStore((s) => s.sidebarOpen);
+  const diffPanelOpen = useRemoteStore((s) => s.diffPanelOpen);
+  const locale = useRemoteStore((s) => s.locale);
+
+  const setSidebarOpen = useRemoteStore((s) => s.setSidebarOpen);
+  const setMobileSidebarOpen = useRemoteStore((s) => s.setMobileSidebarOpen);
+  const setDiffPanelOpen = useRemoteStore((s) => s.setDiffPanelOpen);
+  const setDiffTab = useRemoteStore((s) => s.setDiffTab);
+  const setHandoffOpen = useRemoteStore((s) => s.setHandoffOpen);
+  const setCommandPaletteOpen = useRemoteStore((s) => s.setCommandPaletteOpen);
+  const setThreadFindOpen = useRemoteStore((s) => s.setThreadFindOpen);
+
+  const copy = getCopy(locale);
+  const desktopEmbed = isDesktopEmbed();
+
+  const workspace =
+    place?.kind === "session"
+      ? workspaceOfSession(overview, place.session) ??
+        overview?.workspaces.find((w) => w.id === place.workspace) ??
+        null
+      : place?.kind === "draft"
+        ? overview?.workspaces.find((w) => w.id === place.workspace) ?? null
+        : null;
+
+  const sessionSummary =
+    place?.kind === "session"
+      ? workspace?.chats.find((c) => c.id === place.session) ?? null
+      : null;
+
+  const activeAgent = chat?.agent ?? place?.agent ?? sessionSummary?.agent ?? null;
+  const threadTitle =
+    place?.kind === "draft"
+      ? copy.newThread
+      : sessionSummary?.label?.trim() || (place ? copy.untitled : "");
+
+  const canHandoff =
+    place?.kind === "session" && projectAgents(overview, workspace?.id).length > 1;
+
+  const changedCount = gitStatus?.files?.length ?? 0;
+  const totalAdded = gitStatus?.files?.reduce((acc, f) => acc + (f.added ?? 0), 0) ?? 0;
+  const totalDeleted = gitStatus?.files?.reduce((acc, f) => acc + (f.deleted ?? 0), 0) ?? 0;
+  const branchLabel =
+    gitStatus?.branch ||
+    sessionSummary?.branch ||
+    (place?.kind === "draft" && place.worktree ? place.branch || "worktree" : null);
+
+  return (
+    <header
+      className={cn(
+        "surface-glass sticky top-0 z-30 flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center justify-between gap-3 border-b border-border/75 px-(--workspace-gutter-start)",
+        desktopEmbed && !sidebarOpen && "md:pl-[104px]",
+      )}
+    >
+      {/* Left: Sidebar trigger + T3 Code Breadcrumb */}
+      <div className="flex min-w-0 flex-1 items-center gap-2">
+        <Button
+          variant="ghost"
+          size="icon-sm-pill"
+          className="q-capsule md:hidden"
+          aria-label={copy.toggleSidebar}
+          onClick={() => setMobileSidebarOpen(true)}
+        >
+          <PanelLeftIcon className="size-4" />
+        </Button>
+
+        {!sidebarOpen ? (
+          <Button
+            variant="ghost"
+            size="icon-sm-pill"
+            className="q-capsule hidden md:inline-flex"
+            aria-label={copy.toggleSidebar}
+            onClick={() => setSidebarOpen(true)}
+          >
+            <PanelLeftIcon className="size-4" />
+          </Button>
+        ) : null}
+
+        <nav aria-label="Breadcrumb" className="min-w-0 flex-1">
+          <ol className="flex min-w-0 items-center gap-2 text-sm">
+            {workspace ? (
+              <li className="flex min-w-0 shrink-0 items-center gap-1.5 font-medium text-muted-foreground">
+                <span className="max-w-[140px] truncate sm:max-w-[200px]">
+                  {workspaceTitle(workspace)}
+                </span>
+              </li>
+            ) : null}
+            {workspace && threadTitle ? (
+              <li aria-hidden="true" className="shrink-0 text-icon-muted/70">
+                /
+              </li>
+            ) : null}
+            {threadTitle ? (
+              <li className="flex min-w-0 items-center gap-2 font-medium text-foreground">
+                {activeAgent ? <AgentIcon agent={activeAgent} /> : null}
+                <span className="truncate tracking-[-0.015em]">{threadTitle}</span>
+              </li>
+            ) : (
+              <li className="truncate font-medium text-foreground">{copy.appTitle}</li>
+            )}
+          </ol>
+        </nav>
+      </div>
+
+      {/* Right: Branch badge + Liquid Glass Capsule Action Group */}
+      <div className="flex shrink-0 items-center gap-2">
+        {branchLabel ? (
+          <Badge variant="outline" className="q-capsule hidden max-w-[150px] px-2.5 font-mono sm:inline-flex">
+            <GitBranchIcon className="size-3 shrink-0 opacity-75" />
+            <span className="truncate">{branchLabel}</span>
+          </Badge>
+        ) : null}
+
+        {place ? (
+          <div className="q-capsule-group flex items-center gap-0.5 p-0.5">
+            {place.kind === "session" && checkpoints.length > 0 ? (
+              <Button
+                variant="ghost-muted"
+                size="sm-pill"
+                onClick={() => {
+                  setDiffTab("checkpoints");
+                  setDiffPanelOpen(true);
+                }}
+                className="hidden h-6.5 px-2.5 sm:inline-flex"
+              >
+                <HistoryIcon className="size-3.5" />
+                <span className="tabular-nums">{checkpoints.length}</span>
+              </Button>
+            ) : null}
+
+            {canHandoff ? (
+              <Button
+                variant="ghost-muted"
+                size="sm-pill"
+                title={copy.handoff.title}
+                onClick={() => setHandoffOpen(true)}
+                className="hidden h-6.5 px-2.5 sm:inline-flex"
+              >
+                <ArrowRightLeftIcon className="size-3.5" />
+                <span className="hidden lg:inline">{copy.zh ? "接力" : "Handoff"}</span>
+              </Button>
+            ) : null}
+
+            <Button
+              variant="ghost-muted"
+              size="icon-sm-pill"
+              title={copy.find.open}
+              aria-label={copy.find.open}
+              onClick={() => setThreadFindOpen(true)}
+              className="hidden size-6.5 sm:inline-flex"
+            >
+              <SearchIcon className="size-3.5" />
+            </Button>
+
+            <Button
+              variant={diffPanelOpen ? "default" : "ghost-muted"}
+              size="sm-pill"
+              onClick={() => {
+                setDiffTab("changes");
+                setDiffPanelOpen(!diffPanelOpen);
+              }}
+              className="h-6.5 px-2.5"
+            >
+              <GitCompareArrowsIcon className="size-3.5" />
+              {changedCount > 0 ? (
+                <span className="inline-flex items-center gap-1 font-mono text-[11px] tabular-nums">
+                  {totalAdded > 0 ? (
+                    <span className={cn(!diffPanelOpen && "text-diff-addition-foreground")}>+{totalAdded}</span>
+                  ) : null}
+                  {totalDeleted > 0 ? (
+                    <span className={cn(!diffPanelOpen && "text-diff-deletion-foreground")}>-{totalDeleted}</span>
+                  ) : null}
+                  {totalAdded === 0 && totalDeleted === 0 ? <span>{changedCount}</span> : null}
+                </span>
+              ) : (
+                <span className="hidden sm:inline">{copy.zh ? "变更" : "Diff"}</span>
+              )}
+            </Button>
+          </div>
+        ) : null}
+
+        <Button
+          variant="ghost"
+          size="icon-sm-pill"
+          title={copy.searchShort}
+          aria-label={copy.searchShort}
+          onClick={() => setCommandPaletteOpen(true)}
+          className="q-capsule sm:hidden"
+        >
+          <SearchIcon className="size-4" />
+        </Button>
+      </div>
+    </header>
+  );
+}

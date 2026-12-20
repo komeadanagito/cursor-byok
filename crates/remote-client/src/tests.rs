@@ -35,8 +35,8 @@ async fn every_client_module_is_available_on_both_origins_without_exposing_the_a
         for path in ["/api/file", "/api/pair", "/ws", "/.env", "/src/lib.rs"] {
             assert_eq!(get(path).await.unwrap().status(), 404);
         }
-        assert_eq!(get("/pairing.js").await.unwrap().status(), 200);
-        assert_eq!(get("/style.css").await.unwrap().status(), 200);
+        assert_eq!(get("/cursor.svg").await.unwrap().status(), 200);
+        assert_eq!(get("/antigravity.svg").await.unwrap().status(), 200);
     }
 }
 
