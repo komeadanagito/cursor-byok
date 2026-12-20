@@ -301,7 +301,7 @@ function SidebarContent({ onCollapse }: { onCollapse?: () => void }) {
                 className={cn(
                   "flex-1 cursor-pointer rounded-full px-2 py-1 text-[11px] font-medium transition-all duration-150",
                   groupBy === mode
-                    ? "bg-primary text-primary-foreground shadow-xs"
+                    ? "bg-card text-foreground shadow-xs ring-1 ring-black/6 dark:bg-white/14 dark:text-foreground dark:shadow-none dark:ring-white/12"
                     : "text-sidebar-muted-foreground hover:text-foreground",
                 )}
               >

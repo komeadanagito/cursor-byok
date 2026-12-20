@@ -41,6 +41,11 @@ export function applyThemeToDom(pref: ThemePreference): ResolvedTheme {
   const meta = document.getElementById("theme-color");
   meta?.setAttribute("content", resolved === "dark" ? "#0a0a0a" : "#fbfbfc");
   try {
+    window.frameElement?.setAttribute("data-agent-theme", resolved);
+  } catch {
+    // Ignore cross-origin frame access errors.
+  }
+  try {
     localStorage.setItem(THEME_STORAGE_KEY, pref);
   } catch {
     // Ignore storage failures.

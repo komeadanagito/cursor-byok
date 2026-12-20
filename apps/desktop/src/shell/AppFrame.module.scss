@@ -18,6 +18,11 @@
 .shell:has(iframe[data-agent-theme="dark"]) {
   --vscode-editor-background: #0a0a0a;
   --vscode-foreground: #f4f4f5;
+  --q-glass-bg: rgb(22 22 24 / 78%);
+  --q-glass-bg-strong: rgb(32 32 36 / 88%);
+  --q-glass-border: rgb(255 255 255 / 12%);
+  --q-glass-rim: inset 0 1px 0 rgb(255 255 255 / 10%);
+  --q-card-hover-border: rgb(255 255 255 / 20%);
   color-scheme: dark;
   background: #0a0a0a;
 }
@@ -25,6 +30,11 @@
 .shell:has(iframe[data-agent-theme="light"]) {
   --vscode-editor-background: #f7f8fa;
   --vscode-foreground: #1b2028;
+  --q-glass-bg: rgb(255 255 255 / 78%);
+  --q-glass-bg-strong: rgb(255 255 255 / 88%);
+  --q-glass-border: rgb(20 22 26 / 9%);
+  --q-glass-rim: inset 0 1px 0 rgb(255 255 255 / 90%);
+  --q-card-hover-border: rgb(20 22 26 / 16%);
   color-scheme: light;
   background: #f7f8fa;
 }
