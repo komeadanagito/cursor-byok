@@ -9,9 +9,15 @@ export function QueryOneWordmark({
   className?: string;
 }) {
   return (
-    <span className={cn("q-wordmark inline-flex items-baseline text-[19px] text-foreground", className)}>
-      <span>QueryOne</span>
-      {suffix ? <span className="q-wordmark-suffix">{suffix}</span> : null}
+    <span
+      className={cn("q-wordmark inline-flex items-center text-[19px] text-foreground", className)}
+      aria-label={suffix ? `QueryOne api ${suffix}` : "QueryOne api"}
+    >
+      <span className="inline-flex items-baseline">
+        <span>QueryOne</span>
+        <span className="q-wordmark-suffix">api</span>
+      </span>
+      {suffix ? <span className="q-wordmark-badge">{suffix}</span> : null}
     </span>
   );
 }

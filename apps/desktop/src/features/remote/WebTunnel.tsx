@@ -163,7 +163,10 @@ function RelayLogin({ tunnel, busy: updating, update, refresh, onClose }: Omit<P
 
   return <Card className={styles.login}>
     <div className={styles.identity}>
-      <strong className={styles.wordmark}>QueryOne<small>api</small></strong>
+      <div className={styles.brandRow} aria-label="QueryOne api remote">
+        <strong className={styles.wordmark}>QueryOne<small>api</small></strong>
+        <span className={styles.brandBadge}>remote</span>
+      </div>
       <span>{challenge ? t("请输入 QueryOne 两步验证码完成这台电脑的绑定。")
         : host.request?.status === "approved" ? t("请保持电脑联网，绑定完成后会自动刷新。")
         : host.request?.status === "pending" ? t("在另一台设备上用同一账号登录中继，核对电脑名称和匹配码后批准。")
