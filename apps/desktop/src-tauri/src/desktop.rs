@@ -39,6 +39,33 @@ struct DesktopRuntime {
     server_addr: std::net::SocketAddr,
 }
 
+/// Tracks whether a second launch or tray click asked to open the main window
+/// before `.setup()` finished binding the local server and managing `DesktopRuntime`.
+struct PendingWindowOpen(AtomicBool);
+
+impl PendingWindowOpen {
+    fn new() -> Self {
+        Self(AtomicBool::new(false))
+    }
+
+    fn request(&self) {
+        self.0.store(true, Ordering::Release);
+    }
+
+    fn take(&self) -> bool {
+        self.0.swap(false, Ordering::AcqRel)
+    }
+}
+
+/// Decides whether `.setup()` should open the main window right after the server starts.
+fn should_open_window_on_startup(
+    silent_start: bool,
+    started_by_autostart: bool,
+    requested_during_startup: bool,
+) -> bool {
+    requested_during_startup || !(silent_start && started_by_autostart)
+}
+
 #[tauri::command]
 async fn choose_agent_folder() -> Option<String> {
     rfd::AsyncFileDialog::new()
@@ -173,19 +200,59 @@ fn create_main_window(
     builder.build()
 }
 
-/// 按需打开主窗口:webview 仅在需要界面时创建,关闭窗口即销毁释放内存。
-pub(crate) fn open_main_window(app: &AppHandle) -> tauri::Result<()> {
-    if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
-        return Ok(());
-    }
-    let address = app.state::<DesktopRuntime>().server_addr;
-    let window = create_main_window(app, address)?;
+fn bring_window_to_front(window: &WebviewWindow) -> tauri::Result<()> {
+    let _ = window.unminimize();
     window.show()?;
-    window.set_focus()?;
+    // Windows' foreground lock often keeps an already-running app behind Chrome/Cursor
+    // when activated via single-instance; a brief always-on-top pulse reliably surfaces it.
+    #[cfg(target_os = "windows")]
+    {
+        let _ = window.set_always_on_top(true);
+        let _ = window.set_always_on_top(false);
+    }
+    let _ = window.set_focus();
     Ok(())
+}
+
+/// 按需打开主窗口:webview 仅在需要界面时创建,关闭窗口即销毁释放内存。
+/// 若应用仍在启动阶段,记录待打开标记避免 `state()` panic;若已有窗口在低内存下
+/// 变为不可见的僵尸句柄,自动销毁并重建。
+pub(crate) fn open_main_window(app: &AppHandle) -> tauri::Result<()> {
+    let Some(runtime) = app.try_state::<DesktopRuntime>() else {
+        if let Some(pending) = app.try_state::<PendingWindowOpen>() {
+            pending.request();
+        }
+        tracing::info!("main window open requested before server was ready; deferring");
+        return Ok(());
+    };
+
+    if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
+        match bring_window_to_front(&window) {
+            Ok(()) if window.is_visible().unwrap_or(false) => return Ok(()),
+            Ok(()) => {
+                tracing::warn!("existing main window stayed invisible after show(); recreating");
+            }
+            Err(error) => {
+                tracing::warn!(%error, "existing main window failed to surface; recreating");
+            }
+        }
+        let _ = window.destroy();
+    }
+
+    let window = create_main_window(app, runtime.server_addr)?;
+    if let Err(error) = bring_window_to_front(&window) {
+        let _ = window.destroy();
+        return Err(error);
+    }
+    Ok(())
+}
+
+/// 销毁现有主窗口并重新创建,用于低内存导致 WebView 渲染进程白屏/卡死时一键恢复。
+pub(crate) fn recreate_main_window(app: &AppHandle) -> tauri::Result<()> {
+    if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
+        let _ = window.destroy();
+    }
+    open_main_window(app)
 }
 
 /// Routes the macOS app-menu Quit item through `app.exit`, so ⌘Q takes the same
@@ -274,6 +341,7 @@ pub fn run() -> ExitCode {
     let started_by_autostart = std::env::args_os().any(|arg| arg == AUTOSTART_ARG);
 
     let app = tauri::Builder::default()
+        .manage(PendingWindowOpen::new())
         .invoke_handler(tauri::generate_handler![
             open_terminal_with_command,
             choose_agent_folder,
@@ -282,7 +350,9 @@ pub fn run() -> ExitCode {
         ])
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
             if !args.iter().any(|arg| arg == AUTOSTART_ARG) {
-                let _ = open_main_window(app);
+                if let Err(error) = open_main_window(app) {
+                    tracing::error!(%error, "failed to open main window from second launch");
+                }
             }
         }))
         .plugin(tauri_plugin_clipboard_manager::init())
@@ -348,14 +418,23 @@ pub fn run() -> ExitCode {
                 exiting: AtomicBool::new(false),
                 server_addr: address,
             });
-            if desktop_settings.silent_start && started_by_autostart {
-                tracing::info!("silent autostart enabled; starting without the main window");
-            } else {
-                open_main_window(app.handle())?;
-            }
             tray::create(app)?;
             #[cfg(target_os = "macos")]
             install_quit_menu(app.handle())?;
+            let requested_during_startup = app.state::<PendingWindowOpen>().take();
+            if should_open_window_on_startup(
+                desktop_settings.silent_start,
+                started_by_autostart,
+                requested_during_startup,
+            ) {
+                // If WebView creation fails temporarily (e.g. low memory right at launch),
+                // keep the tray and server alive so reopening once memory is freed succeeds.
+                if let Err(error) = open_main_window(app.handle()) {
+                    tracing::error!(%error, "initial main window open failed; tray remains active for retry");
+                }
+            } else {
+                tracing::info!("silent autostart enabled; starting without the main window");
+            }
             crate::update::signal_ready_if_requested()?;
             Ok(())
         })
@@ -402,14 +481,35 @@ pub fn run() -> ExitCode {
             }
         },
         #[cfg(target_os = "macos")]
-        RunEvent::Reopen {
-            has_visible_windows: false,
-            ..
-        } => {
-            let _ = open_main_window(app);
+        RunEvent::Reopen { .. } => {
+            if let Err(error) = open_main_window(app) {
+                tracing::error!(%error, "failed to reopen main window from Dock");
+            }
         }
         _ => {}
     });
 
     ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn second_launch_during_silent_autostart_opens_the_window_once_ready() {
+        let pending = PendingWindowOpen::new();
+        assert!(!should_open_window_on_startup(true, true, pending.take()));
+
+        pending.request();
+        assert!(should_open_window_on_startup(true, true, pending.take()));
+        assert!(!pending.take());
+    }
+
+    #[test]
+    fn normal_launch_always_opens_the_main_window() {
+        assert!(should_open_window_on_startup(false, false, false));
+        assert!(should_open_window_on_startup(true, false, false));
+        assert!(should_open_window_on_startup(false, true, false));
+    }
 }
