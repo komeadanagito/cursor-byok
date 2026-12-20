@@ -230,9 +230,16 @@ export function getCopy(locale: Locale) {
     },
     gate: {
       connecting: zh ? "正在安全连接你的电脑…" : "Connecting securely to your computer…",
-      expired: zh ? "配对链接已失效，请在桌面端重新生成链接。" : "Pairing link expired. Generate a fresh link in desktop.",
+      waitingTitle: zh ? "等待电脑批准访问" : "Waiting for desktop approval",
+      waitingHint: zh
+        ? "请在电脑的「手机遥控」页面核对下方验证码并点击批准。"
+        : "Verify the code below in Remote Control on your computer and click Approve.",
+      denied: zh ? "访问请求已被电脑拒绝。" : "Access request was denied on the computer.",
+      limited: zh ? "请求过于频繁，请稍后再试。" : "Too many approval requests. Please try again shortly.",
+      expired: zh ? "配对链接或验证码已失效，请重新发起连接。" : "Pairing link or verification code expired. Try again.",
       unpaired: zh ? "当前浏览器尚未配对，请从远程控制台或桌面端链接打开。" : "This browser is not paired. Open from the relay dashboard or pairing link.",
-      retry: zh ? "重试连接" : "Retry connection",
+      retry: zh ? "重新连接" : "Retry connection",
+      cancelRequest: zh ? "取消申请" : "Cancel request",
       backDashboard: zh ? "返回设备列表" : "Back to dashboard",
     },
     agents: {

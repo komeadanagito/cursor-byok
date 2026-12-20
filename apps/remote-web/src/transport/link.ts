@@ -9,6 +9,7 @@ const SLOW_MS = 2_500;
 const REPLY_MS = 12_000;
 
 const TOKEN_STORAGE_PREFIX = "cursor-byok-remote-token:";
+const APPROVAL_STORAGE_PREFIX = "queryone:approval:";
 const DEVICE_ID_KEY = "cursor-byok-remote-device-id";
 
 const COMMAND_REPLY_TYPES = new Set([
@@ -97,19 +98,65 @@ export function writeStoredToken(id: string, token: string | null) {
   }
 }
 
+export interface ApprovalTicket {
+  claim: string;
+  code: string;
+  expires_at_ms: number;
+}
+
 export type PairResult =
   | { status: "paired"; token: string; id: string }
+  | { status: "waiting"; ticket: ApprovalTicket; id: string }
+  | { status: "denied" }
+  | { status: "limited" }
   | { status: "expired" }
   | { status: "unpaired" };
 
-/** Exchanges the `#code` hash (or auto-pairs on authenticated `remote.queryone.casa` / desktop loopback). */
+function readPendingApproval(id: string): ApprovalTicket | null {
+  try {
+    const raw = sessionStorage.getItem(APPROVAL_STORAGE_PREFIX + id);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<ApprovalTicket>;
+    if (
+      typeof parsed.claim === "string" &&
+      typeof parsed.code === "string" &&
+      typeof parsed.expires_at_ms === "number" &&
+      parsed.expires_at_ms > Date.now()
+    ) {
+      return { claim: parsed.claim, code: parsed.code, expires_at_ms: parsed.expires_at_ms };
+    }
+    sessionStorage.removeItem(APPROVAL_STORAGE_PREFIX + id);
+  } catch {
+    // Ignore storage errors in private browsing.
+  }
+  return null;
+}
+
+function writePendingApproval(id: string, ticket: ApprovalTicket | null) {
+  try {
+    if (ticket) sessionStorage.setItem(APPROVAL_STORAGE_PREFIX + id, JSON.stringify(ticket));
+    else sessionStorage.removeItem(APPROVAL_STORAGE_PREFIX + id);
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+async function postPair(payload: Record<string, unknown>): Promise<Response | null> {
+  return fetch(resolveUrl("api/pair"), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(payload),
+    cache: "no-store",
+  }).catch(() => null);
+}
+
+/** Exchanges the `#code` hash, resumes a pending desktop approval, or requests a new approval ticket. */
 export async function pairBrowser(): Promise<PairResult> {
   const id = browserId();
   if (isDesktopEmbed()) {
     return { status: "paired", token: "", id };
   }
   const code = window.location.hash.slice(1);
-  const pairUrl = resolveUrl("api/pair");
   const device = getOrCreateDeviceId();
   const name = deviceName(navigator.userAgent);
 
@@ -119,14 +166,11 @@ export async function pairBrowser(): Promise<PairResult> {
     } catch {
       // Ignore history restrictions.
     }
-    const resp = await fetch(pairUrl, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ code, name, device }),
-    }).catch(() => null);
+    const resp = await postPair({ code, name, device });
     if (resp?.ok) {
-      const data = (await resp.json()) as { token?: string };
-      if (data.token) {
+      const data = (await resp.json().catch(() => null)) as { token?: string } | null;
+      if (data?.token) {
+        writePendingApproval(id, null);
         writeStoredToken(id, data.token);
         return { status: "paired", token: data.token, id };
       }
@@ -141,19 +185,73 @@ export async function pairBrowser(): Promise<PairResult> {
     return { status: "paired", token: existing, id };
   }
 
-  const resp = await fetch(pairUrl, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ code: "", name, device }),
-  }).catch(() => null);
-  if (resp?.ok) {
-    const data = (await resp.json()) as { token?: string };
-    if (data.token) {
+  const pending = readPendingApproval(id);
+  if (pending) {
+    return { status: "waiting", ticket: pending, id };
+  }
+
+  const resp = await postPair({ code: "", name, device });
+  if (!resp) return { status: "unpaired" };
+  if (resp.status === 429) return { status: "limited" };
+  if (resp.status === 403) return { status: "denied" };
+  if (resp.status === 202) {
+    const data = (await resp.json().catch(() => null)) as Partial<ApprovalTicket> | null;
+    if (
+      data &&
+      typeof data.claim === "string" &&
+      typeof data.code === "string" &&
+      typeof data.expires_at_ms === "number"
+    ) {
+      const ticket: ApprovalTicket = {
+        claim: data.claim,
+        code: data.code,
+        expires_at_ms: data.expires_at_ms,
+      };
+      writePendingApproval(id, ticket);
+      return { status: "waiting", ticket, id };
+    }
+  }
+  if (resp.ok) {
+    const data = (await resp.json().catch(() => null)) as { token?: string } | null;
+    if (data?.token) {
+      writePendingApproval(id, null);
       writeStoredToken(id, data.token);
       return { status: "paired", token: data.token, id };
     }
   }
   return { status: "unpaired" };
+}
+
+/** Polls desktop approval status for a pending `api/pair` claim. */
+export async function pollApproval(id: string, ticket: ApprovalTicket): Promise<PairResult> {
+  if (ticket.expires_at_ms <= Date.now()) {
+    writePendingApproval(id, null);
+    return { status: "expired" };
+  }
+  const resp = await postPair({ claim: ticket.claim });
+  if (!resp || resp.status >= 500) {
+    return { status: "waiting", ticket, id };
+  }
+  if (resp.status === 202) {
+    return { status: "waiting", ticket, id };
+  }
+  writePendingApproval(id, null);
+  if (resp.status === 403) return { status: "denied" };
+  if (!resp.ok) return { status: "expired" };
+  const data = (await resp.json().catch(() => null)) as { token?: string } | null;
+  if (data?.token) {
+    writeStoredToken(id, data.token);
+    return { status: "paired", token: data.token, id };
+  }
+  return { status: "expired" };
+}
+
+/** Cancels a pending desktop approval claim and clears local state. */
+export async function cancelApproval(id: string, ticket: ApprovalTicket | null): Promise<void> {
+  writePendingApproval(id, null);
+  if (ticket?.claim) {
+    await postPair({ claim: ticket.claim, cancel: true });
+  }
 }
 
 export interface RemoteLinkCallbacks {

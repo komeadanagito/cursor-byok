@@ -23,10 +23,17 @@ import {
   type ResolvedTheme,
   type ThemePreference,
 } from "~/lib/theme";
-import { pairBrowser, RemoteLink } from "~/transport/link";
+import {
+  browserId,
+  cancelApproval as cancelPendingApproval,
+  pairBrowser,
+  pollApproval,
+  RemoteLink,
+  type ApprovalTicket,
+} from "~/transport/link";
 
 export type GroupBy = "project" | "status" | "date";
-export type GateState = "connecting" | "ready" | "expired" | "unpaired";
+export type GateState = "connecting" | "ready" | "waiting" | "denied" | "limited" | "expired" | "unpaired";
 
 export interface ToastNotice {
   id: number;
@@ -92,11 +99,22 @@ function readGroupBy(): GroupBy {
 }
 
 let activeLink: RemoteLink | null = null;
+let approvalTimer: number | null = null;
+let approvalSeq = 0;
 let toastSeq = 0;
+
+function clearApprovalPoll() {
+  approvalSeq += 1;
+  if (approvalTimer !== null) {
+    window.clearTimeout(approvalTimer);
+    approvalTimer = null;
+  }
+}
 
 interface RemoteStoreState {
   // Connection & auth
   gate: GateState;
+  approvalTicket: ApprovalTicket | null;
   online: boolean;
   slow: boolean;
   computerName: string;
@@ -143,6 +161,7 @@ interface RemoteStoreState {
 
   // Lifecycle & actions
   boot: () => Promise<void>;
+  cancelApproval: () => Promise<void>;
   reconnect: () => void;
   unpair: () => void;
   toast: (text: string, tone?: ToastNotice["tone"]) => void;
@@ -231,6 +250,7 @@ export const useRemoteStore = create<RemoteStoreState>((set, get) => {
 
   return {
     gate: "connecting",
+    approvalTicket: null,
     online: false,
     slow: false,
     computerName: "",
@@ -351,101 +371,136 @@ export const useRemoteStore = create<RemoteStoreState>((set, get) => {
     },
 
     boot: async () => {
+      clearApprovalPoll();
       activeLink?.destroy();
       activeLink = null;
-      set({ gate: "connecting", online: false, slow: false });
+      set({ gate: "connecting", approvalTicket: null, online: false, slow: false });
 
-      const result = await pairBrowser();
-      if (result.status !== "paired") {
-        set({ gate: result.status });
-        return;
-      }
-
-      const link = new RemoteLink(result.id, result.token, {
-        onOpen: () => {
-          set({ gate: "ready", online: true, slow: false });
-          tellActivePlace();
-        },
-        onClose: () => {
-          set({ online: false, slow: false });
-        },
-        onSlow: (slow) => set({ slow }),
-        onUnpaired: () => {
-          set({ gate: "unpaired", online: false, overview: null, place: null, chat: null, rows: [] });
-        },
-        onMessage: (raw) => {
-          const type = String(raw.type ?? "");
-          if (type === "computer") {
-            set({ computerName: String(raw.name ?? "") });
-            return;
-          }
-          if (type === "overview") {
-            const overview = raw as unknown as OverviewPayload;
-            const prevPlace = get().place;
-            set({ overview, gate: "ready" });
-            // Auto-select the first available thread on initial load (matches T3 Code desktop feel)
-            if (!prevPlace && overview.workspaces.length > 0) {
-              const firstChat = overview.workspaces.flatMap((w) => w.chats)[0];
-              if (firstChat) {
-                get().selectSession(firstChat.id);
-              }
-            }
-            return;
-          }
-          if (type === "chat") {
-            const payload = raw as unknown as ChatPayload;
-            const currentPlace = get().place;
-            const matchesSession =
-              payload.session &&
-              currentPlace?.kind === "session" &&
-              currentPlace.session === payload.session;
-            const matchesDraft =
-              !payload.session &&
-              payload.draft &&
-              currentPlace?.kind === "draft" &&
-              currentPlace.workspace === payload.draft;
-
-            // Transition draft -> real session once first prompt creates a session
-            const transitionedFromDraft =
-              Boolean(payload.session) && currentPlace?.kind === "draft";
-
-            if (!matchesSession && !matchesDraft && !transitionedFromDraft) {
+      const connectWithToken = (id: string, token: string) => {
+        clearApprovalPoll();
+        set({ approvalTicket: null });
+        const link = new RemoteLink(id, token, {
+          onOpen: () => {
+            set({ gate: "ready", online: true, slow: false });
+            tellActivePlace();
+          },
+          onClose: () => {
+            set({ online: false, slow: false });
+          },
+          onSlow: (slow) => set({ slow }),
+          onUnpaired: () => {
+            set({ gate: "unpaired", online: false, overview: null, place: null, chat: null, rows: [] });
+          },
+          onMessage: (raw) => {
+            const type = String(raw.type ?? "");
+            if (type === "computer") {
+              set({ computerName: String(raw.name ?? "") });
               return;
             }
-
-            const nextRows = spliceRows(
-              transitionedFromDraft ? [] : get().rows,
-              payload.from,
-              payload.rows,
-            );
-            const nextPlace: ActivePlace | null = transitionedFromDraft && payload.session
-              ? {
-                  kind: "session",
-                  session: payload.session,
-                  workspace: currentPlace.workspace,
-                  agent: payload.agent ?? currentPlace.agent,
+            if (type === "overview") {
+              const overview = raw as unknown as OverviewPayload;
+              const prevPlace = get().place;
+              set({ overview, gate: "ready" });
+              // Auto-select the first available thread on initial load (matches T3 Code desktop feel)
+              if (!prevPlace && overview.workspaces.length > 0) {
+                const firstChat = overview.workspaces.flatMap((w) => w.chats)[0];
+                if (firstChat) {
+                  get().selectSession(firstChat.id);
                 }
-              : currentPlace;
-
-            const prevRev = get().checkpointRev;
-            const incomingRev = typeof payload.checkpointRev === "number" ? payload.checkpointRev : prevRev;
-
-            set({
-              place: nextPlace,
-              chat: payload,
-              rows: nextRows,
-              checkpointRev: incomingRev,
-            });
-
-            if (nextPlace?.kind === "session" && incomingRev !== prevRev) {
-              void get().refreshCheckpoints();
+              }
+              return;
             }
-          }
-        },
-      });
+            if (type === "chat") {
+              const payload = raw as unknown as ChatPayload;
+              const currentPlace = get().place;
+              const matchesSession =
+                payload.session &&
+                currentPlace?.kind === "session" &&
+                currentPlace.session === payload.session;
+              const matchesDraft =
+                !payload.session &&
+                payload.draft &&
+                currentPlace?.kind === "draft" &&
+                currentPlace.workspace === payload.draft;
 
-      activeLink = link;
-      link.connect();
+              // Transition draft -> real session once first prompt creates a session
+              const transitionedFromDraft =
+                Boolean(payload.session) && currentPlace?.kind === "draft";
+
+              if (!matchesSession && !matchesDraft && !transitionedFromDraft) {
+                return;
+              }
+
+              const nextRows = spliceRows(
+                transitionedFromDraft ? [] : get().rows,
+                payload.from,
+                payload.rows,
+              );
+              const nextPlace: ActivePlace | null = transitionedFromDraft && payload.session
+                ? {
+                    kind: "session",
+                    session: payload.session,
+                    workspace: currentPlace.workspace,
+                    agent: payload.agent ?? currentPlace.agent,
+                  }
+                : currentPlace;
+
+              const prevRev = get().checkpointRev;
+              const incomingRev = typeof payload.checkpointRev === "number" ? payload.checkpointRev : prevRev;
+
+              set({
+                place: nextPlace,
+                chat: payload,
+                rows: nextRows,
+                checkpointRev: incomingRev,
+              });
+
+              if (nextPlace?.kind === "session" && incomingRev !== prevRev) {
+                void get().refreshCheckpoints();
+              }
+            }
+          },
+        });
+
+        activeLink = link;
+        link.connect();
+      };
+
+      const result = await pairBrowser();
+      if (result.status === "paired") {
+        connectWithToken(result.id, result.token);
+        return;
+      }
+      if (result.status === "waiting") {
+        const seq = ++approvalSeq;
+        set({ gate: "waiting", approvalTicket: result.ticket });
+        const scheduleNext = (id: string, ticket: ApprovalTicket) => {
+          approvalTimer = window.setTimeout(async () => {
+            if (seq !== approvalSeq) return;
+            const polled = await pollApproval(id, ticket);
+            if (seq !== approvalSeq) return;
+            if (polled.status === "paired") {
+              connectWithToken(polled.id, polled.token);
+              return;
+            }
+            if (polled.status === "waiting") {
+              scheduleNext(polled.id, polled.ticket);
+              return;
+            }
+            set({ gate: polled.status, approvalTicket: null });
+          }, 1500);
+        };
+        scheduleNext(result.id, result.ticket);
+        return;
+      }
+      set({ gate: result.status, approvalTicket: null });
+    },
+
+    cancelApproval: async () => {
+      const ticket = get().approvalTicket;
+      clearApprovalPoll();
+      await cancelPendingApproval(browserId(), ticket);
+      set({ gate: "unpaired", approvalTicket: null });
     },
 
     reconnect: () => {

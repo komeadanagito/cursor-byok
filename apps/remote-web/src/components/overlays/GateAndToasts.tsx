@@ -11,17 +11,25 @@ import { useRemoteStore } from "~/transport/store";
 
 export function GateScreen() {
   const gate = useRemoteStore((s) => s.gate);
+  const approvalTicket = useRemoteStore((s) => s.approvalTicket);
   const locale = useRemoteStore((s) => s.locale);
   const boot = useRemoteStore((s) => s.boot);
+  const cancelApproval = useRemoteStore((s) => s.cancelApproval);
   const copy = getCopy(locale);
   const relayMounted = isRelayMount();
 
   const message =
     gate === "connecting"
       ? copy.gate.connecting
-      : gate === "expired"
-        ? copy.gate.expired
-        : copy.gate.unpaired;
+      : gate === "waiting"
+        ? copy.gate.waitingHint
+        : gate === "denied"
+          ? copy.gate.denied
+          : gate === "limited"
+            ? copy.gate.limited
+            : gate === "expired"
+              ? copy.gate.expired
+              : copy.gate.unpaired;
 
   return (
     <div className="flex h-full w-full items-center justify-center bg-background p-6">
@@ -29,32 +37,58 @@ export function GateScreen() {
         <QueryOneWordmark suffix="remote" className="text-[24px]" />
 
         <div className="mt-6 flex size-11 items-center justify-center rounded-2xl border border-border bg-card text-foreground">
-          {gate === "connecting" ? (
+          {gate === "connecting" || gate === "waiting" ? (
             <Spinner className="size-4" />
           ) : (
             <Link2Icon className="size-5 text-muted-foreground" />
           )}
         </div>
 
-        <p className="mt-4 text-sm leading-relaxed text-muted-foreground">{message}</p>
+        {gate === "waiting" && approvalTicket ? (
+          <>
+            <h2 className="mt-4 text-sm font-semibold text-foreground">{copy.gate.waitingTitle}</h2>
+            <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">{message}</p>
+            <div className="mt-4 w-full rounded-2xl border border-border bg-card px-4 py-3 font-mono text-2xl font-semibold tracking-[0.22em] text-foreground tabular-nums select-all">
+              {approvalTicket.code}
+            </div>
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
+              <Button variant="secondary" size="pill" onClick={() => void cancelApproval()}>
+                <span>{copy.gate.cancelRequest}</span>
+              </Button>
+              {relayMounted ? (
+                <a
+                  href="/"
+                  className="q-capsule inline-flex h-8 items-center gap-1.5 px-3.5 text-xs font-medium text-foreground"
+                >
+                  <ArrowLeftIcon className="size-3.5" />
+                  <span>{copy.gate.backDashboard}</span>
+                </a>
+              ) : null}
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="mt-4 text-sm leading-relaxed text-muted-foreground">{message}</p>
 
-        {gate !== "connecting" ? (
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
-            <Button size="pill" onClick={() => void boot()}>
-              <RefreshCwIcon className="size-3.5" />
-              <span>{copy.gate.retry}</span>
-            </Button>
-            {relayMounted ? (
-              <a
-                href="/"
-                className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border bg-card px-3.5 text-xs font-medium text-foreground transition-colors hover:bg-accent"
-              >
-                <ArrowLeftIcon className="size-3.5" />
-                <span>{copy.gate.backDashboard}</span>
-              </a>
+            {gate !== "connecting" ? (
+              <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
+                <Button size="pill" onClick={() => void boot()}>
+                  <RefreshCwIcon className="size-3.5" />
+                  <span>{copy.gate.retry}</span>
+                </Button>
+                {relayMounted ? (
+                  <a
+                    href="/"
+                    className="q-capsule inline-flex h-8 items-center gap-1.5 px-3.5 text-xs font-medium text-foreground"
+                  >
+                    <ArrowLeftIcon className="size-3.5" />
+                    <span>{copy.gate.backDashboard}</span>
+                  </a>
+                ) : null}
+              </div>
             ) : null}
-          </div>
-        ) : null}
+          </>
+        )}
       </div>
     </div>
   );
