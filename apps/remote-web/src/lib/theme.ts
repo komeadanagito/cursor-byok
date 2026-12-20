@@ -57,27 +57,57 @@ export function switchThemeWithRipple(
   pref: ThemePreference,
   origin?: { x: number; y: number } | null,
 ): ResolvedTheme {
-  const doc = document as Document & {
-    startViewTransition?: (cb: () => void) => { ready: Promise<void> };
-  };
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (!doc.startViewTransition || reducedMotion || !origin) {
+  if (reducedMotion || !origin) {
+    return applyThemeToDom(pref);
+  }
+  type TransitionDoc = Document & {
+    startViewTransition?: (cb: () => void) => {
+      ready: Promise<void>;
+      finished: Promise<void>;
+    };
+  };
+  let targetDoc: TransitionDoc = document as TransitionDoc;
+  let x = origin.x;
+  let y = origin.y;
+  let maxW = window.innerWidth;
+  let maxH = window.innerHeight;
+  let frame: HTMLElement | null = null;
+  try {
+    const parentDoc = window.parent?.document as TransitionDoc | undefined;
+    if (
+      window.parent &&
+      window.parent !== window &&
+      parentDoc?.startViewTransition &&
+      window.frameElement
+    ) {
+      frame = window.frameElement as HTMLElement;
+      const rect = frame.getBoundingClientRect();
+      x += rect.left;
+      y += rect.top;
+      maxW = window.parent.innerWidth;
+      maxH = window.parent.innerHeight;
+      targetDoc = parentDoc;
+    }
+  } catch {
+    // Cross-origin frame: fall back to the iframe document transition.
+  }
+  if (!targetDoc.startViewTransition) {
     return applyThemeToDom(pref);
   }
   let resolved: ResolvedTheme = resolveTheme(pref);
-  const maxRadius = Math.hypot(
-    Math.max(origin.x, window.innerWidth - origin.x),
-    Math.max(origin.y, window.innerHeight - origin.y),
-  );
-  const transition = doc.startViewTransition(() => {
+  const maxRadius = Math.hypot(Math.max(x, maxW - x), Math.max(y, maxH - y));
+  const transition = targetDoc.startViewTransition(() => {
+    if (frame) frame.dataset.agentThemeSwitching = "true";
     resolved = applyThemeToDom(pref);
+    if (frame) void targetDoc.documentElement.offsetHeight;
   });
   void transition.ready.then(() => {
-    document.documentElement.animate(
+    targetDoc.documentElement.animate(
       {
         clipPath: [
-          `circle(0px at ${origin.x}px ${origin.y}px)`,
-          `circle(${maxRadius}px at ${origin.x}px ${origin.y}px)`,
+          `circle(0px at ${x}px ${y}px)`,
+          `circle(${maxRadius}px at ${x}px ${y}px)`,
         ],
       },
       {
@@ -86,6 +116,9 @@ export function switchThemeWithRipple(
         pseudoElement: "::view-transition-new(root)",
       },
     );
+  });
+  void transition.finished.finally(() => {
+    if (frame) delete frame.dataset.agentThemeSwitching;
   });
   return resolved;
 }

@@ -38,3 +38,7 @@
   color-scheme: light;
   background: #f7f8fa;
 }
+
+.shell:has(iframe[data-agent-theme-switching="true"]) * {
+  transition: none !important;
+}
