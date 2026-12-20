@@ -38,6 +38,7 @@ interface ContentInsets {
 interface VirtualRowProps {
   index: number
   top: number
+  resetVersion: number
   measure: (index: number, node: HTMLElement | null) => void
   children: ReactNode
 }
@@ -100,7 +101,7 @@ function isSameRange(left: RenderRange, right: RenderRange): boolean {
 }
 
 function VirtualRow(props: VirtualRowProps) {
-  const { index, top, measure, children } = props
+  const { index, top, resetVersion, measure, children } = props
   const rowRef = useRef<HTMLDivElement | null>(null)
 
   useLayoutEffect(() => {
@@ -113,7 +114,7 @@ function VirtualRow(props: VirtualRowProps) {
       stopMeasuring()
       measure(index, null)
     }
-  }, [index, measure])
+  }, [index, resetVersion, measure])
 
   return (
     <div
@@ -168,6 +169,7 @@ export function VirtualList<TItem>(props: VirtualListProps<TItem>) {
     .map((item) => `${item.key}:${item.estimatedSize}`)
     .join("\0")
   const itemSignatureRef = useRef(itemSignature)
+  const resetVersionRef = useRef(0)
   const shouldResetScrollRef = useRef(false)
   const scrollApiRef = useRef<ScrollAreaApi | null>(null)
   const scrollStateRef = useRef<ScrollAreaState | null>(null)
@@ -254,6 +256,7 @@ export function VirtualList<TItem>(props: VirtualListProps<TItem>) {
     const estimatedSizes = itemSnapshot.map((item) => item.estimatedSize)
     rangeMapRef.current.reset(estimatedSizes)
     itemSignatureRef.current = itemSignature
+    resetVersionRef.current += 1
     shouldResetScrollRef.current = true
   }
 
@@ -439,6 +442,7 @@ export function VirtualList<TItem>(props: VirtualListProps<TItem>) {
               key={getKey(item, index)}
               index={index}
               top={rangeMap.positionAt(index)}
+              resetVersion={resetVersionRef.current}
               measure={measure}
             >
               {renderItem(item, context)}

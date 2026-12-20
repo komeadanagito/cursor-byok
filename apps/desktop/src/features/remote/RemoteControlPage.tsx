@@ -48,7 +48,7 @@ function RemoteAccess() {
     const approvals = waitingApprovals(status.approvals, now);
     const devices = sortDesktopClientSessions(status.devices);
 
-    sections.push({ key: "access", estimatedHeight: 152, content: <Card className={styles.panel}>
+    sections.push({ key: "access", estimatedHeight: 220, content: <Card className={styles.panel}>
       <div className={styles.row}>
         <div className={styles.details}>
           <strong>{t("开启手机遥控")}</strong>
@@ -69,16 +69,16 @@ function RemoteAccess() {
       content: <ApprovalRow request={request} {...controls} /> });
 
     const { machine_id, server_url, email, bound } = status.web_tunnel;
-    sections.push({ key: `account:${server_url}:${machine_id}:${email}`, estimatedHeight: bound ? 204 : 264,
+    sections.push({ key: `account:${server_url}:${machine_id}:${email}`, estimatedHeight: bound ? 270 : 264,
       content: <WebTunnel status={status} refresh={refresh} {...controls} /> });
 
-    sections.push({ key: "devices", estimatedHeight: devices.length ? 24 : 56,
+    sections.push({ key: "devices", estimatedHeight: devices.length ? 32 : 56,
       content: <div className={styles.group}>
         <strong>{t("已配对设备")}</strong>
         {devices.length === 0 && <small>{t("还没有已配对的手机")}</small>}
       </div> });
 
-    for (const device of devices) sections.push({ key: `device:${device.id}`, estimatedHeight: 76,
+    for (const device of devices) sections.push({ key: `device:${device.id}`, estimatedHeight: 84,
       content: <ConnectedClientListRow device={device} {...controls} /> });
 
     sections.push(...machines);
