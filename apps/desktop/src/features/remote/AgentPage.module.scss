@@ -1,7 +1,38 @@
+@use "../../styles/typography" as type;
+
+.back {
+  position: absolute;
+  z-index: 1;
+  top: calc(var(--window-safe-top) + 4px);
+  left: 8px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 32px;
+  max-width: 96px;
+  @media (min-width: 760px) {
+    top: calc(var(--window-safe-top) + 12px);
+    left: 18px;
+  }
+  padding: 0 8px 0 4px;
+  border-radius: 6px;
+  color: var(--vscode-foreground);
+  font-size: type.$font-size-xs;
+  font-weight: 500;
+  text-decoration: none;
+
+  &:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
+}
+
 .workspace {
   position: absolute;
   inset: var(--window-safe-top) 0 var(--window-corner-safe-bottom);
   width: 100%;
   height: calc(100% - var(--window-safe-top) - var(--window-corner-safe-bottom));
   border: 0;
+
+  @media (max-width: 759.98px) {
+    top: calc(var(--window-safe-top) + 40px);
+    height: calc(100% - var(--window-safe-top) - var(--window-corner-safe-bottom) - 40px);
+  }
 }

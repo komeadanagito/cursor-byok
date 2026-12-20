@@ -61,22 +61,42 @@ pub struct CliToolUpdateResult {
     pub output: String,
 }
 
+/// Isolated test harnesses set `CURSOR_CLI_PATH_ONLY=1` so developer-installed
+/// Homebrew or system binaries never leak into a restricted PATH.
+fn path_only() -> bool {
+    std::env::var_os("CURSOR_CLI_PATH_ONLY").is_some_and(|value| !value.is_empty() && value != "0")
+}
+
 /// Resolves an executable on PATH, honoring Windows `.exe`/`.cmd`/`.bat`/`.ps1` shims.
 pub fn resolve_executable(name_or_path: &str) -> Option<PathBuf> {
+    resolve_executable_with(
+        name_or_path,
+        std::env::var_os("PATH").as_deref(),
+        dirs::home_dir().as_deref(),
+        path_only(),
+    )
+}
+
+fn resolve_executable_with(
+    name_or_path: &str,
+    path_var: Option<&std::ffi::OsStr>,
+    home: Option<&Path>,
+    path_only: bool,
+) -> Option<PathBuf> {
     let candidate = Path::new(name_or_path);
     if candidate.components().count() > 1 || candidate.is_absolute() {
         return candidate.is_file().then(|| candidate.to_path_buf());
     }
-    let mut dirs = std::env::var_os("PATH")
-        .map(|path_var| std::env::split_paths(&path_var).collect::<Vec<_>>())
+    let mut dirs = path_var
+        .map(|value| std::env::split_paths(value).collect::<Vec<_>>())
         .unwrap_or_default();
     // Finder/Dock-launched macOS bundles inherit a minimal PATH without Homebrew or user bins.
     #[cfg(target_os = "macos")]
-    {
+    if !path_only {
         for extra in ["/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin"] {
             dirs.push(PathBuf::from(extra));
         }
-        if let Some(home) = dirs::home_dir() {
+        if let Some(home) = home {
             for rel in [
                 ".local/bin",
                 ".npm-global/bin",
@@ -88,6 +108,8 @@ pub fn resolve_executable(name_or_path: &str) -> Option<PathBuf> {
             }
         }
     }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (home, path_only);
     resolve_executable_in_dirs(name_or_path, &dirs)
 }
 
@@ -98,6 +120,13 @@ fn resolve_executable_in_dirs(name: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
     let exts: &[&str] = &[""];
 
     for dir in dirs {
+        // cmux wrappers delegate to a second PATH entry and also exist without the CLI.
+        if dir
+            .components()
+            .any(|part| part.as_os_str() == "cmux-cli-shims")
+        {
+            continue;
+        }
         for ext in exts {
             let file = if ext.is_empty() {
                 dir.join(name)
@@ -114,15 +143,30 @@ fn resolve_executable_in_dirs(name: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
 
 /// Locates the Antigravity CLI (`agy` / `antigravity`) binary on PATH or in standard install directories.
 pub fn find_agy_executable() -> Option<PathBuf> {
+    find_agy_executable_with(
+        std::env::var_os("PATH").as_deref(),
+        dirs::home_dir().as_deref(),
+        path_only(),
+    )
+}
+
+fn find_agy_executable_with(
+    path_var: Option<&std::ffi::OsStr>,
+    home: Option<&Path>,
+    path_only: bool,
+) -> Option<PathBuf> {
     for name in ["agy", "antigravity"] {
-        if let Some(path) = resolve_executable(name) {
+        if let Some(path) = resolve_executable_with(name, path_var, home, path_only) {
             return Some(path);
         }
     }
-    if let Some(home) = dirs::home_dir() {
-        if let Some(path) = find_agy_executable_in(&home) {
+    if let Some(home) = home {
+        if let Some(path) = find_agy_executable_in(home) {
             return Some(path);
         }
+    }
+    if path_only {
+        return None;
     }
     #[cfg(not(windows))]
     {
@@ -204,6 +248,9 @@ fn find_cursor_install() -> Option<(PathBuf, Option<PathBuf>)> {
                 .filter(|p| p.is_file());
             return Some((exe, pkg));
         }
+    }
+    if path_only() {
+        return None;
     }
     #[cfg(windows)]
     {
@@ -574,6 +621,9 @@ fn find_zed_install() -> Option<(PathBuf, Option<PathBuf>)> {
     if let Some(exe) = resolve_executable("zed") {
         return Some((exe.clone(), Some(exe)));
     }
+    if path_only() {
+        return None;
+    }
     #[cfg(windows)]
     {
         let mut bases = Vec::new();
@@ -641,6 +691,9 @@ fn find_delta_install() -> Option<(PathBuf, Option<PathBuf>)> {
                 return Some(found);
             }
         }
+    }
+    if path_only() {
+        return None;
     }
     #[cfg(windows)]
     {
@@ -1102,6 +1155,15 @@ mod tests {
     }
 
     #[test]
+    fn cli_shim_without_a_backing_install_is_not_a_ready_agent() {
+        let root = tempfile::tempdir().unwrap();
+        let shim = root.path().join("cmux-cli-shims").join("session");
+        fs::create_dir_all(&shim).unwrap();
+        fs::write(shim.join("claude"), b"").unwrap();
+        assert_eq!(resolve_executable_in_dirs("claude", &[shim]), None);
+    }
+
+    #[test]
     fn executable_resolver_searches_fallback_dirs_when_primary_path_misses() {
         let primary = tempfile::tempdir().unwrap();
         let fallback = tempfile::tempdir().unwrap();
@@ -1114,6 +1176,42 @@ mod tests {
                 &[primary.path().to_path_buf(), fallback.path().to_path_buf()]
             ),
             Some(bin)
+        );
+    }
+
+    #[test]
+    fn path_only_mode_excludes_host_fallbacks_and_keeps_explicit_paths() {
+        let empty = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let hidden_in_home = home.path().join(".local").join("bin").join("codex");
+        fs::create_dir_all(hidden_in_home.parent().unwrap()).unwrap();
+        fs::write(&hidden_in_home, b"").unwrap();
+        let path_var = empty.path().as_os_str();
+
+        assert_eq!(
+            resolve_executable_with("codex", Some(path_var), Some(home.path()), true),
+            None
+        );
+        assert_eq!(
+            resolve_executable_with(
+                hidden_in_home.to_str().unwrap(),
+                Some(path_var),
+                Some(home.path()),
+                true
+            ),
+            Some(hidden_in_home.clone())
+        );
+        assert_eq!(
+            find_agy_executable_with(Some(path_var), Some(home.path()), true),
+            None
+        );
+
+        let home_agy = home.path().join(".gemini").join("bin").join("agy");
+        fs::create_dir_all(home_agy.parent().unwrap()).unwrap();
+        fs::write(&home_agy, b"").unwrap();
+        assert_eq!(
+            find_agy_executable_with(Some(path_var), Some(home.path()), true),
+            Some(home_agy)
         );
     }
 }

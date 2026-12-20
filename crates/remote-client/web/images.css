@@ -1,0 +1,72 @@
+/* Unsent pictures remain removable without covering the prompt or its actions. */
+#attachments {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 3px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+#attachments small, .image-count { color: var(--muted); font-size: 13px; }
+.image-count { display: flex; align-items: center; gap: 6px; }
+.image-count .icon { width: 17px; height: 17px; }
+.image-thumb { width: 82px; position: relative; flex: none; }
+.image-thumb button:first-child { display: block; border-radius: 14px; }
+.image-thumb img {
+  width: 76px;
+  height: 70px;
+  display: block;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  object-fit: cover;
+}
+.image-thumb button:last-child {
+  position: absolute;
+  top: -6px;
+  right: -3px;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+}
+.image-thumb .icon {
+  width: 26px;
+  height: 26px;
+  padding: 4px;
+  background: var(--surface);
+  color: var(--title);
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  box-shadow: var(--btn-shadow);
+}
+#composer { position: relative; }
+.image-drop {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  font-weight: 500;
+  border-radius: inherit;
+  border: 2px dashed var(--bubble-focus);
+  background: var(--sheet-bg);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+@media (pointer: coarse) {
+  .image-thumb button:last-child { width: 44px; height: 44px; }
+  .image-thumb { width: 88px; }
+  .image-thumb img { width: 80px; height: 80px; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .image-thumb, .image-drop:not([hidden]) { animation: workspace-in .18s ease-out; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .image-drop { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .image-drop { background: var(--surface); }
+}

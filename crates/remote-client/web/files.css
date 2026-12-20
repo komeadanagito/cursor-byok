@@ -1,0 +1,117 @@
+/* The file list takes layout space above the prompt so it never covers the caret. */
+.file-options {
+  --item-size: 32px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  gap: 2px;
+}
+#suggestions {
+  padding: 5px;
+  max-height: min(28dvh, 272px);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--btn-shadow);
+}
+#suggestions:has([role="listbox"]:empty) { padding: 10px 12px; }
+.file-options [role="listbox"] { overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.file-options .result, .file-options button, .file-picker label, .file-preview-tools {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.file-options .result { border-radius: 12px; }
+.file-options .result[aria-selected="true"] { background: var(--raised-mark); }
+.file-options button {
+  justify-content: flex-start;
+  min-height: var(--item-size);
+  padding-inline: 12px;
+  gap: 10px;
+  font-size: var(--f-body);
+  flex: 1;
+  color: var(--title);
+}
+.file-options span, .file-options small, .file-preview-tools span {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.file-options button.preview {
+  flex: 0 0 var(--item-size);
+  justify-content: center;
+  padding: 0;
+  color: var(--muted);
+  border-radius: 12px;
+}
+.file-options .preview:hover { color: var(--title); background: var(--hover); }
+.file-options .icon, .file-picker label .icon { flex: none; width: 17px; height: 17px; color: var(--muted); }
+.file-options small, .file-picker small, .file-preview small { color: var(--muted); font-size: 13px; }
+.file-options button small { margin-inline-start: auto; }
+.file-options [role="status"], .file-picker > small { margin-inline: 8px; }
+.file-picker, .file-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: min(66dvh, 620px);
+  padding: 6px 0 2px;
+}
+.file-picker label {
+  border-radius: 14px;
+  background: var(--wash);
+  color: var(--muted);
+  gap: 9px;
+  border: 1px solid var(--line-strong);
+  padding: 0 14px;
+  transition: border-color .15s, box-shadow .15s, background-color .15s;
+}
+.file-picker label:focus-within {
+  background: var(--surface);
+  border-color: var(--bubble-focus);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+.file-picker input {
+  background: transparent;
+  border: 0;
+  outline: 0;
+  font: inherit;
+  font-size: 16px;
+  min-width: 0;
+  flex: 1;
+  height: 44px;
+}
+.file-preview-tools { flex: none; justify-content: space-between; gap: 8px; }
+.file-preview-tools span { font-size: 13px; color: var(--muted); }
+.file-preview-tools .pill { min-height: 44px; flex: none; }
+.file-preview :is(.file-content,.file-image) { min-height: 0; margin: 0; }
+.file-preview .file-content { max-height: 58dvh; white-space: pre; overflow: auto; }
+.file-preview .file-image { object-fit: contain; }
+#sheet:has(.file-picker) { overflow: hidden; }
+#sheet:has(.file-preview) { width: min(880px,calc(100% - 20px)); margin: auto; }
+.agent-workspace .chip-add {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  border-radius: 8px;
+  place-items: center;
+  color: var(--muted);
+}
+.agent-workspace .chip-add .icon { height: 15px; width: 15px; }
+.card-row[href], .gate-card a { text-decoration: none; color: var(--text); }
+@media (max-width:759.98px), (pointer:coarse) {
+  .file-options { --item-size: 44px; }
+  .agent-workspace .chip-add { width: 42px; height: 42px; min-width: 42px; min-height: 42px; border-radius: 12px; }
+  .agent-workspace .chip-add .icon { height: 18px; width: 18px; }
+  #sheet:has(.file-picker) { margin: max(10px,env(safe-area-inset-top)) auto auto; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  #suggestions:not([hidden]) { animation: workspace-in .15s ease-out; }
+  .file-options .result { transition: background .12s; }
+}
+#dock:has(#suggestions:not([hidden])) { max-height: calc(100dvh - 115px); overflow: auto; }
+#chat.draft:has(#suggestions:not([hidden])) .draft-heading { display: none; }

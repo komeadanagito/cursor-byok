@@ -3,11 +3,14 @@ pub(super) mod antigravity;
 pub(super) mod claude;
 pub(super) mod codex;
 pub(super) mod process;
+mod prompt;
+pub(super) use prompt::Prompt;
 
 use std::{
+    cell::Cell,
     collections::{BTreeMap, HashMap},
     sync::{
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         Arc,
     },
     time::Duration,
@@ -98,13 +101,20 @@ pub(crate) struct AgentChatSnapshot {
     pub status: Value,
     pub mode: Option<String>,
     pub model: Option<String>,
-    pub model_name: Option<String>,
+    pub(super) selected_model: Option<super::models::Model>,
     pub effort: Option<String>,
     pub open: bool,
     pub checkpoint_rev: u64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum TurnOutcome {
+    Completed,
+    Failed,
+}
+
 pub(crate) struct AgentSessionState {
+    pub(super) last_outcome: Option<TurnOutcome>,
     pub id: String,
     pub agent: AgentKind,
     pub workspace: String,
@@ -115,14 +125,22 @@ pub(crate) struct AgentSessionState {
     pub model: Option<String>,
     pub effort: Option<String>,
     pub open: bool,
+    pub(super) selected_model: Option<super::models::Model>,
     pub available_models: Vec<Value>,
     pub available_modes: Vec<Value>,
     pub available_efforts: Vec<Value>,
+    pub model_config_id: Option<String>,
     pub thought_config_id: Option<String>,
     pub pending_responders: HashMap<String, mpsc::UnboundedSender<Verdict>>,
     pub pending_checkpoint: Option<TurnCheckpoint>,
+    pub(super) claude_stream: claude::StreamState,
+    capturing: Arc<AtomicBool>,
     pub checkpoint_rev: Arc<AtomicU64>,
     pub notify: watch::Sender<u64>,
+    overview: Option<watch::Sender<u64>>,
+    phase: Cell<Option<super::activity::Phase>>,
+    #[cfg(test)]
+    pub(super) snapshots: Cell<usize>,
 }
 
 impl AgentSessionState {
@@ -133,25 +151,50 @@ impl AgentSessionState {
             workspace,
             title,
             updated_ms: now_ms(),
+            last_outcome: None,
             transcript: Transcript::default(),
             mode: None,
             model: None,
             effort: None,
             open: false,
+            selected_model: None,
             available_models: Vec::new(),
             available_modes: Vec::new(),
             available_efforts: Vec::new(),
+            model_config_id: None,
             thought_config_id: None,
             pending_responders: HashMap::new(),
             pending_checkpoint: None,
+            claude_stream: claude::StreamState::default(),
+            capturing: Arc::default(),
             checkpoint_rev: Arc::new(AtomicU64::new(0)),
             notify: watch::channel(0).0,
+            overview: None,
+            phase: Cell::default(),
+            #[cfg(test)]
+            snapshots: Cell::default(),
         }
     }
 
     pub fn bump(&self) {
-        let next = self.notify.borrow().wrapping_add(1);
-        let _ = self.notify.send(next);
+        self.notify
+            .send_modify(|version| *version = version.wrapping_add(1));
+        // A background approval must wake every tab, but streaming text should
+        // only wake subscribers of the open thread.
+        if let Some(overview) = &self.overview {
+            let next = super::activity::Row::local(self).map(|row| row.phase);
+            if self.phase.replace(next) != next {
+                overview.send_modify(|version| *version = version.wrapping_add(1));
+            }
+        }
+    }
+
+    pub fn record_first_checkpoint(&mut self, baseline: TurnCheckpoint) {
+        // A driver can settle the first turn before it returns a new session id.
+        self.set_pending_checkpoint(baseline);
+        if self.transcript.running().is_none() {
+            self.finalize_pending_checkpoint();
+        }
     }
 
     pub fn set_pending_checkpoint(&mut self, baseline: TurnCheckpoint) {
@@ -160,7 +203,23 @@ impl AgentSessionState {
         self.bump();
     }
 
+    pub fn cancel_turn(&mut self) {
+        self.finish_turn(None);
+        self.last_outcome = None;
+    }
+
     pub fn finish_turn(&mut self, error: Option<String>) {
+        // Imported history and never-started sessions are idle too. Only a live
+        // turn with an actual settlement can produce a terminal activity.
+        self.last_outcome = self.transcript.running().map(|_| {
+            if error.is_some() {
+                TurnOutcome::Failed
+            } else {
+                TurnOutcome::Completed
+            }
+        });
+        self.pending_responders.clear();
+        self.claude_stream.reset();
         self.transcript.finish_turn(error);
         self.updated_ms = now_ms();
         self.finalize_pending_checkpoint();
@@ -176,6 +235,8 @@ impl AgentSessionState {
         let notify = self.notify.clone();
         let rev = Arc::clone(&self.checkpoint_rev);
         if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            let capturing = self.capturing.clone();
+            capturing.store(true, Ordering::Release);
             handle.spawn(async move {
                 match checkpoint::capture_after(
                     std::path::Path::new(&workspace),
@@ -186,15 +247,19 @@ impl AgentSessionState {
                 {
                     Ok(_) => {
                         rev.fetch_add(1, Ordering::Relaxed);
-                        let next = notify.borrow().wrapping_add(1);
-                        let _ = notify.send(next);
                     }
                     Err(error) => {
                         tracing::debug!(%error, session_id, "capture after-turn checkpoint failed");
                     }
                 }
+                capturing.store(false, Ordering::Release);
+                notify.send_modify(|rev| *rev = rev.wrapping_add(1));
             });
         }
+    }
+
+    pub(super) fn busy(&self) -> bool {
+        self.state_label() != "idle" || self.capturing.load(Ordering::Acquire)
     }
 
     pub fn state_label(&self) -> &'static str {
@@ -207,13 +272,16 @@ impl AgentSessionState {
         }
     }
 
-    pub fn snapshot(&self) -> AgentChatSnapshot {
+    pub fn snapshot(&mut self) -> AgentChatSnapshot {
+        #[cfg(test)]
+        self.snapshots.set(self.snapshots.get() + 1);
+        self.transcript.flush_markdown();
         AgentChatSnapshot {
             rows: self.transcript.rows().to_vec(),
             status: self.transcript.status(),
             mode: self.mode.clone(),
             model: self.model.clone(),
-            model_name: self.model.clone(),
+            selected_model: self.selected_model.clone(),
             effort: self.effort.clone(),
             open: self.open,
             checkpoint_rev: self.checkpoint_rev.load(Ordering::Relaxed),
@@ -223,6 +291,7 @@ impl AgentSessionState {
     pub fn push_approval(&mut self, item: AskedItem, responder: mpsc::UnboundedSender<Verdict>) {
         self.pending_responders.insert(item.id.clone(), responder);
         self.transcript.push_asked(item);
+        self.updated_ms = now_ms();
         self.bump();
     }
 
@@ -231,6 +300,7 @@ impl AgentSessionState {
             return false;
         };
         self.transcript.resolve_asked(id);
+        self.updated_ms = now_ms();
         self.bump();
         tx.send(verdict).is_ok()
     }
@@ -246,13 +316,14 @@ pub(crate) struct AgentHub {
 struct HubInner {
     enabled: bool,
     sessions: Mutex<BTreeMap<String, SharedSession>>,
-    discovered: Mutex<Vec<AgentSessionSummary>>,
+    discovered: Mutex<HashMap<AgentKind, Vec<AgentSessionSummary>>>,
     overview_tx: watch::Sender<u64>,
     claude: claude::ClaudeDriver,
     codex: codex::CodexDriver,
     antigravity: antigravity::AntigravityDriver,
 }
 
+#[cfg(test)]
 impl Default for AgentHub {
     fn default() -> Self {
         Self::new()
@@ -260,26 +331,31 @@ impl Default for AgentHub {
 }
 
 impl AgentHub {
+    pub fn with_store(store: crate::store::Store) -> Self {
+        Self::with_enabled(true, Some(store))
+    }
+
+    #[cfg(test)]
     pub fn new() -> Self {
-        Self::with_enabled(true)
+        Self::with_enabled(true, None)
     }
 
     #[cfg(test)]
     pub fn disabled() -> Self {
-        Self::with_enabled(false)
+        Self::with_enabled(false, None)
     }
 
-    fn with_enabled(enabled: bool) -> Self {
+    fn with_enabled(enabled: bool, store: Option<crate::store::Store>) -> Self {
         let (overview_tx, _) = watch::channel(0);
         Self {
             inner: Arc::new(HubInner {
                 enabled,
                 sessions: Mutex::new(BTreeMap::new()),
-                discovered: Mutex::new(Vec::new()),
+                discovered: Mutex::default(),
                 overview_tx,
                 claude: claude::ClaudeDriver::default(),
                 codex: codex::CodexDriver::default(),
-                antigravity: antigravity::AntigravityDriver::default(),
+                antigravity: antigravity::AntigravityDriver::new(store),
             }),
         }
     }
@@ -288,7 +364,7 @@ impl AgentHub {
         self.inner.overview_tx.subscribe()
     }
 
-    pub fn availability(&self) -> Vec<AgentAvailability> {
+    pub async fn availability(&self) -> Vec<AgentAvailability> {
         if !self.inner.enabled {
             return Vec::new();
         }
@@ -303,45 +379,100 @@ impl AgentHub {
             },
             AgentAvailability {
                 id: AgentKind::Antigravity.as_str(),
-                available: self.inner.antigravity.is_available(),
+                available: self.inner.antigravity.is_available().await,
             },
         ]
     }
 
-    pub fn any_available(&self) -> bool {
-        self.inner.enabled
-            && (self.inner.claude.is_available()
-                || self.inner.codex.is_available()
-                || self.inner.antigravity.is_available())
+    pub fn bump_overview(&self) {
+        self.inner
+            .overview_tx
+            .send_modify(|version| *version = version.wrapping_add(1));
     }
 
-    pub fn bump_overview(&self) {
-        let next = self.inner.overview_tx.borrow().wrapping_add(1);
-        let _ = self.inner.overview_tx.send(next);
+    pub async fn shutdown(&self) {
+        tokio::join!(
+            self.inner.claude.shutdown(),
+            self.inner.codex.shutdown(),
+            self.inner.antigravity.shutdown(),
+        );
     }
 
     pub async fn follow(&self) {
-        self.refresh_discovered().await;
-        let mut interval = tokio::time::interval(REFRESH_INTERVAL);
-        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        if !self.inner.enabled {
+            return std::future::pending().await;
+        }
+        // T3 ProviderRegistry.refreshOneSource publishes each independent driver
+        // as it becomes ready. Dropping the workspace cancels all three loops.
+        tokio::join!(
+            self.follow_agent(AgentKind::ClaudeCode),
+            self.follow_agent(AgentKind::Codex),
+            self.follow_agent(AgentKind::Antigravity),
+        );
+    }
+
+    async fn follow_agent(&self, kind: AgentKind) {
+        if kind == AgentKind::ClaudeCode {
+            let inner = Arc::clone(&self.inner);
+            let _ = self
+                .inner
+                .claude
+                .effort_choices_cached(Some(Arc::new(move || {
+                    for session in inner.sessions.lock().values() {
+                        let guard = session.lock();
+                        if guard.agent == AgentKind::ClaudeCode {
+                            guard.bump();
+                        }
+                    }
+                })));
+        }
+        let mut installed = None;
         loop {
-            interval.tick().await;
-            self.refresh_discovered().await;
+            let (available, rows) = match kind {
+                AgentKind::ClaudeCode => (
+                    self.inner.claude.is_available(),
+                    self.inner.claude.list_sessions().await,
+                ),
+                AgentKind::Codex => (
+                    self.inner.codex.is_available(),
+                    self.inner.codex.list_sessions().await,
+                ),
+                AgentKind::Antigravity => (
+                    self.inner.antigravity.is_available().await,
+                    self.inner.antigravity.list_sessions().await,
+                ),
+            };
+            let changed = {
+                let mut discovered = self.inner.discovered.lock();
+                let changed = discovered.get(&kind) != Some(&rows);
+                if changed {
+                    discovered.insert(kind, rows);
+                }
+                changed
+            };
+            if installed.replace(available) != Some(available) || changed {
+                self.bump_overview();
+            }
+            tokio::time::sleep(REFRESH_INTERVAL).await;
         }
     }
 
-    pub async fn refresh_discovered(&self) {
-        let mut all = Vec::new();
-        all.extend(self.inner.claude.list_sessions().await);
-        all.extend(self.inner.codex.list_sessions().await);
-        all.extend(self.inner.antigravity.list_sessions().await);
-        *self.inner.discovered.lock() = all;
-        self.bump_overview();
+    pub(super) fn discovering(&self) -> Vec<&'static str> {
+        let discovered = self.inner.discovered.lock();
+        [
+            AgentKind::ClaudeCode,
+            AgentKind::Codex,
+            AgentKind::Antigravity,
+        ]
+        .into_iter()
+        .filter(|kind| self.inner.enabled && !discovered.contains_key(kind))
+        .map(AgentKind::as_str)
+        .collect()
     }
 
     pub fn summaries(&self) -> Vec<AgentSessionSummary> {
         let mut by_id: BTreeMap<String, AgentSessionSummary> = BTreeMap::new();
-        for item in self.inner.discovered.lock().iter() {
+        for item in self.inner.discovered.lock().values().flatten() {
             by_id.insert(item.id.clone(), item.clone());
         }
         for (id, shared) in self.inner.sessions.lock().iter() {
@@ -385,14 +516,15 @@ impl AgentHub {
         if let Some(existing) = guard.get(id) {
             return Arc::clone(existing);
         }
-        let shared = Arc::new(Mutex::new(AgentSessionState::new(
-            id.to_owned(),
-            agent,
-            workspace,
-            title,
-        )));
+        let mut session = AgentSessionState::new(id.to_owned(), agent, workspace, title);
+        session.overview = Some(self.inner.overview_tx.clone());
+        let shared = Arc::new(Mutex::new(session));
         guard.insert(id.to_owned(), Arc::clone(&shared));
         shared
+    }
+
+    pub(super) fn local_sessions(&self) -> Vec<SharedSession> {
+        self.inner.sessions.lock().values().cloned().collect()
     }
 
     pub fn get_session(&self, id: &str) -> Option<SharedSession> {
@@ -406,7 +538,9 @@ impl AgentHub {
             .inner
             .discovered
             .lock()
-            .iter()
+            .get(&kind)
+            .into_iter()
+            .flatten()
             .find(|item| item.id == session_id)
             .cloned();
         let workspace = discovered
@@ -418,6 +552,12 @@ impl AgentHub {
             .map(|d| d.title.clone())
             .unwrap_or_default();
         let shared = self.get_or_create_session(session_id, kind, workspace, title);
+        // The isolated protocol fixture owns its sessions. Never spawn a CLI
+        // from the developer's PATH while attaching to an in-memory test chat.
+        if !self.inner.enabled {
+            shared.lock().open = true;
+            return Ok(shared);
+        }
         match kind {
             AgentKind::ClaudeCode => self.inner.claude.attach(raw_id, &shared).await?,
             AgentKind::Codex => self.inner.codex.attach(raw_id, &shared).await?,
@@ -426,11 +566,11 @@ impl AgentHub {
         Ok(shared)
     }
 
-    pub async fn create_and_send(
+    pub(super) async fn create_and_send(
         &self,
         agent: AgentKind,
         workspace: &str,
-        text: &str,
+        prompt: Prompt<'_>,
         model: Option<&str>,
         mode: Option<&str>,
         effort: Option<&str>,
@@ -439,19 +579,19 @@ impl AgentHub {
             AgentKind::ClaudeCode => {
                 self.inner
                     .claude
-                    .create_and_send(self, workspace, text, model, mode, effort)
+                    .create_and_send(self, workspace, prompt, model, mode, effort)
                     .await?
             }
             AgentKind::Codex => {
                 self.inner
                     .codex
-                    .create_and_send(self, workspace, text, model, mode, effort)
+                    .create_and_send(self, workspace, prompt, model, mode, effort)
                     .await?
             }
             AgentKind::Antigravity => {
                 self.inner
                     .antigravity
-                    .create_and_send(self, workspace, text, model, mode, effort)
+                    .create_and_send(self, workspace, prompt, model, mode, effort)
                     .await?
             }
         };
@@ -459,10 +599,10 @@ impl AgentHub {
         Ok(shared)
     }
 
-    pub async fn send(
+    pub(super) async fn send(
         &self,
         session_id: &str,
-        text: &str,
+        prompt: Prompt<'_>,
         model: Option<&str>,
         mode: Option<&str>,
         effort: Option<&str>,
@@ -476,19 +616,19 @@ impl AgentHub {
             AgentKind::ClaudeCode => {
                 self.inner
                     .claude
-                    .send(self, raw_id, &shared, text, model, mode, effort)
+                    .send(self, raw_id, &shared, prompt, model, mode, effort)
                     .await
             }
             AgentKind::Codex => {
                 self.inner
                     .codex
-                    .send(self, raw_id, &shared, text, model, mode, effort)
+                    .send(self, raw_id, &shared, prompt, model, mode, effort)
                     .await
             }
             AgentKind::Antigravity => {
                 self.inner
                     .antigravity
-                    .send(self, raw_id, &shared, text, model, mode, effort)
+                    .send(self, raw_id, &shared, prompt, model, mode, effort)
                     .await
             }
         }
@@ -513,6 +653,92 @@ impl AgentHub {
             self.bump_overview();
         }
         ok
+    }
+
+    pub(super) async fn model_choices(
+        &self,
+        models: &super::models::Models,
+        agent: AgentKind,
+        session: Option<&str>,
+    ) -> Result<Vec<super::models::Model>> {
+        if agent == AgentKind::Antigravity && session.is_none() {
+            return models.antigravity_models().await;
+        }
+        if let Some(configured) = models.agent_models(agent).await? {
+            return Ok(configured);
+        }
+        let items = match agent {
+            AgentKind::ClaudeCode if self.inner.enabled => self.inner.claude.model_list().await?,
+            AgentKind::Codex => return self.inner.codex.model_list().await,
+            _ => self.menu_items(agent, session, "model"),
+        };
+        Ok(items
+            .into_iter()
+            .filter_map(|item| {
+                let id = item["id"].as_str()?;
+                let label = item["label"].as_str().unwrap_or(id);
+                let name = item["name"].as_str().unwrap_or(id);
+                Some(super::models::Model::named(
+                    id.into(),
+                    label.into(),
+                    name.into(),
+                ))
+            })
+            .collect())
+    }
+
+    /// Lock-free/synchronous effort choices for the 40ms publish loop; never spawns blocking probes inline.
+    pub(super) fn effort_choices_now(
+        &self,
+        agent: AgentKind,
+        session: Option<&str>,
+        selected: Option<&super::models::Model>,
+    ) -> Vec<Value> {
+        if agent == AgentKind::ClaudeCode && self.inner.enabled {
+            let inner = Arc::clone(&self.inner);
+            return self
+                .inner
+                .claude
+                .effort_choices_cached(Some(Arc::new(move || {
+                    for shared in inner.sessions.lock().values() {
+                        let guard = shared.lock();
+                        if guard.agent == AgentKind::ClaudeCode {
+                            guard.bump();
+                        }
+                    }
+                })));
+        }
+        if (agent == AgentKind::Antigravity && session.is_none())
+            || (agent == AgentKind::Codex && selected.is_some_and(|model| model.native_effort))
+        {
+            return selected
+                .into_iter()
+                .flat_map(|model| &model.effort.choices)
+                .map(|(id, label)| json!({"id":id,"label":label}))
+                .collect();
+        }
+        self.menu_items(agent, session, "effort")
+    }
+
+    pub(super) async fn effort_choices(
+        &self,
+        agent: AgentKind,
+        session: Option<&str>,
+        selected: Option<&super::models::Model>,
+    ) -> Vec<Value> {
+        if agent == AgentKind::ClaudeCode && self.inner.enabled {
+            return self.inner.claude.effort_choices().await;
+        }
+        if (agent == AgentKind::Antigravity && session.is_none())
+            || (agent == AgentKind::Codex && selected.is_some_and(|model| model.native_effort))
+        {
+            return selected
+                .into_iter()
+                .flat_map(|model| &model.effort.choices)
+                .map(|(id, label)| json!({"id":id,"label":label}))
+                .collect();
+        }
+        self.menu_items(agent, session, "effort")
     }
 
     pub fn menu_items(&self, agent: AgentKind, session_id: Option<&str>, kind: &str) -> Vec<Value> {
@@ -546,30 +772,14 @@ impl AgentHub {
                 json!({"id": "plan", "name": "Plan"}),
             ],
             (AgentKind::Antigravity, "mode") => vec![
-                json!({"id": "ask", "name": "Ask"}),
+                json!({"id": "default", "name": "Default"}),
                 json!({"id": "auto", "name": "Auto"}),
                 json!({"id": "plan", "name": "Plan"}),
             ],
-            (AgentKind::ClaudeCode, "model") => vec![
-                json!({"id": "sonnet", "label": "Sonnet", "name": "Claude Sonnet"}),
-                json!({"id": "opus", "label": "Opus", "name": "Claude Opus"}),
-                json!({"id": "haiku", "label": "Haiku", "name": "Claude Haiku"}),
-            ],
-            (AgentKind::Codex, "model") => vec![
-                json!({"id": "gpt-5.4", "label": "GPT-5.4", "name": "GPT-5.4"}),
-                json!({"id": "gpt-5.3-codex", "label": "GPT-5.3 Codex", "name": "GPT-5.3 Codex"}),
-                json!({"id": "o3", "label": "o3", "name": "OpenAI o3"}),
-            ],
-            (AgentKind::Antigravity, "model") => vec![
-                json!({"id": "gemini-3-pro-high", "label": "Gemini 3 Pro", "name": "Gemini 3 Pro"}),
-                json!({"id": "claude-sonnet-4-5", "label": "Claude Sonnet 4.5", "name": "Claude Sonnet 4.5"}),
-            ],
-            (_, "effort") => vec![
-                json!({"id": "low"}),
-                json!({"id": "medium"}),
-                json!({"id": "high"}),
-                json!({"id": "xhigh"}),
-            ],
+            (AgentKind::Codex, "effort") => codex::DEFAULT_EFFORTS
+                .into_iter()
+                .map(|id| json!({"id":id,"label":id}))
+                .collect(),
             _ => Vec::new(),
         }
     }
@@ -601,6 +811,92 @@ mod tests {
             );
         }
         assert_eq!(AgentKind::parse_session_id("plain-cursor-uuid"), None);
+    }
+
+    #[tokio::test]
+    async fn antigravity_offers_no_thinking_levels_until_the_session_reports_them() {
+        assert!(AgentHub::new()
+            .effort_choices(AgentKind::Antigravity, None, None)
+            .await
+            .is_empty());
+    }
+
+    #[test]
+    fn model_menu_has_no_hardcoded_official_cli_models() {
+        let hub = AgentHub::new();
+        for agent in [
+            AgentKind::ClaudeCode,
+            AgentKind::Codex,
+            AgentKind::Antigravity,
+        ] {
+            assert!(hub.menu_items(agent, None, "model").is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_fast_first_reply_still_has_a_completed_turn_diff_when_the_baseline_arrives_late() {
+        let repo = crate::remote::git::tests::init_temp_repo().await;
+        let mut session = AgentSessionState::new(
+            "codex:fast".into(),
+            AgentKind::Codex,
+            repo.path().to_string_lossy().into_owned(),
+            String::new(),
+        );
+        let (root, tree) = checkpoint::capture_tree_baseline(repo.path())
+            .await
+            .unwrap()
+            .unwrap();
+        session.transcript.start_turn("instant".into());
+        std::fs::write(repo.path().join("README.md"), "instant reply\n").unwrap();
+        session.finish_turn(None);
+        let baseline = checkpoint::commit_baseline(&root, &tree, &session.id, "first")
+            .await
+            .unwrap();
+        let mut events = session.notify.subscribe();
+        session.record_first_checkpoint(baseline);
+        assert!(
+            session.pending_checkpoint.is_none(),
+            "a finished turn cannot leave its baseline for the next turn"
+        );
+        tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            while session.checkpoint_rev.load(Ordering::Relaxed) < 2 {
+                events.changed().await.unwrap();
+            }
+        })
+        .await
+        .unwrap();
+        let items = checkpoint::list(repo.path(), &session.id).await;
+        assert_eq!(items.len(), 1);
+        assert!(items[0].completed_ms.is_some());
+        assert_eq!(items[0].files_changed, 1);
+    }
+
+    #[test]
+    fn cancelled_turn_drops_its_pending_approvals_before_the_next_turn() {
+        let mut session = AgentSessionState::new(
+            "antigravity:x".into(),
+            AgentKind::Antigravity,
+            "/tmp".into(),
+            String::new(),
+        );
+        session.transcript.start_turn("first".into());
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        session.push_approval(
+            AskedItem {
+                id: "old".into(),
+                kind: "command",
+                subject: "test".into(),
+                why: String::new(),
+                questions: Vec::new(),
+            },
+            tx,
+        );
+        session.finish_turn(None);
+        assert_eq!(session.state_label(), "idle");
+        assert!(rx.is_closed());
+        session.transcript.start_turn("second".into());
+        assert!(!session.resolve_approval("old", Verdict::Approve));
+        assert!(rx.try_recv().is_err());
     }
 
     #[test]

@@ -286,6 +286,12 @@ pub fn api_router(service: ControlService) -> Router {
             axum::routing::delete(remote::web_tunnel_logout),
         )
         .route(
+            "/__byok-api__/api/remote/web-tunnel/host-request",
+            get(remote::host_request)
+                .post(remote::create_host_request)
+                .delete(remote::cancel_host_request),
+        )
+        .route(
             "/__byok-api__/api/remote/web-tunnel/login",
             post(remote::web_tunnel_login),
         )
@@ -293,6 +299,11 @@ pub fn api_router(service: ControlService) -> Router {
             "/__byok-api__/api/remote/web-tunnel/login-2fa",
             post(remote::web_tunnel_login_2fa),
         )
+        .route("/__byok-api__/api/remote/web-tunnel/retry",post(remote::retry_web_tunnel))
+        .route("/__byok-api__/api/remote/web-tunnel/reachability",post(remote::reachability))
+        .route("/__byok-api__/api/remote/environments",get(remote::environments))
+        .route("/__byok-api__/api/remote/pairing/{id}",axum::routing::delete(remote::revoke_pairing))
+        .route("/__byok-api__/api/remote/approvals/{id}",post(remote::decide_approval))
         .route("/__byok-api__/api/remote/pairing", post(remote::pair))
         .route(
             "/__byok-api__/api/remote/devices/{id}",

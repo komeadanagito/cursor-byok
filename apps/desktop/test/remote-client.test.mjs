@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { brandOf, LOGOS } from '../../../server/src/remote/client/brands.js';
-import { leadOf } from '../../../server/src/remote/client/chat.js';
-import { Computers, ticketOf } from '../../../server/src/remote/client/computers.js';
-import { ICONS } from '../../../server/src/remote/client/dom.js';
+import { brandOf, LOGOS } from '../../../crates/remote-client/web/brands.js';
+import { leadOf } from '../../../crates/remote-client/web/chat.js';
+import { Computers, ticketOf } from '../../../crates/remote-client/web/computers.js';
+import { ICONS } from '../../../crates/remote-client/web/dom.js';
 import {
   answersOf,
   buildThreads,
@@ -27,14 +27,14 @@ import {
   projectsOf,
   resolveTheme,
   scoped,
-  shownCount,
+  projectPreview, resolveAdjacentThreadId,
   shownRows,
   spliceRows,
   stepKind,
   toggleOption,
   waitingCount,
   workspaceOf,
-} from '../../../server/src/remote/client/model.js';
+} from '../../../crates/remote-client/web/model.js';
 
 const row = (index, over = {}) => ({ key: `k${index}`, index, kind: 'assistant', blocks: [], ...over });
 const keys = (rows) => rows.map((item) => item.key);
@@ -169,16 +169,16 @@ test('dateBucket and formatAge classify calendar boundaries and relative duratio
   assert.equal(dateBucket(40 * 60, now), 'week'); // 2 days ago
   assert.equal(dateBucket(9 * 24 * 60, now), 'earlier'); // 9 days ago
 
-  assert.equal(formatAge(0, true), '刚刚');
-  assert.equal(formatAge(0, false), 'now');
-  assert.equal(formatAge(14, true), '14分钟');
-  assert.equal(formatAge(14, false), '14m');
-  assert.equal(formatAge(11 * 60, true), '11小时');
-  assert.equal(formatAge(11 * 60, false), '11h');
-  assert.equal(formatAge(3 * 24 * 60, true), '3天');
-  assert.equal(formatAge(3 * 24 * 60, false), '3d');
-  assert.equal(formatAge(14 * 24 * 60, true), '2周');
-  assert.equal(formatAge(14 * 24 * 60, false), '2w');
+  assert.equal(formatAge(0, 'zh-CN'), '刚刚');
+  assert.equal(formatAge(0, 'en'), 'now');
+  assert.equal(formatAge(14, 'zh-CN'), '14分钟');
+  assert.equal(formatAge(14, 'en'), '14m');
+  assert.equal(formatAge(11 * 60, 'zh-CN'), '11小时');
+  assert.equal(formatAge(11 * 60, 'en'), '11h');
+  assert.equal(formatAge(3 * 24 * 60, 'zh-CN'), '3天');
+  assert.equal(formatAge(3 * 24 * 60, 'en'), '3d');
+  assert.equal(formatAge(14 * 24 * 60, 'zh-CN'), '2周');
+  assert.equal(formatAge(14 * 24 * 60, 'en'), '2w');
 });
 
 const now = new Date(2026, 10, 24, 14, 0, 0).getTime();
@@ -233,7 +233,7 @@ test('conversations group by project, date or status, with pinned ones first and
 });
 
 test('every icon referenced in remote client modules is defined in dom.js', () => {
-  const clientDir = path.resolve(import.meta.dirname, '../../../server/src/remote/client');
+  const clientDir = path.resolve(import.meta.dirname, '../../../crates/remote-client/web');
   const referenced = new Set();
   for (const file of ['app.js', 'chat.js', 'dock.js', 'conversations.js', 'waiting.js', 'tune.js', 'settings.js', 'sidebar.js', 'workspace.js']) {
     const source = fs.readFileSync(path.join(clientDir, file), 'utf8');
@@ -241,7 +241,7 @@ test('every icon referenced in remote client modules is defined in dom.js', () =
       referenced.add(match[1]);
     }
   }
-  for (const name of ['sun', 'moon', 'monitor', 'compose', 'sidebar', 'infinity', 'branch', 'plus', 'pin', 'remote', 'status', 'sortGroup', 'file', 'edit', 'terminal', 'search', 'wrench', 'layers', 'alert', 'clock', 'question', 'diff', 'cpu', 'folder', 'chat', 'link', 'wifiOff', 'copy', 'home', 'gear', 'context']) {
+  for (const name of ['sun', 'moon', 'monitor', 'compose', 'sidebar', 'panelLeft', 'panelLeftClose', 'panelRight', 'arrowLeft', 'arrowRight', 'paperclip', 'shield', 'sparkles', 'list', 'zap', 'infinity', 'branch', 'plus', 'pin', 'remote', 'status', 'sortGroup', 'file', 'edit', 'terminal', 'search', 'wrench', 'layers', 'alert', 'clock', 'question', 'diff', 'cpu', 'folder', 'chat', 'link', 'wifiOff', 'copy', 'home', 'gear', 'context']) {
     assert.ok(name in ICONS, `missing expected SVG icon '${name}' in dom.js`);
   }
   for (const name of referenced) {
@@ -249,11 +249,22 @@ test('every icon referenced in remote client modules is defined in dom.js', () =
   }
 });
 
-test('a group shows three conversations, then two more, then all of them', () => {
-  assert.deepEqual([0, 1, 2].map((step) => shownCount(19, step)), [3, 5, 19]);
-  assert.deepEqual([0, 1, 2].map((step) => shownCount(4, step)), [3, 4, 4]);
-  assert.equal(shownCount(2, 0), 2);
-  assert.equal(shownCount(0, 0), 0);
+test('project previews retain the active thread outside the first six and while folded', () => {
+  const threads = Array.from({ length: 9 }, (_, id) => ({ id }));
+  assert.deepEqual(projectPreview(threads, 8, false, false), { items: [...threads.slice(0, 6), threads[8]], hidden: 2 });
+  assert.deepEqual(projectPreview(threads, 8, true, true).items, [threads[8]]);
+  assert.deepEqual(projectPreview(threads, null, true, false).items, []);
+  assert.deepEqual(projectPreview(threads, 8, false, true).items, threads);
+  assert.equal(projectPreview(threads.slice(0, 7), 6, false, false).hidden, 0);
+});
+
+test('thread traversal wraps in sidebar order and skips a sole active thread', () => {
+  const move = (threadIds, currentThreadId, direction) => resolveAdjacentThreadId({ threadIds, currentThreadId, direction });
+  assert.equal(move(['a','b'], 'b', 'next'), 'a');
+  assert.equal(move(['a','b'], 'a', 'previous'), 'b');
+  assert.equal(move(['a','b'], null, 'previous'), 'b');
+  assert.equal(move(['a'], 'a', 'next'), null);
+  assert.equal(move([], null, 'next'), null);
 });
 
 const home = [
@@ -327,7 +338,7 @@ test('a model shows the logo of its maker, by its own name before its label', ()
 
 test('the phone and the desktop know the same makers', () => {
   const desktop = fs.readFileSync(path.resolve(import.meta.dirname, '../src/shared/utils/modelBrand.ts'), 'utf8');
-  const phone = fs.readFileSync(path.resolve(import.meta.dirname, '../../../server/src/remote/client/brands.js'), 'utf8');
+  const phone = fs.readFileSync(path.resolve(import.meta.dirname, '../../../crates/remote-client/web/brands.js'), 'utf8');
   const makers = (source) => [...source.matchAll(/\[word\("(.+)"\), "(\w+)"\]/g)].map((match) => match.slice(1));
   assert.ok(makers(desktop).length > 20);
   assert.deepEqual(makers(phone), makers(desktop));
@@ -337,7 +348,7 @@ test('the phone and the desktop know the same makers', () => {
 test('a touch is felt unless that was turned off, and sounds only when that was turned on', async () => {
   const felt = [];
   globalThis.Feel = { play: (kind) => felt.push(kind) };
-  const { feel, feels, setFeel } = await import('../../../server/src/remote/client/feel.js');
+  const { feel, feels, setFeel } = await import('../../../crates/remote-client/web/feel.js');
   assert.deepEqual([feels('haptics'), feels('sound')], [true, false]);
   feel('send');
   setFeel('haptics', false);
@@ -351,21 +362,25 @@ test('projects come in the order they were last worked in, and empty ones last',
   assert.deepEqual(groups.map((group) => group.title), ['B', 'A', 'C']);
 });
 
-test('of the projects only the latest is open until one is opened or folded', () => {
+test('projects start expanded and remember independent fold choices', () => {
   const projects = groupThreads(home, buildThreads(home, { now: 600_000 }), 'project');
-  const open = (chosen) => projects.map((group) => groupOpen(projects, group, chosen));
-  assert.deepEqual(open(new Map()), [true, false, false]);
-  assert.deepEqual(open(new Map([['project:b', false], ['project:a', true]])), [false, true, false]);
+  const open = (chosen) => projects.map((group) => groupOpen(group, chosen));
+  assert.deepEqual(open(new Map()), [true, true, true]);
+  assert.deepEqual(open(new Map([['project:b', false], ['project:a', true]])), [false, true, true]);
   const pinned = groupThreads(home, buildThreads(home, { now: 600_000, pinned: new Set(['a1']) }), 'project');
-  assert.deepEqual(pinned.map((group) => groupOpen(pinned, group, new Map())), [true, true, false, false]);
+  assert.deepEqual(pinned.map((group) => groupOpen(group, new Map())), [true, true, true, true]);
   const states = groupThreads(home, buildThreads(home, { now: 600_000 }), 'status');
-  assert.ok(states.length > 1 && states.every((group) => groupOpen(states, group, new Map())));
+  assert.ok(states.length > 1 && states.every((group) => groupOpen(group, new Map())));
 });
 
-test('every file of the page is one the server gives to browsers', () => {
-  const clientDir = path.resolve(import.meta.dirname, '../../../server/src/remote/client');
-  const served = fs.readFileSync(path.resolve(clientDir, '../web.rs'), 'utf8');
-  for (const file of fs.readdirSync(clientDir)) assert.ok(served.includes(`include_str!("client/${file}")`), file);
+test('every script and stylesheet referenced by the workspace ships in the web directory', () => {
+  const clientDir = path.resolve(import.meta.dirname, '../../../crates/remote-client/web');
+  for (const name of fs.readdirSync(clientDir,{recursive:true}).filter(name => /\.(?:html|js|css)$/.test(name))) {
+    const source = fs.readFileSync(path.join(clientDir,name),'utf8');
+    for (const [, resource] of source.matchAll(/(?:from |src=|href=|@import )["']((?:\.\.?\/)?[\w./-]+\.(?:js|css|svg))["']/g)) {
+      assert.ok(fs.existsSync(path.resolve(clientDir,path.dirname(name),resource)), name+' references '+resource);
+    }
+  }
 });
 
 const pairingLink = (ticket) => `cursor-byok://pair?d=${Buffer.from(JSON.stringify(ticket)).toString('base64url')}`;
@@ -434,7 +449,7 @@ test('the app pairs with the link it was given, then comes back with its token',
       },
     },
   });
-  const { Link } = await import('../../../server/src/remote/client/link.js');
+  const { Link } = await import('../../../crates/remote-client/web/link.js');
   const heard = [];
   const on = Object.fromEntries(['open', 'closed', 'away', 'unpaired', 'expired', 'slow', 'message'].map((name) => [name, (value) => heard.push([name, value])]));
   const computers = new Computers(globalThis.localStorage);
@@ -526,11 +541,12 @@ test('the open conversation is told by its own stream, which hears a short turn 
   assert.deepEqual(withOpen(at('idle'), null), at('idle'));
 });
 
-test('only connected Cursor projects offer Grok Build, local folders offer installed CLIs', async () => {
-  const { projectAgents } = await import('../../../server/src/remote/client/model.js');
+test('only connected Cursor projects offer Cursor, local folders offer installed CLIs', async () => {
+  const { projectAgents } = await import('../../../crates/remote-client/web/model.js');
   const overview = { cursor: true, workspaces: [{ id: '/repo', cursor: true }], agents: [
     { id: 'codex', available: true }, { id: 'claude_code', available: false },
-    { id: 'antigravity', available: true },
+    { id: 'antigravity', available: true }, { id:'codex', available:true },
+    { id:'other', available:true }, { id:'cursor', available:true },
   ] };
   assert.deepEqual(projectAgents(overview, '/repo'), ['cursor', 'codex', 'antigravity']);
   assert.deepEqual(projectAgents(overview, '/scratch'), ['codex', 'antigravity']);
@@ -538,7 +554,7 @@ test('only connected Cursor projects offer Grok Build, local folders offer insta
 });
 
 test('desktop starts without the server working directory and keeps explicitly added projects once', async () => {
-  const { workspaceProjects } = await import('../../../server/src/remote/client/model.js');
+  const { workspaceProjects } = await import('../../../crates/remote-client/web/model.js');
   const implicit = { id: '/', title: '/', chats: [] };
   const cursor = { id: '/shop', title: 'shop', cursor: true, chats: [] };
   const cli = { id: '/tools', title: 'tools', chats: [{ id: 'codex:1' }] };
@@ -549,7 +565,7 @@ test('desktop starts without the server working directory and keeps explicitly a
 });
 
 test('scratch chats have a short readable project name and retain their actual path', async () => {
-  const { workspaceProjects } = await import('../../../server/src/remote/client/model.js');
+  const { workspaceProjects } = await import('../../../crates/remote-client/web/model.js');
   const id = '/data/cursor-byok/scratch/fe234123-5c4d-42b4-aa73-1b164233474d';
   for (const existing of [[], [{ id, title: id.split('/').pop(), chats: [{ id: 'codex:2' }] }]]) {
     const [project] = workspaceProjects(existing, [id]);
@@ -559,7 +575,7 @@ test('scratch chats have a short readable project name and retain their actual p
 });
 
 test('the Agent workspace starts in the desktop theme and respects an explicit appearance choice', async () => {
-  const { workspaceTheme } = await import('../../../server/src/remote/client/model.js');
+  const { workspaceTheme } = await import('../../../crates/remote-client/web/model.js');
   assert.equal(workspaceTheme(null, 'default-dark'), 'dark');
   assert.equal(workspaceTheme(null, 'default-light'), 'light');
   assert.equal(workspaceTheme('auto', 'default-dark'), 'auto');
@@ -568,7 +584,7 @@ test('the Agent workspace starts in the desktop theme and respects an explicit a
 });
 
 test('mobile search matches folders and individual chats without changing the shared overview', async () => {
-  const { searchProjects } = await import('../../../server/src/remote/client/model.js');
+  const { searchProjects } = await import('../../../crates/remote-client/web/model.js');
   const shop = { id: '/work/shop', title: 'Shop', chats: [{label:'Fix login'}, {label:'支付'}] };
   const projects = [shop, {id:'/demo', title:'Demo', chats:[]}];
   assert.deepEqual(searchProjects(projects, ' SHOP '), [shop]);
@@ -579,7 +595,7 @@ test('mobile search matches folders and individual chats without changing the sh
 });
 
 test('approval prompts name the agent that actually requested the action', async () => {
-  const { approvalTitle } = await import('../../../server/src/remote/client/dock.js');
+  const { approvalTitle } = await import('../../../crates/remote-client/web/dock.js');
   for (const [agent, name] of [['codex','Codex'], ['claude_code','Claude Code'], ['antigravity','Antigravity'], [undefined,'Grok Build']]) {
     assert.ok(approvalTitle(agent, 'command').startsWith(name));
     assert.ok(approvalTitle(agent, 'questions').startsWith(name));
@@ -587,7 +603,7 @@ test('approval prompts name the agent that actually requested the action', async
 });
 
 test('revoking a device dismisses open workspace dialogs before showing the pairing screen', async (t) => {
-  const { Views } = await import('../../../server/src/remote/client/views.js');
+  const { Views } = await import('../../../crates/remote-client/web/views.js');
   const sheet = { open: true, close() { this.open = false; } };
   const saved = { document: globalThis.document, history: globalThis.history, addEventListener: globalThis.addEventListener };
   t.after(() => {
@@ -602,4 +618,169 @@ test('revoking a device dismisses open workspace dialogs before showing the pair
   const views = new Views(() => assert.equal(sheet.open, false));
   views.reset('gate');
   assert.equal(views.now, 'gate');
+});
+
+test('desktop Back remains a link to phone remote even while the Agent frame is unavailable', () => {
+  const page = fs.readFileSync(path.resolve(import.meta.dirname, '../src/features/remote/AgentPage.tsx'), 'utf8');
+  assert.match(page, /<Link\b[^>]*to="\/remote"/);
+});
+
+test('leaving desktop settings restores the active view without navigating the outer window', async (t) => {
+  const { Views } = await import('../../../crates/remote-client/web/views.js');
+  const saved = globalThis.document;
+  t.after(() => { if (saved) globalThis.document = saved; else delete globalThis.document; });
+  globalThis.document = { body: { dataset: { view: 'home' } } };
+  const seen = [];
+  const views = new Views(view => seen.push(view), { desktop: true });
+  views.go('chat');
+  views.go('settings');
+  views.back();
+  views.back();
+  views.go('settings');
+  views.go('home');
+  assert.deepEqual(seen, ['chat', 'settings', 'chat', 'home', 'settings', 'home']);
+});
+
+test('the first draft uses the most recent writable project with an available agent', async () => {
+  const { initialDraft } = await import('../../../crates/remote-client/web/model.js');
+  const workspaces = [
+    { id: 'old', cursor: true, chats: [{ updatedAt: 1 }] },
+    { id: 'recent', cursor: true, chats: [{ updatedAt: 3 }] },
+    { id: 'local', chats: [{ updatedAt: 4 }] },
+    { id: 'remote', host: 'ssh', chats: [{ updatedAt: 5 }] },
+  ];
+  assert.deepEqual(initialDraft({ workspaces, cursor: true }), { draft: 'recent', agent: 'cursor' });
+  assert.deepEqual(initialDraft({ workspaces, agents: [{ id: 'codex', available: true }] }), { draft: 'local', agent: 'codex' });
+  assert.equal(initialDraft({ workspaces }), null);
+  assert.equal(initialDraft({ workspaces: [] }), null);
+});
+
+test('model search combines the selected family with display name and model ID in server order', async () => {
+  const { filterModels } = await import('../../../crates/remote-client/web/tune.js');
+  const models = [
+    { id: 'abc', name: 'gpt-5', label: 'Fast' },
+    { id: 'def', name: 'claude', label: 'Fast' },
+    { id: 'ghi', name: 'gpt-4', label: 'Other' },
+  ];
+  assert.deepEqual(filterModels(models, '', ' FAST '), models.slice(0, 2));
+  assert.deepEqual(filterModels(models, 'openai', 'fast'), [models[0]]);
+  assert.deepEqual(filterModels(models, 'openai', 'GPT-4'), [models[2]]);
+  assert.deepEqual(filterModels(models, '', 'missing'), []);
+});
+
+test('a fresh draft can choose a model before the first response', async () => {
+  const { drawChips } = await import('../../../crates/remote-client/web/dock.js');
+  const element = () => ({
+    setAttribute() {}, append() {},
+    addEventListener(event, action) { this[event] = action; },
+    replaceChildren(...children) { this.children = children; },
+  });
+  globalThis.document = { createElement: element, createElementNS: element };
+  try {
+    const root = element();
+    let opened;
+    drawChips(root, { open: true, model: null }, { menu: kind => { opened = kind; } });
+    root.children.find(child => child.className.includes('chip-model')).click();
+    assert.equal(opened, 'model');
+  } finally {
+    delete globalThis.document;
+  }
+});
+
+test('the embedded Agent title bar follows the workspace appearance and tools have larger targets', () => {
+  const client = fs.readFileSync(path.resolve(import.meta.dirname, '../../../crates/remote-client/web/app.js'), 'utf8');
+  assert.match(client, /agentTheme = resolved/);
+  const shell = fs.readFileSync(path.resolve(import.meta.dirname, '../../../apps/desktop/src/shell/AppFrame.module.scss'), 'utf8');
+  for (const theme of ['dark', 'light']) assert.ok(shell.includes('data-agent-theme="' + theme + '"'));
+  assert.match(shell, /--vscode-editor-background:/);
+  assert.match(shell, /--vscode-foreground:/);
+  const css = fs.readFileSync(path.resolve(import.meta.dirname, '../../../crates/remote-client/web/style.css'), 'utf8');
+  assert.match(css, /\.agent-workspace \.chip\s*\{[^}]*min-height: 4\dpx/);
+});
+
+test('draft agent can change before sending and a started thread keeps its agent', async () => {
+  const { drawChips } = await import('../../../crates/remote-client/web/dock.js');
+  const element = () => ({
+    setAttribute() {}, append() {},
+    addEventListener(event, action) { this[event] = action; },
+    replaceChildren(...children) { this.children = children; },
+  });
+  globalThis.document = { createElement: element, createElementNS: element };
+  try {
+    const root = element();
+    let opened = false;
+    const options = { onAgent: () => { opened = true; } };
+    drawChips(root, { open: true, draft: '/demo', agent: 'codex' }, options);
+    root.children.find(child => child.className.includes('chip-agent')).click();
+    assert.equal(opened, true);
+    drawChips(root, { open: true, session: 'codex:t', agent: 'codex' }, options);
+    assert.ok(!root.children.some(child => child.className.includes('chip-agent')));
+  } finally {
+    delete globalThis.document;
+  }
+});
+
+test('the folder chooser returns a project only to the requesting Agent frame', async () => {
+  const { chooseDesktopFolder } = await import('../../../crates/remote-client/web/workspace.js');
+  const frame = new EventTarget();
+  const selected = [];
+  frame.addEventListener('choose-project', event => event.detail('/work/example'));
+  chooseDesktopFolder(frame, path => selected.push(path));
+  assert.deepEqual(selected, ['/work/example']);
+  chooseDesktopFolder(new EventTarget(), path => selected.push(path));
+  assert.deepEqual(selected, ['/work/example']);
+});
+
+test('desktop Back has its own space with the sidebar open and collapsed', () => {
+  const css = fs.readFileSync(path.resolve(import.meta.dirname, '../../../crates/remote-client/web/style.css'), 'utf8');
+  for (const selector of ['.embedded .workspace-brand', '.embedded[data-sidebar="collapsed"] .chat-head']) {
+    const rule = css.split(selector)[1]?.split('}')[0];
+    assert.ok(rule?.includes('padding-inline-start:'), selector);
+  }
+});
+
+test('agent controls consistently name the four supported tools, without model provider names', async () => {
+  const {copy} = await import('../../../crates/remote-client/web/copy.js');
+  assert.deepEqual(copy.agents,{ cursor:'Grok Build',claude_code:'Claude Code',codex:'Codex',antigravity:'Antigravity' });
+  assert.equal(copy.agentShort.cursor,'Grok Build');
+});
+
+test('an empty model menu points to the active tool and its catalog', async () => {
+  const {copy} = await import('../../../crates/remote-client/web/copy.js');
+  for (const [agent, tool] of Object.entries(copy.agents)) {
+    assert.ok(copy.modelHelp?.[agent]?.includes(tool), agent);
+  }
+  assert.doesNotMatch(copy.modelHelp.antigravity, /Grok Build|Cursor|Claude|Codex/);
+});
+
+test('streaming state clears sending on error or fast turn and ignores transient open:false during live chat', async () => {
+  const { applyChatFrame, shownRows } = await import('../../../crates/remote-client/web/model.js');
+  const liveChat = { open: true, running: true, asked: [], error: null, model: 'GPT-5', mode: 'agent' };
+  const rows = [human(0)];
+
+  // Transient open:false during reattach must not clobber live chat or sending state.
+  const sending = { text: 'follow-up', after: 1, acked: true };
+  const afterTransient = applyChatFrame(
+    { chat: liveChat, rows, sending },
+    { open: false, running: false, asked: [], error: null, from: 0, rows: [] },
+  );
+  assert.equal(afterTransient.chat.open, true);
+  assert.equal(afterTransient.chat.running, true);
+  assert.equal(afterTransient.chat.model, 'GPT-5');
+  assert.equal(afterTransient.sending, sending);
+
+  // Error on turn clears stuck sending state even when no new human row arrived.
+  const afterError = applyChatFrame(
+    { chat: { ...liveChat, running: false }, rows, sending: { text: 'boom', after: 1, acked: true } },
+    { open: true, running: false, asked: [], error: 'Model failed', from: 1, rows: [] },
+  );
+  assert.equal(afterError.sending, null);
+  assert.equal(shownRows(rows, { asked: [], running: false, error: 'Model failed' }, { text: 'boom', after: 1 }).length, 1);
+
+  // Fast turn finishing with open:true & !running after ack clears sending.
+  const afterFast = applyChatFrame(
+    { chat: { ...liveChat, running: false }, rows, sending: { text: 'quick', after: 1, acked: true } },
+    { open: true, running: false, asked: [], error: null, from: 1, rows: [row(1, { text: 'instant' })] },
+  );
+  assert.equal(afterFast.sending, null);
 });

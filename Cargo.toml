@@ -2,7 +2,9 @@
 members = [
     "server",
     "apps/desktop/src-tauri",
+    "apps/remote-relay",
     "crates/semble-core",
+    "crates/remote-client",
     "apps/semantic-mcp",
     "support/benchmarks/semble",
 ]

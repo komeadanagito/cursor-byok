@@ -1,4 +1,6 @@
 //! Lists the models a phone can choose from, and what of each it can set.
+use super::agents::AgentKind;
+use crate::local_app::agents::{AgentId, AgentMode};
 use serde::Serialize;
 use serde_json::{json, Value};
 
@@ -27,6 +29,9 @@ pub(super) struct Model {
     pub context: Setting,
     #[serde(skip)]
     pub effort: Setting,
+    /// A native catalog can explicitly report that a model has no reasoning options.
+    #[serde(skip)]
+    pub native_effort: bool,
 }
 
 /// One thing that can be set, and what it is while nobody sets it.
@@ -68,6 +73,7 @@ impl Model {
             name,
             context: Setting::default(),
             effort: Setting::default(),
+            native_effort: false,
         }
     }
 
@@ -164,6 +170,80 @@ impl Models {
             Model::new(model.id, model.display_name, name, plugin_model_choices())
         });
         Ok(configured.chain(plugins).collect())
+    }
+
+    /// ACP expects the original model id, while the gateway uses a local acp- hash.
+    pub async fn antigravity_models(&self) -> Result<Vec<Model>> {
+        let Some(catalog) = self.store.acp_catalog().await? else {
+            return Ok(Vec::new());
+        };
+        let mut models = Vec::new();
+        for configured in catalog.configurations() {
+            let id = configured.model_id;
+            if id.trim().is_empty() || models.iter().any(|m: &Model| m.id == id) {
+                continue;
+            }
+            let mut model = Model::named(id.clone(), configured.display_name, id);
+            if let Some(capabilities) = configured.gateway_capabilities {
+                model.effort.choices = capabilities
+                    .efforts
+                    .into_iter()
+                    .map(|level| (level.clone(), level))
+                    .collect();
+            }
+            models.push(model);
+        }
+        Ok(models)
+    }
+
+    /// A direct CLI must only receive names served by its active provider.
+    /// Gateway clients can additionally address local and plugin models by internal id.
+    pub async fn agent_models(&self, agent: AgentKind) -> Result<Option<Vec<Model>>> {
+        let id = match agent {
+            AgentKind::ClaudeCode => AgentId::ClaudeCode,
+            AgentKind::Codex => AgentId::Codex,
+            AgentKind::Antigravity => return Ok(None),
+        };
+        let config = self.store.agent_config(id).await?;
+        let Some(provider) = config.providers.iter().find(|p| p.id == config.active_id) else {
+            return Ok(Some(Vec::new()));
+        };
+        if provider.is_official {
+            return Ok(None);
+        }
+        let mut models = Vec::new();
+        let mut add = |name: &str, label: &str| {
+            let name = name.trim();
+            if !name.is_empty() && !models.iter().any(|m: &Model| m.id == name) {
+                let label = if label.trim().is_empty() { name } else { label };
+                models.push(Model::named(name.into(), label.into(), name.into()));
+            }
+        };
+        if id == AgentId::ClaudeCode {
+            let slots = &provider.claude_slots;
+            for slot in [
+                &slots.sonnet,
+                &slots.opus,
+                &slots.fable,
+                &slots.haiku,
+                &slots.subagent,
+            ] {
+                add(&slot.model_id, &slot.display_name);
+            }
+        }
+        let main = provider.model_id.trim();
+        add(main, main);
+        models.sort_by_key(|m| m.id != main);
+        if config.mode == AgentMode::Gateway || provider.is_plugin() {
+            for model in self.list().await? {
+                if let Some(m) = models.iter_mut().find(|m| m.id == model.id) {
+                    *m = model;
+                } else {
+                    models.push(model);
+                }
+            }
+        }
+        Ok(Some(models))
     }
 
     /// The model Cursor asks for by this id.

@@ -41,7 +41,7 @@ fn render_blocks(blocks: &[Block]) -> String {
                 let indent = "  ".repeat((*depth).min(3));
                 parts.push(format!("{indent}{marker} {}", render_runs(runs)));
             }
-            Block::Code { text } => parts.push(format!("```\n{}\n```", text.trim_end())),
+            Block::Code { text, .. } => parts.push(format!("```\n{}\n```", text.trim_end())),
             Block::Table { rows } => {
                 let lines: Vec<String> = rows.iter().map(|r| r.join(" | ")).collect();
                 parts.push(lines.join("\n"));

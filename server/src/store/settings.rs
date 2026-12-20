@@ -12,6 +12,7 @@ const DESKTOP_SETTINGS_KEY: &str = "desktop_lifecycle";
 const COMMIT_SETTINGS_KEY: &str = "commit_settings";
 const CURSOR_TAKEOVER_ENABLED_KEY: &str = "cursor_takeover_enabled";
 const EXTERNAL_API_SETTINGS_KEY: &str = "external_api";
+const HOST_REQUEST_KEY: &str = "remote_host_request";
 const WEB_TUNNEL_SETTINGS_KEY: &str = "remote_web_tunnel";
 const REMOTE_ENABLED_KEY: &str = "remote_enabled";
 const REMOTE_IDENTITY_KEY: &str = "remote_identity";
@@ -59,6 +60,30 @@ pub struct ZedHarnessSettings {
 
 /// Default self-hosted web tunnel relay for browser remote control.
 pub const PUBLIC_WEB_TUNNEL_URL: &str = "https://remote.queryone.casa";
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum HostRequestStatus {
+    Pending,
+    Approved,
+    Linked,
+    Denied,
+    Cancelled,
+    Expired,
+    Failed,
+}
+
+/// The local receipt carries only a masked address. Host proofs and link
+/// challenges are single-use and never become part of a durable receipt.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+pub(crate) struct RemoteHostRequest {
+    pub request_id: String,
+    pub code: String,
+    pub server_url: String,
+    pub email: String,
+    pub status: HostRequestStatus,
+    pub expires_at_ms: i64,
+}
 
 /// Credentials binding this computer to a web tunnel relay server.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
@@ -494,8 +519,85 @@ impl Store {
             .unwrap_or_default())
     }
 
-    pub async fn set_web_tunnel_settings(&self, settings: &WebTunnelSettings) -> Result<()> {
-        self.set_setting(WEB_TUNNEL_SETTINGS_KEY, settings).await
+    pub(crate) async fn host_request(&self) -> Result<Option<RemoteHostRequest>> {
+        self.setting(HOST_REQUEST_KEY).await
+    }
+
+    pub(crate) async fn set_host_request(&self, request: &RemoteHostRequest) -> Result<()> {
+        self.set_setting(HOST_REQUEST_KEY, request).await
+    }
+
+    /// Device credentials belong to one account on one relay. Token rotation preserves them.
+    pub(crate) async fn bind_web_tunnel(
+        &self,
+        settings: &WebTunnelSettings,
+        approved: Option<&RemoteHostRequest>,
+    ) -> Result<bool> {
+        let _write = self.writes.lock().await;
+        let mut transaction = self.pool.begin().await?;
+        let previous = sqlx::query_scalar::<_, String>(
+            "SELECT value_json FROM service_settings WHERE setting_key = ?",
+        )
+        .bind(WEB_TUNNEL_SETTINGS_KEY)
+        .fetch_optional(&mut *transaction)
+        .await?
+        .map(|value| serde_json::from_str::<WebTunnelSettings>(&value))
+        .transpose()?;
+        let keep_devices = previous.is_some_and(|old| {
+            old.is_bound()
+                && settings.is_bound()
+                && old.server_url == settings.server_url
+                && old.email.eq_ignore_ascii_case(&settings.email)
+                && old.machine_id == settings.machine_id
+        });
+        sqlx::query("INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, ?, ?) ON CONFLICT(setting_key) DO UPDATE SET value_json = excluded.value_json, updated_at_ms = excluded.updated_at_ms")
+            .bind(WEB_TUNNEL_SETTINGS_KEY)
+            .bind(serde_json::to_string(settings)?)
+            .bind(now_ms())
+            .execute(&mut *transaction)
+            .await?;
+        if !keep_devices {
+            sqlx::query("DELETE FROM service_settings WHERE setting_key = ?")
+                .bind(REMOTE_DEVICES_KEY)
+                .execute(&mut *transaction)
+                .await?;
+        }
+        if let Some(request) = approved {
+            // Consuming a still-current approval and installing the bearer are indivisible.
+            // A cancelled or superseded request cannot be replayed after a restart.
+            let now = now_ms();
+            if request.status != HostRequestStatus::Approved
+                || request.server_url != settings.server_url
+                || request.expires_at_ms <= now
+                || !settings.is_bound()
+            {
+                return Err(crate::Error::Config(
+                    "web tunnel host approval is expired or does not match this binding".into(),
+                ));
+            }
+            let linked = RemoteHostRequest {
+                status: HostRequestStatus::Linked,
+                ..request.clone()
+            };
+            let changed=sqlx::query("UPDATE service_settings SET value_json = ?, updated_at_ms = ? WHERE setting_key = ? AND value_json = ?")
+                .bind(serde_json::to_string(&linked)?)
+                .bind(now)
+                .bind(HOST_REQUEST_KEY)
+                .bind(serde_json::to_string(request)?)
+                .execute(&mut *transaction).await?;
+            if changed.rows_affected() != 1 {
+                return Err(crate::Error::Config(
+                    "web tunnel host approval was already used or replaced".into(),
+                ));
+            }
+        } else {
+            sqlx::query("DELETE FROM service_settings WHERE setting_key = ?")
+                .bind(HOST_REQUEST_KEY)
+                .execute(&mut *transaction)
+                .await?;
+        }
+        transaction.commit().await?;
+        Ok(!keep_devices)
     }
 
     pub async fn agent_config(

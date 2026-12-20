@@ -1,5 +1,5 @@
 //! Reads Markdown as the flat blocks the phone draws as text.
-use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use serde::Serialize;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -21,6 +21,8 @@ pub(super) enum Block {
     },
     Code {
         text: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        info: Option<String>,
     },
     Table {
         rows: Vec<Vec<String>>,
@@ -44,7 +46,7 @@ struct Reader {
     marker: Option<String>,
     quotes: usize,
     heading: bool,
-    code: Option<String>,
+    code: Option<(String, Option<String>)>,
     table: Option<Vec<Vec<String>>>,
 }
 
@@ -87,9 +89,22 @@ impl Reader {
                 self.flush();
                 self.quotes += 1;
             }
-            Tag::CodeBlock(_) => {
+            Tag::CodeBlock(kind) => {
                 self.flush();
-                self.code = Some(String::new());
+                let info = match kind {
+                    CodeBlockKind::Fenced(info) => info
+                        .lines()
+                        .next()
+                        .map(str::trim)
+                        .filter(|line| {
+                            !line.is_empty()
+                                && line.len() <= 512
+                                && !line.contains(char::is_control)
+                        })
+                        .map(str::to_owned),
+                    CodeBlockKind::Indented => None,
+                };
+                self.code = Some((String::new(), info));
             }
             Tag::List(first) => {
                 self.flush();
@@ -132,9 +147,9 @@ impl Reader {
                 self.quotes -= 1;
             }
             TagEnd::CodeBlock => {
-                let text = self.code.take().unwrap_or_default();
+                let (text, info) = self.code.take().unwrap_or_default();
                 let text = text.trim_end_matches('\n').to_owned();
-                self.blocks.push(Block::Code { text });
+                self.blocks.push(Block::Code { text, info });
             }
             TagEnd::List(_) => {
                 self.lists.pop();
@@ -157,7 +172,7 @@ impl Reader {
     }
 
     fn text(&mut self, text: &str, style: Option<&'static str>) {
-        if let Some(code) = &mut self.code {
+        if let Some((code, _)) = &mut self.code {
             code.push_str(text);
             return;
         }
@@ -214,11 +229,21 @@ mod tests {
                 {"kind": "item", "runs": [{"text": "one"}], "depth": 0, "marker": "1."},
                 {"kind": "item", "runs": [{"text": "inner"}], "depth": 1, "marker": "•"},
                 {"kind": "item", "runs": [{"text": "two"}], "depth": 0, "marker": "2."},
-                {"kind": "code", "text": "let a = 1;"},
+                {"kind": "code", "text": "let a = 1;", "info": "rust"},
                 {"kind": "quote", "runs": [{"text": "said"}]},
                 {"kind": "table", "rows": [["a", "b"], ["1", "2"]]},
             ])
         );
+    }
+
+    #[test]
+    fn a_fenced_code_block_exposes_the_language_without_altering_the_source() {
+        let rendered =
+            serde_json::to_value(blocks("```rust title=src/main.rs\nfn main() {}\n```")).unwrap();
+        assert_eq!(rendered[0]["info"], "rust title=src/main.rs");
+        assert_eq!(rendered[0]["text"], "fn main() {}");
+        let rendered = serde_json::to_value(blocks("    no language")).unwrap();
+        assert!(rendered[0].get("info").is_none());
     }
 
     #[test]
@@ -233,7 +258,8 @@ mod tests {
                     }]
                 },
                 Block::Code {
-                    text: "partial".into()
+                    text: "partial".into(),
+                    info: None
                 },
             ]
         );

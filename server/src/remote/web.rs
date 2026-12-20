@@ -1,6 +1,10 @@
-//! Serves paired phones and browsers: the page they load, pairing, and their live session.
+//! Serves one local Agent workspace to loopback clients and independently authorized phones.
+mod alerts;
+mod publish;
+mod queue;
+use queue::{Message as QueuedMessage, Queues, Settings};
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeSet, VecDeque},
     pin::Pin,
     sync::{
         atomic::{AtomicU64, Ordering},
@@ -19,7 +23,7 @@ use axum::{
 use futures_util::{Stream, StreamExt};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use tokio::sync::watch;
+use tokio::sync::{oneshot, watch, Mutex as AsyncMutex};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
@@ -28,11 +32,13 @@ use crate::{
 };
 
 use super::{
-    access::Access,
-    agents::{AgentHub, AgentKind, SharedSession},
+    access::{Access, Claim},
+    agents::{AgentHub, AgentKind, Prompt, SharedSession},
     checkpoint::{self, RevertTarget, TurnCheckpoint},
     git, handoff,
+    images::{Chunk, ImageError, Uploads},
     models::{set_context, set_effort, Model, Models},
+    project_files::{self, Operation, MAX_FILE_BYTES},
     sessions::{Overview, Sessions, Verdict},
     ssh::Kept,
     transcript::{file_name, Row, Transcript},
@@ -47,125 +53,107 @@ const REATTACH_INTERVAL: Duration = Duration::from_secs(2);
 const PING_INTERVAL: Duration = Duration::from_secs(30);
 const AUTH_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_MESSAGE_BYTES: usize = 256 * 1024;
-
-const HTML: &str = "text/html; charset=utf-8";
-const CSS: &str = "text/css; charset=utf-8";
-const JS: &str = "text/javascript; charset=utf-8";
-const SVG: &str = "image/svg+xml; charset=utf-8";
-const CLIENT: [(&str, &str, &str); 24] = [
-    ("/", HTML, include_str!("client/index.html")),
-    ("/style.css", CSS, include_str!("client/style.css")),
-    ("/icon.svg", SVG, include_str!("client/icon.svg")),
-    ("/workspace.js", JS, include_str!("client/workspace.js")),
-    ("/app.js", JS, include_str!("client/app.js")),
-    ("/link.js", JS, include_str!("client/link.js")),
-    ("/native.js", JS, include_str!("client/native.js")),
-    ("/model.js", JS, include_str!("client/model.js")),
-    ("/dom.js", JS, include_str!("client/dom.js")),
-    ("/copy.js", JS, include_str!("client/copy.js")),
-    ("/sidebar.js", JS, include_str!("client/sidebar.js")),
-    ("/chat.js", JS, include_str!("client/chat.js")),
-    ("/diff.js", JS, include_str!("client/diff.js")),
-    ("/dock.js", JS, include_str!("client/dock.js")),
-    (
-        "/conversations.js",
-        JS,
-        include_str!("client/conversations.js"),
-    ),
-    ("/waiting.js", JS, include_str!("client/waiting.js")),
-    ("/brands.js", JS, include_str!("client/brands.js")),
-    ("/line.js", JS, include_str!("client/line.js")),
-    ("/tune.js", JS, include_str!("client/tune.js")),
-    ("/computers.js", JS, include_str!("client/computers.js")),
-    ("/feel.js", JS, include_str!("client/feel.js")),
-    ("/settings.js", JS, include_str!("client/settings.js")),
-    ("/segments.js", JS, include_str!("client/segments.js")),
-    ("/views.js", JS, include_str!("client/views.js")),
-];
+const MAX_PENDING_REPLIES: usize = 64;
 
 /// Internal header injected only by `tunnel.rs` for requests arriving over the
 /// authenticated reverse tunnel (never trusted from external callers).
 pub(super) const TUNNEL_AUTH_HEADER: &str = "x-byok-tunnel-auth";
 
 #[derive(Clone)]
-pub(super) struct Phones {
-    access: Arc<Access>,
+pub(super) struct Workspace {
     sessions: Sessions,
     agents: AgentHub,
     models: Models,
     overview: watch::Sender<Overview>,
     projects: watch::Sender<BTreeSet<String>>,
-    tunnel_secret: String,
+    queues: Queues,
+    pub(super) stop: CancellationToken,
 }
 
-impl Phones {
-    pub fn new(access: Arc<Access>, sessions: Sessions, agents: AgentHub, models: Models) -> Self {
+impl Workspace {
+    pub(super) fn new(sessions: Sessions, agents: AgentHub, models: Models) -> Self {
         Self {
-            access,
             sessions,
             agents,
             models,
             overview: watch::channel(Overview::default()).0,
             projects: watch::channel(BTreeSet::new()).0,
+            queues: Queues::default(),
+            stop: CancellationToken::new(),
+        }
+    }
+
+    pub(super) async fn follow(self) {
+        tokio::select! {
+            biased;
+            () = self.stop.cancelled() => {}
+            () = self.sessions.follow(&self.overview) => {}
+            () = self.agents.follow() => {}
+        }
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct Phones {
+    workspace: Workspace,
+    access: Arc<Access>,
+    tunnel_secret: String,
+}
+
+impl Phones {
+    pub(super) fn new(access: Arc<Access>, workspace: Workspace) -> Self {
+        Self {
+            workspace,
+            access,
             tunnel_secret: uuid::Uuid::new_v4().simple().to_string(),
         }
+    }
+
+    pub(super) fn discard_expired(&self) {
+        self.workspace.queues.discard_expired();
+    }
+
+    pub(super) fn overview(&self) -> watch::Ref<'_, Overview> {
+        self.workspace.overview.borrow()
+    }
+
+    pub(super) fn agents(&self) -> &AgentHub {
+        &self.workspace.agents
     }
 
     pub fn tunnel_secret(&self) -> &str {
         &self.tunnel_secret
     }
+}
 
-    /// One watch serves every phone.
-    pub async fn follow(&self) {
-        self.sessions.follow(&self.overview).await;
+#[derive(Clone)]
+struct Grant {
+    // Removing one device pauses its work for review. Closing the entire network
+    // generation discards its undelivered messages before phones can reconnect.
+    session: CancellationToken,
+    generation: CancellationToken,
+}
+
+impl Grant {
+    fn local(stop: CancellationToken) -> Self {
+        Self {
+            session: stop.clone(),
+            generation: stop,
+        }
+    }
+
+    fn is_cancelled(&self) -> bool {
+        self.generation.is_cancelled() || self.session.is_cancelled()
     }
 }
 
 /// Kept apart from the management router: a tunnel reaches everything here.
 pub(super) fn router(phones: Phones) -> Router {
-    assets(false)
+    queryone_remote_client::assets(false)
         .route("/api/pair", post(pair))
         .route("/api/file", get(file))
         .route("/ws", get(connect))
         .with_state(phones)
-}
-
-pub(super) fn assets<S: Clone + Send + Sync + 'static>(desktop: bool) -> Router<S> {
-    let mut router = Router::new();
-    for (path, content_type, body) in CLIENT {
-        let path = if desktop && path == "/" {
-            "/index.html"
-        } else {
-            path
-        };
-        router = router.route(
-            path,
-            get(move || async move { asset(content_type, body, desktop) }),
-        );
-    }
-    router
-}
-
-fn asset(content_type: &'static str, body: &'static str, desktop: bool) -> impl IntoResponse {
-    let (ancestors, referrer, connect) = if desktop {
-        ("'self'", "same-origin", "'self' ws://127.0.0.1:*")
-    } else {
-        ("'none'", "no-referrer", "'self'")
-    };
-    (
-        [
-            (header::CONTENT_TYPE, content_type.to_owned()),
-            (header::CACHE_CONTROL, "no-store".to_owned()),
-            (header::REFERRER_POLICY, referrer.to_owned()),
-            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
-            (
-                header::CONTENT_SECURITY_POLICY,
-                format!("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src {connect}; \
-                 base-uri 'none'; form-action 'none'; frame-ancestors {ancestors}"),
-            ),
-        ],
-        body,
-    )
 }
 
 #[derive(Deserialize)]
@@ -177,40 +165,58 @@ struct PairRequest {
     device: Option<String>,
 }
 
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum PairAction {
+    Claim {
+        claim: String,
+        #[serde(default)]
+        cancel: bool,
+    },
+    Start(PairRequest),
+}
+
 async fn pair(
     State(phones): State<Phones>,
     headers: HeaderMap,
-    Json(request): Json<PairRequest>,
+    Json(action): Json<PairAction>,
 ) -> Response {
     if !same_origin(&headers) {
         return StatusCode::FORBIDDEN.into_response();
     }
-    let result = if request.code.trim().is_empty() {
-        let trusted = headers
-            .get(TUNNEL_AUTH_HEADER)
-            .and_then(|v| v.to_str().ok())
-            .is_some_and(|v| v == phones.tunnel_secret);
-        if !trusted {
-            return StatusCode::UNAUTHORIZED.into_response();
-        }
-        phones
-            .access
-            .trust_device(&request.name, request.device.as_deref())
-            .await
-            .map(Some)
-    } else {
-        phones
-            .access
+    let trusted = headers
+        .get(TUNNEL_AUTH_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v == phones.tunnel_secret);
+    let access = &phones.access;
+    let no_store = [(header::CACHE_CONTROL, "no-store")];
+    let result = match action {
+        PairAction::Start(request) if !request.code.trim().is_empty() => access
             .pair(&request.code, &request.name, request.device.as_deref())
             .await
+            .map(|token| token.map_or(Claim::Gone, Claim::Paired)),
+        _ if !trusted => return StatusCode::UNAUTHORIZED.into_response(),
+        PairAction::Start(request) => {
+            let Some(ticket) = access
+                .request(&request.name, request.device.as_deref())
+                .await
+            else {
+                return StatusCode::TOO_MANY_REQUESTS.into_response();
+            };
+            return (StatusCode::ACCEPTED, no_store, Json(ticket)).into_response();
+        }
+        PairAction::Claim { claim, cancel } => access.claim(&claim, cancel).await,
     };
     match result {
-        Ok(Some(token)) => (
-            [(header::CACHE_CONTROL, "no-store")],
-            Json(json!({"token": token})),
+        Ok(Claim::Paired(token)) => (no_store, Json(json!({"token":token}))).into_response(),
+        Ok(Claim::Waiting) => (
+            StatusCode::ACCEPTED,
+            no_store,
+            Json(json!({"pending":true})),
         )
             .into_response(),
-        Ok(None) => StatusCode::UNAUTHORIZED.into_response(),
+        Ok(Claim::Denied) => StatusCode::FORBIDDEN.into_response(),
+        Ok(Claim::Gone) => StatusCode::GONE.into_response(),
         Err(error) => {
             tracing::warn!(%error, "cannot keep the paired phone");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
@@ -221,11 +227,8 @@ async fn pair(
 /// A file of an open workspace, for the preview in the conversation. What is
 /// not inside one answers 404, so the listing of the machine's files stays
 /// the phone's own business.
-const MAX_FILE_BYTES: u64 = 256 * 1024;
-
 #[derive(Deserialize)]
 pub(super) struct FileQuery {
-    token: Option<String>,
     path: String,
 }
 
@@ -237,21 +240,25 @@ async fn file(
     if !same_origin(&headers) {
         return StatusCode::FORBIDDEN.into_response();
     }
-    let Some(token) = &query.token else {
+    let Some(token) = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+    else {
         return StatusCode::UNAUTHORIZED.into_response();
     };
     if phones.access.session(token).await.is_none() {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    preview(phones, query).await
+    preview(phones.workspace, query).await
 }
 
-pub(super) async fn preview(phones: Phones, query: FileQuery) -> Response {
+pub(super) async fn preview(runtime: Workspace, query: FileQuery) -> Response {
     let Ok(path) = std::fs::canonicalize(&query.path) else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let mut workspaces = phones.overview.borrow().workspaces();
-    workspaces.extend(phones.agents.workspaces());
+    let mut workspaces = runtime.overview.borrow().workspaces();
+    workspaces.extend(runtime.agents.workspaces());
     let inside = workspaces.iter().any(|workspace| {
         std::fs::canonicalize(workspace)
             .map(|root| path.starts_with(root))
@@ -260,17 +267,26 @@ pub(super) async fn preview(phones: Phones, query: FileQuery) -> Response {
     if !inside || !path.is_file() {
         return StatusCode::NOT_FOUND.into_response();
     }
-    let bytes = match tokio::fs::read(&path).await {
-        Ok(bytes) => bytes,
-        Err(_) => return StatusCode::NOT_FOUND.into_response(),
+    use tokio::io::AsyncReadExt;
+    let Ok(file) = tokio::fs::File::open(&path).await else {
+        return StatusCode::NOT_FOUND.into_response();
     };
+    let mut bytes = Vec::new();
+    if file
+        .take(MAX_FILE_BYTES)
+        .read_to_end(&mut bytes)
+        .await
+        .is_err()
+    {
+        return StatusCode::NOT_FOUND.into_response();
+    }
     let content_type = file_content_type(&path, &bytes);
     (
         [
             (header::CONTENT_TYPE, content_type),
             (header::CACHE_CONTROL, "no-store"),
         ],
-        bytes[..bytes.len().min(MAX_FILE_BYTES as usize)].to_vec(),
+        bytes,
     )
         .into_response()
 }
@@ -297,18 +313,15 @@ fn file_content_type(path: &std::path::Path, bytes: &[u8]) -> &'static str {
     }
 }
 
-pub(super) fn desktop_connection(
-    upgrade: WebSocketUpgrade,
-    phones: Phones,
-    stop: CancellationToken,
-) -> Response {
+pub(super) fn desktop_connection(upgrade: WebSocketUpgrade, workspace: Workspace) -> Response {
     upgrade
         .max_message_size(MAX_MESSAGE_BYTES)
         .on_upgrade(move |socket| async move {
             let mut wire = Wire::Browser(Box::new(socket));
             tokio::select! {
-                () = stop.cancelled() => {}
-                result = Session::new(&mut wire, &phones).run() => {
+                biased;
+                () = workspace.stop.cancelled() => {}
+                result = Session::new(&mut wire, &workspace, Grant::local(workspace.stop.clone())).run() => {
                     if let Err(error) = result {
                         tracing::debug!(%error, "desktop Agent session ended");
                     }
@@ -324,6 +337,9 @@ async fn connect(
 ) -> Response {
     if !same_origin(&headers) {
         return StatusCode::FORBIDDEN.into_response();
+    }
+    if phones.access.is_closed() {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
     }
     upgrade
         .max_message_size(MAX_MESSAGE_BYTES)
@@ -352,9 +368,13 @@ fn same_origin(headers: &HeaderMap) -> bool {
 
 /// `place` is the link by which an app finds this computer next time.
 pub(super) async fn serve(mut wire: Wire, phones: Phones, place: Option<String>) {
-    let Ok(Some(session)) =
-        tokio::time::timeout(AUTH_TIMEOUT, authenticate(&mut wire, &phones)).await
-    else {
+    let generation = phones.access.generation().await;
+    let authenticated = tokio::select! {
+        biased;
+        () = generation.cancelled() => return,
+        result = tokio::time::timeout(AUTH_TIMEOUT, authenticate(&mut wire, &phones)) => result,
+    };
+    let Ok(Some(session)) = authenticated else {
         let _ = wire.send(json!({"type": "unpaired"})).await;
         return;
     };
@@ -362,14 +382,19 @@ pub(super) async fn serve(mut wire: Wire, phones: Phones, place: Option<String>)
     if wire.send(computer).await.is_err() {
         return;
     }
+    let grant = Grant {
+        session: (*session).clone(),
+        generation,
+    };
     tokio::select! {
+        biased;
         () = session.cancelled() => {
             // Turned off, it may be on again: only a removed phone has to pair anew.
             if !phones.access.is_closed() {
                 let _ = wire.send(json!({"type": "unpaired"})).await;
             }
         }
-        result = Session::new(&mut wire, &phones).run() => {
+        result = Session::new(&mut wire, &phones.workspace, grant).run() => {
             if let Err(error) = result {
                 tracing::debug!(%error, "phone session ended");
             }
@@ -391,7 +416,7 @@ enum Hello {
     New(PairRequest),
 }
 
-async fn authenticate(wire: &mut Wire, phones: &Phones) -> Option<CancellationToken> {
+async fn authenticate(wire: &mut Wire, phones: &Phones) -> Option<Arc<CancellationToken>> {
     let token = match serde_json::from_str(&wire.receive().await?).ok()? {
         Hello::Paired { token } => token,
         Hello::New(request) => {
@@ -416,13 +441,25 @@ enum DraftTarget {
     Workspace(String),
     Agent {
         workspace: String,
-        #[serde(default)]
-        agent: Option<String>,
+        #[serde(default, deserialize_with = "draft_agent")]
+        agent: Option<AgentKind>,
         #[serde(default)]
         worktree: bool,
         #[serde(default)]
         branch: Option<String>,
     },
+}
+
+// None is the native Cursor channel. Never reinterpret an unknown CLI as Cursor.
+fn draft_agent<'de, D: serde::Deserializer<'de>>(
+    input: D,
+) -> std::result::Result<Option<AgentKind>, D::Error> {
+    match Option::<String>::deserialize(input)?.as_deref() {
+        None | Some("cursor") => Ok(None),
+        Some(name) => AgentKind::parse(name)
+            .map(Some)
+            .ok_or_else(|| serde::de::Error::custom("unsupported draft agent")),
+    }
 }
 
 #[derive(Deserialize)]
@@ -440,10 +477,35 @@ enum Command {
     AddProject {
         path: String,
     },
+    ProjectFiles {
+        query: String,
+    },
+    ProjectPreview {
+        path: String,
+    },
     StartScratch,
+    ImageChunk(Chunk),
+    ImageCancel {
+        id: String,
+    },
     Send {
+        #[serde(default)]
+        images: Vec<String>,
         text: String,
     },
+    QueueEdit {
+        id: String,
+        text: String,
+    },
+    QueueMove {
+        id: String,
+        #[serde(rename = "beforeId")]
+        before_id: Option<String>,
+    },
+    QueueRemove {
+        id: String,
+    },
+    QueueResume,
     Stop,
     Answer {
         id: String,
@@ -520,6 +582,8 @@ const MODES: [(&str, pb::AgentMode); 5] = [
 
 /// Why a command was not carried out, as a code the phone has words for.
 enum Refusal {
+    Image(ImageError),
+    QueueFull,
     InvalidProject,
     Offline,
     /// Answered elsewhere, or no longer asked.
@@ -541,6 +605,11 @@ impl Refusal {
         match self {
             Self::InvalidProject => "invalid_project",
             Self::Offline => "offline",
+            Self::Image(ImageError::Invalid) => "image_invalid",
+            Self::Image(ImageError::Busy) => "image_busy",
+            Self::Image(ImageError::TooLarge) => "image_too_large",
+            Self::Image(ImageError::Unsupported) => "image_unsupported",
+            Self::QueueFull => "queue_full",
             Self::Gone => "gone",
             Self::NoModel => "no_model",
             Self::ReadOnly => "read_only",
@@ -553,16 +622,16 @@ type Events = Pin<Box<dyn Stream<Item = Result<pb::AgentHostSessionEvent>> + Sen
 
 /// The conversation on the phone's screen.
 struct Chat {
+    uploads: Uploads,
     place: Place,
     agent: Option<AgentKind>,
     agent_session: Option<SharedSession>,
     agent_notify: Option<watch::Receiver<u64>>,
     agent_mode: Option<String>,
-    agent_model: Option<String>,
+    agent_model: Option<Model>,
     agent_effort: Option<String>,
     draft_worktree: bool,
     draft_branch: Option<String>,
-    pending_checkpoint: Option<(String, TurnCheckpoint)>,
     checkpoint_rev: Arc<AtomicU64>,
     transcript: Transcript,
     events: Option<Events>,
@@ -589,6 +658,7 @@ impl Chat {
     fn new(place: Place) -> Self {
         Self {
             place,
+            uploads: Uploads::default(),
             agent: None,
             agent_session: None,
             agent_notify: None,
@@ -597,7 +667,6 @@ impl Chat {
             agent_effort: None,
             draft_worktree: false,
             draft_branch: None,
-            pending_checkpoint: None,
             checkpoint_rev: Arc::new(AtomicU64::new(0)),
             transcript: Transcript::default(),
             events: None,
@@ -622,6 +691,13 @@ impl Chat {
         match &self.place {
             Place::Session(id) => Some(id),
             Place::Draft(_) => None,
+        }
+    }
+
+    fn selected_model(&self) -> Option<Model> {
+        match &self.agent_session {
+            Some(shared) => shared.lock().selected_model.clone(),
+            None => self.agent_model.clone(),
         }
     }
 
@@ -650,24 +726,63 @@ impl Chat {
     }
 }
 
+struct CommandReply {
+    result: Result<Value, Refusal>,
+    session: Option<String>,
+}
+
+enum ReplySlot {
+    Ready(CommandReply),
+    Pending(oneshot::Receiver<CommandReply>),
+}
+
+struct PendingReply {
+    slot: ReplySlot,
+    unchanged: bool,
+    verify_project_root: Option<String>,
+}
+
+struct FinishedReply {
+    reply: CommandReply,
+    unchanged: bool,
+    verify_project_root: Option<String>,
+}
+
 struct Session<'a> {
+    alerts: alerts::Alerts,
+    grant: Grant,
     wire: &'a mut Wire,
-    phones: &'a Phones,
+    runtime: &'a Workspace,
     overview: watch::Receiver<Overview>,
     agent_overview: watch::Receiver<u64>,
     projects: watch::Receiver<BTreeSet<String>>,
     chat: Option<Chat>,
+    pending_replies: VecDeque<PendingReply>,
+    git_gate: Arc<AsyncMutex<()>>,
+    session_stop: CancellationToken,
+}
+
+impl Drop for Session<'_> {
+    fn drop(&mut self) {
+        self.session_stop.cancel();
+    }
 }
 
 impl<'a> Session<'a> {
-    fn new(wire: &'a mut Wire, phones: &'a Phones) -> Self {
+    fn new(wire: &'a mut Wire, runtime: &'a Workspace, grant: Grant) -> Self {
+        let session_stop = grant.session.child_token();
         Self {
+            grant,
             wire,
-            phones,
-            overview: phones.overview.subscribe(),
-            agent_overview: phones.agents.subscribe_overview(),
-            projects: phones.projects.subscribe(),
+            runtime,
+            alerts: alerts::Alerts::default(),
+            overview: runtime.overview.subscribe(),
+            agent_overview: runtime.agents.subscribe_overview(),
+            projects: runtime.projects.subscribe(),
             chat: None,
+            pending_replies: VecDeque::new(),
+            git_gate: Arc::new(AsyncMutex::new(())),
+            session_stop,
         }
     }
 
@@ -678,11 +793,16 @@ impl<'a> Session<'a> {
         let mut ping = tokio::time::interval(PING_INTERVAL);
         self.list().await?;
         loop {
+            let accept_wire = self.pending_replies.len() < MAX_PENDING_REPLIES;
+            let has_pending = !self.pending_replies.is_empty();
             tokio::select! {
-                message = self.wire.receive() => match message {
+                message = self.wire.receive(), if accept_wire => match message {
                     Some(text) => self.handle(&text).await?,
                     None => return Ok(()),
                 },
+                finished = next_pending_reply(&mut self.pending_replies), if has_pending => {
+                    self.finish_command_reply(finished).await?;
+                }
                 Ok(()) = self.overview.changed() => self.list().await?,
                 Ok(()) = self.projects.changed() => self.list().await?,
                 Ok(()) = self.agent_overview.changed() => self.list().await?,
@@ -694,16 +814,319 @@ impl<'a> Session<'a> {
         }
     }
 
+    async fn finish_command_reply(&mut self, mut finished: FinishedReply) -> Result<()> {
+        if let Some(root) = finished.verify_project_root {
+            if finished.reply.result.is_ok()
+                && (self.grant.is_cancelled()
+                    || self.project_root().ok().as_deref() != Some(root.as_str()))
+            {
+                finished.reply.result = Err(Refusal::InvalidProject);
+            }
+        }
+        let mut reply = match finished.reply.result {
+            Ok(reply) => reply,
+            Err(refusal) => {
+                let mut payload = json!({"type": "refused", "code": refusal.code()});
+                if let Refusal::Failed(error) = &refusal {
+                    // CLI errors can echo the original image input.
+                    tracing::warn!(code = refusal.code(), "phone command failed");
+                    payload["message"] = json!(error.to_string());
+                }
+                payload
+            }
+        };
+        reply["session"] = json!(finished.reply.session);
+        self.wire.send(reply).await?;
+        if finished.unchanged {
+            return Ok(());
+        }
+        self.relabel().await?;
+        self.publish().await
+    }
+
+    /// Runs slow git/checkpoint/project/menu commands off the hot `Session::run` loop while
+    /// keeping `link.js`'s strict FIFO command reply ordering intact.
+    fn try_spawn_background(
+        &mut self,
+        command: Command,
+    ) -> std::result::Result<PendingReply, Command> {
+        let session = self
+            .chat
+            .as_ref()
+            .and_then(Chat::session)
+            .map(ToOwned::to_owned);
+        let read_only = self.is_read_only();
+        let workspace = self.active_workspace();
+        let (tx, rx) = oneshot::channel();
+
+        let (unchanged, verify_project_root) = match command {
+            Command::CheckpointList => {
+                tokio::spawn(async move {
+                    let result = if read_only {
+                        Ok(json!({ "type": "checkpoints", "items": [] }))
+                    } else if let (Some(session_id), Some(workspace)) = (&session, &workspace) {
+                        let items =
+                            checkpoint::list(std::path::Path::new(workspace), session_id).await;
+                        Ok(json!({ "type": "checkpoints", "items": items }))
+                    } else {
+                        Ok(json!({ "type": "checkpoints", "items": [] }))
+                    };
+                    let _ = tx.send(CommandReply { result, session });
+                });
+                (true, None)
+            }
+            Command::CheckpointDiff { id } => {
+                tokio::spawn(async move {
+                    let result = async {
+                        if read_only {
+                            return Err(Refusal::ReadOnly);
+                        }
+                        let session_id = session.as_deref().ok_or(Refusal::Gone)?;
+                        let workspace = workspace.as_deref().ok_or(Refusal::Gone)?;
+                        let diff =
+                            checkpoint::diff_turn(std::path::Path::new(workspace), session_id, &id)
+                                .await?;
+                        Ok(json!({
+                            "type": "checkpoint_diff",
+                            "id": diff.id,
+                            "diff": diff.diff,
+                            "truncated": diff.truncated,
+                        }))
+                    }
+                    .await;
+                    let _ = tx.send(CommandReply { result, session });
+                });
+                (true, None)
+            }
+            Command::CheckpointRevert { id, target } => {
+                let agent_session = self.chat.as_ref().and_then(|c| c.agent_session.clone());
+                let checkpoint_rev = self.chat.as_ref().map(|c| Arc::clone(&c.checkpoint_rev));
+                let git_gate = Arc::clone(&self.git_gate);
+                tokio::spawn(async move {
+                    let _guard = git_gate.lock().await;
+                    let result = async {
+                        if read_only {
+                            return Err(Refusal::ReadOnly);
+                        }
+                        let session_id = session.as_deref().ok_or(Refusal::Gone)?;
+                        let workspace = workspace.as_deref().ok_or(Refusal::Gone)?;
+                        let cp = checkpoint::restore(
+                            std::path::Path::new(workspace),
+                            session_id,
+                            &id,
+                            target,
+                        )
+                        .await?;
+                        if let Some(shared) = agent_session {
+                            let guard = shared.lock();
+                            guard.checkpoint_rev.fetch_add(1, Ordering::Relaxed);
+                            guard.bump();
+                        } else if let Some(rev) = checkpoint_rev {
+                            rev.fetch_add(1, Ordering::Relaxed);
+                        }
+                        Ok(json!({
+                            "type": "checkpoint_reverted",
+                            "id": cp.id,
+                            "prompt": cp.prompt,
+                            "target": target,
+                        }))
+                    }
+                    .await;
+                    let _ = tx.send(CommandReply { result, session });
+                });
+                (false, None)
+            }
+            Command::GitStatus => {
+                tokio::spawn(async move {
+                    let result = async {
+                        if read_only {
+                            return Err(Refusal::ReadOnly);
+                        }
+                        let workspace = workspace.as_deref().ok_or(Refusal::Gone)?;
+                        let status = git::status(std::path::Path::new(workspace)).await;
+                        Ok(json!({ "type": "git_status", "status": status }))
+                    }
+                    .await;
+                    let _ = tx.send(CommandReply { result, session });
+                });
+                (true, None)
+            }
+            Command::GitDiff { path } => {
+                tokio::spawn(async move {
+                    let result = async {
+                        if read_only {
+                            return Err(Refusal::ReadOnly);
+                        }
+                        let workspace = workspace.as_deref().ok_or(Refusal::Gone)?;
+                        let diff =
+                            git::diff(std::path::Path::new(workspace), path.as_deref()).await?;
+                        Ok(json!({
+                            "type": "git_diff",
+                            "path": diff.path,
+                            "diff": diff.diff,
+                            "truncated": diff.truncated,
+                        }))
+                    }
+                    .await;
+                    let _ = tx.send(CommandReply { result, session });
+                });
+                (true, None)
+            }
+            Command::GitCommit { message, push } => {
+                let git_gate = Arc::clone(&self.git_gate);
+                tokio::spawn(async move {
+                    let _guard = git_gate.lock().await;
+                    let result = async {
+                        if read_only {
+                            return Err(Refusal::ReadOnly);
+                        }
+                        let workspace = workspace.as_deref().ok_or(Refusal::Gone)?;
+                        let res =
+                            git::commit(std::path::Path::new(workspace), &message, push).await?;
+                        Ok(json!({
+                            "type": "git_commit",
+                            "hash": res.hash,
+                            "summary": res.summary,
+                            "pushed": res.pushed,
+                        }))
+                    }
+                    .await;
+                    let _ = tx.send(CommandReply { result, session });
+                });
+                (false, None)
+            }
+            Command::WorktreeRemove { force } => {
+                let git_gate = Arc::clone(&self.git_gate);
+                tokio::spawn(async move {
+                    let _guard = git_gate.lock().await;
+                    let result = async {
+                        if read_only {
+                            return Err(Refusal::ReadOnly);
+                        }
+                        let workspace = workspace.ok_or(Refusal::Gone)?;
+                        worktree::remove(std::path::Path::new(&workspace), force).await?;
+                        Ok(json!({ "type": "worktree_removed", "workspace": workspace }))
+                    }
+                    .await;
+                    let _ = tx.send(CommandReply { result, session });
+                });
+                (false, None)
+            }
+            Command::ProjectFiles { query } => match self.project_root() {
+                Ok(root) => {
+                    let stop = self.session_stop.clone();
+                    let root_clone = root.clone();
+                    tokio::spawn(async move {
+                        let result =
+                            project_files::answer(root_clone, Operation::Search(query), stop)
+                                .await
+                                .ok_or(Refusal::InvalidProject);
+                        let _ = tx.send(CommandReply { result, session });
+                    });
+                    (true, Some(root))
+                }
+                Err(err) => {
+                    return Ok(PendingReply {
+                        slot: ReplySlot::Ready(CommandReply {
+                            result: Err(err),
+                            session,
+                        }),
+                        unchanged: true,
+                        verify_project_root: None,
+                    });
+                }
+            },
+            Command::ProjectPreview { path } => match self.project_root() {
+                Ok(root) => {
+                    let stop = self.session_stop.clone();
+                    let root_clone = root.clone();
+                    tokio::spawn(async move {
+                        let result =
+                            project_files::answer(root_clone, Operation::Preview(path), stop)
+                                .await
+                                .ok_or(Refusal::InvalidProject);
+                        let _ = tx.send(CommandReply { result, session });
+                    });
+                    (true, Some(root))
+                }
+                Err(err) => {
+                    return Ok(PendingReply {
+                        slot: ReplySlot::Ready(CommandReply {
+                            result: Err(err),
+                            session,
+                        }),
+                        unchanged: true,
+                        verify_project_root: None,
+                    });
+                }
+            },
+            Command::Menu { kind } => {
+                let agent = self.chat.as_ref().and_then(|c| c.agent);
+                let selected = self.chat.as_ref().and_then(Chat::selected_model);
+                let agents = self.runtime.agents.clone();
+                let models = self.runtime.models.clone();
+                tokio::spawn(async move {
+                    let result = match agent {
+                        Some(agent) => match kind {
+                            Menu::Mode => Ok(json!({
+                                "type": "menu",
+                                "items": agents.menu_items(agent, session.as_deref(), "mode")
+                            })),
+                            Menu::Effort => Ok(json!({
+                                "type": "menu",
+                                "items": agents
+                                    .effort_choices(agent, session.as_deref(), selected.as_ref())
+                                    .await
+                            })),
+                            Menu::Model => agents
+                                .model_choices(&models, agent, session.as_deref())
+                                .await
+                                .map(|items| json!({"type": "menu", "items": items}))
+                                .map_err(Refusal::from),
+                            Menu::Context => Err(Refusal::Gone),
+                        },
+                        None => match kind {
+                            Menu::Mode => Ok(json!({
+                                "type": "menu",
+                                "items": MODES.map(|(id, _)| json!({"id": id}))
+                            })),
+                            Menu::Model => models
+                                .list()
+                                .await
+                                .map(|items| json!({"type": "menu", "items": items}))
+                                .map_err(Refusal::from),
+                            Menu::Context | Menu::Effort => Err(Refusal::Gone),
+                        },
+                    };
+                    let _ = tx.send(CommandReply { result, session });
+                });
+                (true, None)
+            }
+            other => return Err(other),
+        };
+        Ok(PendingReply {
+            slot: ReplySlot::Pending(rx),
+            unchanged,
+            verify_project_root,
+        })
+    }
+
     async fn handle(&mut self, text: &str) -> Result<()> {
+        if self.grant.is_cancelled() {
+            return Ok(());
+        }
         match serde_json::from_str(text)? {
             Request::Overview => self.list().await,
             Request::Attach(id) => {
                 if let Some((agent, _)) = AgentKind::parse_session_id(&id) {
                     let mut chat = Chat::for_agent(Place::Session(id.clone()), agent);
-                    if let Ok(shared) = self.phones.agents.attach(&id).await {
-                        let notify = shared.lock().notify.subscribe();
-                        chat.agent_session = Some(shared);
-                        chat.agent_notify = Some(notify);
+                    match self.runtime.agents.attach(&id).await {
+                        Ok(shared) => {
+                            let notify = shared.lock().notify.subscribe();
+                            chat.agent_session = Some(shared);
+                            chat.agent_notify = Some(notify);
+                        }
+                        Err(error) => chat.transcript.finish_turn(Some(error.to_string())),
                     }
                     self.chat = Some(chat);
                     self.publish().await
@@ -721,13 +1144,19 @@ impl<'a> Session<'a> {
                         agent,
                         worktree,
                         branch,
-                    } => {
-                        let parsed = agent.as_deref().and_then(AgentKind::parse);
-                        (workspace, parsed, worktree, branch)
-                    }
+                    } => (workspace, agent, worktree, branch),
                 };
                 let mut chat = match agent {
-                    Some(kind) => Chat::for_agent(Place::Draft(workspace), kind),
+                    Some(kind) => {
+                        let mut draft = Chat::for_agent(Place::Draft(workspace), kind);
+                        draft.agent_model = self
+                            .runtime
+                            .models
+                            .agent_models(kind)
+                            .await?
+                            .and_then(|models| models.into_iter().next());
+                        draft
+                    }
                     None => Chat::new(Place::Draft(workspace)),
                 };
                 chat.draft_worktree = draft_worktree;
@@ -737,22 +1166,44 @@ impl<'a> Session<'a> {
                 self.publish().await
             }
             Request::Command(command) => {
-                let mut reply = match self.carry_out(command).await {
-                    Ok(reply) => reply,
-                    Err(refusal) => {
-                        let mut payload = json!({"type": "refused", "code": refusal.code()});
-                        if let Refusal::Failed(error) = &refusal {
-                            tracing::warn!(%error, "phone command failed");
-                            payload["message"] = json!(error.to_string());
-                        }
-                        payload
+                match self.try_spawn_background(command) {
+                    Ok(pending) => {
+                        self.pending_replies.push_back(pending);
+                        Ok(())
                     }
-                };
-                // A draft that became a session, even if its first message then failed.
-                reply["session"] = json!(self.chat.as_ref().and_then(Chat::session));
-                self.wire.send(reply).await?;
-                self.relabel().await?;
-                self.publish().await
+                    Err(command) => {
+                        let unchanged = matches!(
+                            command,
+                            Command::ImageChunk(_) | Command::ImageCancel { .. }
+                        );
+                        let result = self.carry_out(command).await;
+                        // A draft that became a session, even if its first message then failed.
+                        let session = self
+                            .chat
+                            .as_ref()
+                            .and_then(Chat::session)
+                            .map(ToOwned::to_owned);
+                        let reply = CommandReply { result, session };
+                        if self.pending_replies.is_empty() {
+                            self.finish_command_reply(FinishedReply {
+                                reply,
+                                unchanged,
+                                verify_project_root: None,
+                            })
+                            .await
+                        } else {
+                            self.pending_replies.push_back(PendingReply {
+                                slot: ReplySlot::Ready(reply),
+                                unchanged,
+                                verify_project_root: None,
+                            });
+                            if !unchanged {
+                                self.relabel().await?;
+                            }
+                            Ok(())
+                        }
+                    }
+                }
             }
         }
     }
@@ -773,15 +1224,50 @@ impl<'a> Session<'a> {
 
     fn register_project(&self, path: String) -> Value {
         // An empty project has no agent session yet. Keep it across socket reconnects
-        // for the lifetime of remote control, without granting file preview access.
-        self.phones
+        // without expanding the absolute-path HTTP preview scope.
+        self.runtime
             .projects
             .send_if_modified(|projects| projects.insert(path.clone()));
         json!({"type":"done","workspace":path})
     }
 
+    fn project_root(&self) -> Result<String, Refusal> {
+        if self.is_read_only() {
+            return Err(Refusal::ReadOnly);
+        }
+        let workspace = self.active_workspace().ok_or(Refusal::InvalidProject)?;
+        // A draft alone is a client-supplied string. The root must also appear in
+        // the local project list, excluding the server process's default cwd.
+        let known = self.projects.borrow().contains(&workspace)
+            || self.overview.borrow().workspaces().contains(&workspace)
+            || self
+                .runtime
+                .agents
+                .summaries()
+                .iter()
+                .any(|summary| summary.workspace == workspace);
+        known.then_some(workspace).ok_or(Refusal::InvalidProject)
+    }
+
     async fn carry_out(&mut self, command: Command) -> Result<Value, Refusal> {
         match command {
+            Command::ImageChunk(chunk) => {
+                let chat = self.chat.as_mut().ok_or(Refusal::Gone)?;
+                if chat.agent.is_none() {
+                    return Err(Refusal::Image(ImageError::Unsupported));
+                }
+                chat.uploads.append(chunk).await.map_err(Refusal::Image)?;
+                Ok(json!({"type":"done"}))
+            }
+            Command::ImageCancel { id } => {
+                self.chat
+                    .as_mut()
+                    .ok_or(Refusal::Gone)?
+                    .uploads
+                    .cancel(&id)
+                    .map_err(Refusal::Image)?;
+                Ok(json!({"type":"done"}))
+            }
             Command::AddProject { path } => {
                 let folder = std::path::Path::new(&path);
                 if !folder.is_absolute()
@@ -802,117 +1288,6 @@ impl<'a> Session<'a> {
                     .map_err(|_| Refusal::InvalidProject)?;
                 Ok(self.register_project(path.to_string_lossy().into_owned()))
             }
-            Command::GitStatus => {
-                if self.is_read_only() {
-                    return Err(Refusal::ReadOnly);
-                }
-                let workspace = self.active_workspace().ok_or(Refusal::Gone)?;
-                let status = git::status(std::path::Path::new(&workspace)).await;
-                Ok(json!({ "type": "git_status", "status": status }))
-            }
-            Command::GitDiff { path } => {
-                if self.is_read_only() {
-                    return Err(Refusal::ReadOnly);
-                }
-                let workspace = self.active_workspace().ok_or(Refusal::Gone)?;
-                let diff = git::diff(std::path::Path::new(&workspace), path.as_deref()).await?;
-                Ok(json!({
-                    "type": "git_diff",
-                    "path": diff.path,
-                    "diff": diff.diff,
-                    "truncated": diff.truncated,
-                }))
-            }
-            Command::GitCommit { message, push } => {
-                if self.is_read_only() {
-                    return Err(Refusal::ReadOnly);
-                }
-                let workspace = self.active_workspace().ok_or(Refusal::Gone)?;
-                let result = git::commit(std::path::Path::new(&workspace), &message, push).await?;
-                Ok(json!({
-                    "type": "git_commit",
-                    "hash": result.hash,
-                    "summary": result.summary,
-                    "pushed": result.pushed,
-                }))
-            }
-            Command::WorktreeRemove { force } => {
-                if self.is_read_only() {
-                    return Err(Refusal::ReadOnly);
-                }
-                let workspace = self.active_workspace().ok_or(Refusal::Gone)?;
-                worktree::remove(std::path::Path::new(&workspace), force).await?;
-                Ok(json!({ "type": "worktree_removed", "workspace": workspace }))
-            }
-            Command::CheckpointList => {
-                if self.is_read_only() {
-                    return Ok(json!({ "type": "checkpoints", "items": [] }));
-                }
-                let Some(session_id) = self
-                    .chat
-                    .as_ref()
-                    .and_then(Chat::session)
-                    .map(ToOwned::to_owned)
-                else {
-                    return Ok(json!({ "type": "checkpoints", "items": [] }));
-                };
-                let Some(workspace) = self.active_workspace() else {
-                    return Ok(json!({ "type": "checkpoints", "items": [] }));
-                };
-                let items = checkpoint::list(std::path::Path::new(&workspace), &session_id).await;
-                Ok(json!({ "type": "checkpoints", "items": items }))
-            }
-            Command::CheckpointDiff { id } => {
-                if self.is_read_only() {
-                    return Err(Refusal::ReadOnly);
-                }
-                let session_id = self
-                    .chat
-                    .as_ref()
-                    .and_then(Chat::session)
-                    .ok_or(Refusal::Gone)?
-                    .to_owned();
-                let workspace = self.active_workspace().ok_or(Refusal::Gone)?;
-                let diff =
-                    checkpoint::diff_turn(std::path::Path::new(&workspace), &session_id, &id)
-                        .await?;
-                Ok(json!({
-                    "type": "checkpoint_diff",
-                    "id": diff.id,
-                    "diff": diff.diff,
-                    "truncated": diff.truncated,
-                }))
-            }
-            Command::CheckpointRevert { id, target } => {
-                if self.is_read_only() {
-                    return Err(Refusal::ReadOnly);
-                }
-                let session_id = self
-                    .chat
-                    .as_ref()
-                    .and_then(Chat::session)
-                    .ok_or(Refusal::Gone)?
-                    .to_owned();
-                let workspace = self.active_workspace().ok_or(Refusal::Gone)?;
-                let cp =
-                    checkpoint::restore(std::path::Path::new(&workspace), &session_id, &id, target)
-                        .await?;
-                if let Some(chat) = &self.chat {
-                    if let Some(shared) = &chat.agent_session {
-                        let guard = shared.lock();
-                        guard.checkpoint_rev.fetch_add(1, Ordering::Relaxed);
-                        guard.bump();
-                    } else {
-                        chat.checkpoint_rev.fetch_add(1, Ordering::Relaxed);
-                    }
-                }
-                Ok(json!({
-                    "type": "checkpoint_reverted",
-                    "id": cp.id,
-                    "prompt": cp.prompt,
-                    "target": target,
-                }))
-            }
             Command::Handoff {
                 target_agent,
                 note,
@@ -921,18 +1296,80 @@ impl<'a> Session<'a> {
                 self.carry_out_handoff(&target_agent, note.as_deref(), execute)
                     .await
             }
+            Command::ProjectFiles { .. }
+            | Command::ProjectPreview { .. }
+            | Command::GitStatus
+            | Command::GitDiff { .. }
+            | Command::GitCommit { .. }
+            | Command::WorktreeRemove { .. }
+            | Command::CheckpointList
+            | Command::CheckpointDiff { .. }
+            | Command::CheckpointRevert { .. }
+            | Command::Menu { .. } => unreachable!("dispatched via try_spawn_background"),
             command => self.carry_out_session(command).await,
         }
     }
 
     async fn carry_out_session(&mut self, command: Command) -> Result<Value, Refusal> {
+        if matches!(
+            command,
+            Command::QueueEdit { .. }
+                | Command::QueueMove { .. }
+                | Command::QueueRemove { .. }
+                | Command::QueueResume
+                | Command::Stop
+        ) {
+            if self.is_read_only() {
+                return Err(Refusal::ReadOnly);
+            }
+            let workspace = self.active_workspace();
+            let chat = self.chat.as_mut().ok_or(Refusal::Gone)?;
+            let id = chat.session().ok_or(Refusal::Gone)?.to_owned();
+            let queue = self.runtime.queues.get(&id)?;
+            if matches!(command, Command::Stop) {
+                let turn = {
+                    let mut q = queue.lock();
+                    q.pause();
+                    q.running()
+                        .map(str::to_owned)
+                        .or_else(|| chat.transcript.running().map(str::to_owned))
+                };
+                if chat.agent.is_some() {
+                    self.runtime.agents.stop(&id).await?;
+                } else {
+                    let turn = turn.ok_or(Refusal::Gone)?;
+                    self.runtime.sessions.stop(&id, &turn).await?;
+                }
+            } else {
+                let resume = matches!(command, Command::QueueResume);
+                queue.lock().change(command, &self.grant)?;
+                if resume {
+                    queue::resume(
+                        &queue,
+                        self.runtime,
+                        &id,
+                        chat.agent_session.as_ref(),
+                        workspace,
+                    )
+                    .await?;
+                }
+            }
+            return Ok(json!({"type":"done"}));
+        }
         if let Some(agent) = self.chat.as_ref().and_then(|c| c.agent) {
-            return self.carry_out_agent(agent, command).await;
+            let sending = matches!(command, Command::Send { .. });
+            let reply = self.carry_out_agent(agent, command).await?;
+            if sending {
+                if let Some(chat) = self.chat.as_mut() {
+                    chat.uploads = Uploads::default();
+                }
+            }
+            return Ok(reply);
         }
         if let Command::Menu { kind } = command {
             let items = match kind {
                 Menu::Mode => json!(MODES.map(|(id, _)| json!({"id": id}))),
-                Menu::Model => json!(self.phones.models.list().await?),
+                Menu::Model => json!(self.runtime.models.list().await?),
                 // These come with the conversation, for its model.
                 Menu::Context | Menu::Effort => return Err(Refusal::Gone),
             };
@@ -942,13 +1379,15 @@ impl<'a> Session<'a> {
             return Err(Refusal::ReadOnly);
         }
         let chat = self.chat.as_mut().ok_or(Refusal::Offline)?;
-        let sessions = &self.phones.sessions;
+        let sessions = &self.runtime.sessions;
         match command {
-            Command::Send { text } => self.say(text).await?,
-            Command::Stop => {
-                let turn = chat.transcript.running().ok_or(Refusal::Gone)?;
-                let session = chat.session().ok_or(Refusal::Gone)?;
-                sessions.stop(session, turn).await?;
+            Command::Send { text, images } => {
+                if !images.is_empty() {
+                    return Err(Refusal::Image(ImageError::Unsupported));
+                }
+                if self.say(text).await? {
+                    return Ok(json!({"type":"done","queued":true}));
+                }
             }
             Command::Answer { id, verdict } => {
                 let session = chat.session().ok_or(Refusal::Gone)?;
@@ -960,7 +1399,7 @@ impl<'a> Session<'a> {
                     return Err(Refusal::Gone);
                 }
                 if let Some(kind) = always {
-                    sessions.always_allow(session, kind);
+                    sessions.always_allow(session, kind, self.grant.session.clone());
                 }
             }
             Command::Pick {
@@ -974,6 +1413,9 @@ impl<'a> Session<'a> {
                 kind: Menu::Model,
                 id,
             } => {
+                if self.runtime.models.find(&id).await?.is_none() {
+                    return Err(Refusal::NoModel);
+                }
                 if chat.model.as_ref() != Some(&id) {
                     // Another model may not have what was set.
                     (chat.context, chat.effort) = (None, None);
@@ -1004,6 +1446,15 @@ impl<'a> Session<'a> {
             | Command::CheckpointRevert { .. }
             | Command::StartScratch
             | Command::AddProject { .. }
+            | Command::ProjectFiles { .. }
+            | Command::ProjectPreview { .. }
+            | Command::QueueEdit { .. }
+            | Command::QueueMove { .. }
+            | Command::QueueRemove { .. }
+            | Command::QueueResume
+            | Command::Stop
+            | Command::ImageChunk(_)
+            | Command::ImageCancel { .. }
             | Command::Handoff { .. } => unreachable!("handled above"),
         }
         Ok(json!({"type": "done"}))
@@ -1017,22 +1468,69 @@ impl<'a> Session<'a> {
         let chat = self.chat.as_mut().ok_or(Refusal::Offline)?;
         match command {
             Command::Menu { kind } => {
-                let kind_str = match kind {
-                    Menu::Mode => "mode",
-                    Menu::Model => "model",
-                    Menu::Effort => "effort",
+                let agents = &self.runtime.agents;
+                let items = match kind {
+                    Menu::Mode => agents.menu_items(agent, chat.session(), "mode"),
+                    Menu::Effort => {
+                        agents
+                            .effort_choices(agent, chat.session(), chat.selected_model().as_ref())
+                            .await
+                    }
+                    Menu::Model => {
+                        let items = agents
+                            .model_choices(&self.runtime.models, agent, chat.session())
+                            .await?;
+                        return Ok(json!({"type":"menu", "items":items}));
+                    }
                     Menu::Context => return Err(Refusal::Gone),
                 };
-                let items = self
-                    .phones
-                    .agents
-                    .menu_items(agent, chat.session(), kind_str);
                 return Ok(json!({ "type": "menu", "items": items }));
             }
-            Command::Send { text } => {
-                let model = chat.agent_model.clone();
-                let mode = chat.agent_mode.clone();
-                let effort = chat.agent_effort.clone();
+            Command::Send { text, images } => {
+                let images = chat.uploads.resolve(&images).map_err(Refusal::Image)?;
+                if images.is_empty() && text.trim().is_empty() {
+                    return Err(Refusal::Gone);
+                }
+                // A second tab can change the model while configuration is read from disk.
+                let (selected, mode, effort) = if let Some(shared) = &chat.agent_session {
+                    let session = shared.lock();
+                    (
+                        session.selected_model.clone(),
+                        session.mode.clone(),
+                        session.effort.clone(),
+                    )
+                } else {
+                    (
+                        chat.agent_model.clone(),
+                        chat.agent_mode.clone(),
+                        chat.agent_effort.clone(),
+                    )
+                };
+                if selected.as_ref().is_some_and(|m| {
+                    m.native_effort && effort.as_ref().is_some_and(|id| !m.effort.has(id))
+                }) {
+                    return Err(Refusal::Gone);
+                }
+                let model = selected.as_ref().map(|m| m.id.clone());
+                if let Some(id) = model.as_ref() {
+                    let native_draft = agent == AgentKind::Antigravity && chat.session().is_none();
+                    let known = if native_draft {
+                        Some(self.runtime.models.antigravity_models().await?)
+                    } else {
+                        self.runtime.models.agent_models(agent).await?
+                    };
+                    if let Some(known) = known {
+                        let chosen = known.iter().find(|m| &m.id == id).ok_or(Refusal::NoModel)?;
+                        if native_draft
+                            && chat
+                                .agent_effort
+                                .as_ref()
+                                .is_some_and(|id| !chosen.effort.has(id))
+                        {
+                            return Err(Refusal::Gone);
+                        }
+                    }
+                }
                 match &chat.place {
                     Place::Draft(workspace) => {
                         let target_workspace = if chat.draft_worktree {
@@ -1052,12 +1550,16 @@ impl<'a> Session<'a> {
                         .ok()
                         .flatten();
                         let shared = self
-                            .phones
+                            .runtime
                             .agents
                             .create_and_send(
                                 agent,
                                 &target_workspace,
-                                &text,
+                                Prompt {
+                                    text: &text,
+                                    images: &images,
+                                    grant: &self.grant.session,
+                                },
                                 model.as_deref(),
                                 mode.as_deref(),
                                 effort.as_deref(),
@@ -1068,10 +1570,11 @@ impl<'a> Session<'a> {
                             if let Ok(baseline) =
                                 checkpoint::commit_baseline(&root, &tree, &id, &text).await
                             {
-                                shared.lock().set_pending_checkpoint(baseline);
+                                shared.lock().record_first_checkpoint(baseline);
                             }
                         }
                         let notify = shared.lock().notify.subscribe();
+                        shared.lock().selected_model = chat.agent_model.take();
                         chat.place = Place::Session(id);
                         chat.agent_session = Some(shared);
                         chat.agent_notify = Some(notify);
@@ -1080,37 +1583,37 @@ impl<'a> Session<'a> {
                         chat.sent = None;
                     }
                     Place::Session(id) => {
-                        if let Some(shared) = &chat.agent_session {
-                            let ws = shared.lock().workspace.clone();
-                            if !ws.is_empty() {
-                                if let Ok(Some(baseline)) =
-                                    checkpoint::capture_before(std::path::Path::new(&ws), id, &text)
-                                        .await
-                                {
-                                    shared.lock().set_pending_checkpoint(baseline);
-                                }
-                            }
+                        let shared = chat.agent_session.as_ref().ok_or(Refusal::Gone)?;
+                        let workspace = shared.lock().workspace.clone();
+                        let message = QueuedMessage::new(
+                            text,
+                            Settings::Agent {
+                                images,
+                                model,
+                                mode,
+                                effort,
+                            },
+                            self.grant.clone(),
+                        );
+                        let queue = self.runtime.queues.get(id)?;
+                        if queue::submit(
+                            &queue,
+                            self.runtime,
+                            id,
+                            message,
+                            Some(workspace),
+                            Some(shared),
+                        )
+                        .await?
+                        {
+                            return Ok(json!({"type":"done","queued":true}));
                         }
-                        self.phones
-                            .agents
-                            .send(
-                                id,
-                                &text,
-                                model.as_deref(),
-                                mode.as_deref(),
-                                effort.as_deref(),
-                            )
-                            .await?;
                     }
                 }
             }
-            Command::Stop => {
-                let session = chat.session().ok_or(Refusal::Gone)?;
-                self.phones.agents.stop(session).await?;
-            }
             Command::Answer { id, verdict } => {
                 let session = chat.session().ok_or(Refusal::Gone)?;
-                if !self.phones.agents.respond(session, &id, verdict) {
+                if !self.runtime.agents.respond(session, &id, verdict) {
                     return Err(Refusal::Gone);
                 }
             }
@@ -1118,27 +1621,75 @@ impl<'a> Session<'a> {
                 kind: Menu::Mode,
                 id,
             } => {
-                chat.agent_mode = Some(id.clone());
+                if !self
+                    .runtime
+                    .agents
+                    .menu_items(agent, chat.session(), "mode")
+                    .iter()
+                    .any(|item| item["id"] == id)
+                {
+                    return Err(Refusal::Gone);
+                }
                 if let Some(shared) = &chat.agent_session {
-                    shared.lock().mode = Some(id);
+                    let mut guard = shared.lock();
+                    guard.mode = Some(id);
+                    guard.bump();
+                } else {
+                    chat.agent_mode = Some(id);
                 }
             }
             Command::Pick {
                 kind: Menu::Model,
                 id,
             } => {
-                chat.agent_model = Some(id.clone());
+                let item = self
+                    .runtime
+                    .agents
+                    .model_choices(&self.runtime.models, agent, chat.session())
+                    .await?
+                    .into_iter()
+                    .find(|model| model.id == id)
+                    .ok_or(Refusal::NoModel)?;
                 if let Some(shared) = &chat.agent_session {
-                    shared.lock().model = Some(id);
+                    let mut guard = shared.lock();
+                    if agent == AgentKind::Codex && guard.selected_model.as_ref() != Some(&item) {
+                        guard.effort = None;
+                    }
+                    guard.selected_model = Some(item);
+                    guard.bump();
+                } else {
+                    if matches!(agent, AgentKind::Antigravity | AgentKind::Codex)
+                        && chat.agent_model.as_ref() != Some(&item)
+                    {
+                        chat.agent_effort = None;
+                    }
+                    chat.agent_model = Some(item);
                 }
             }
             Command::Pick {
                 kind: Menu::Effort,
                 id,
             } => {
-                chat.agent_effort = Some(id.clone());
+                let selected = chat.selected_model();
+                if !self
+                    .runtime
+                    .agents
+                    .effort_choices(agent, chat.session(), selected.as_ref())
+                    .await
+                    .iter()
+                    .any(|item| item["id"] == id)
+                {
+                    return Err(Refusal::Gone);
+                }
                 if let Some(shared) = &chat.agent_session {
-                    shared.lock().effort = Some(id);
+                    let mut guard = shared.lock();
+                    if guard.selected_model != selected {
+                        return Err(Refusal::Gone);
+                    }
+                    guard.effort = Some(id);
+                    guard.bump();
+                } else {
+                    chat.agent_effort = Some(id);
                 }
             }
             Command::Pick {
@@ -1154,6 +1705,15 @@ impl<'a> Session<'a> {
             | Command::CheckpointRevert { .. }
             | Command::StartScratch
             | Command::AddProject { .. }
+            | Command::ProjectFiles { .. }
+            | Command::ProjectPreview { .. }
+            | Command::QueueEdit { .. }
+            | Command::QueueMove { .. }
+            | Command::QueueRemove { .. }
+            | Command::QueueResume
+            | Command::Stop
+            | Command::ImageChunk(_)
+            | Command::ImageCancel { .. }
             | Command::Handoff { .. } => unreachable!("handled above"),
         }
         Ok(json!({ "type": "done" }))
@@ -1180,7 +1740,7 @@ impl<'a> Session<'a> {
                 } else if let Some(agent) = chat.agent {
                     (agent_display_name(agent), Vec::new())
                 } else {
-                    ("Cursor", chat.transcript.rows().to_vec())
+                    ("Grok Build", chat.transcript.rows().to_vec())
                 }
             }
             None => return Err(Refusal::Gone),
@@ -1193,7 +1753,7 @@ impl<'a> Session<'a> {
         if target_agent == "cursor" {
             if !self.overview.borrow().has_workspace(&workspace) {
                 return Err(Refusal::Failed(Error::Config(
-                    "Cursor does not have this workspace open".into(),
+                    "Grok Build does not have this workspace open".into(),
                 )));
             }
             self.chat = Some(Chat::new(Place::Draft(workspace.clone())));
@@ -1243,14 +1803,25 @@ impl<'a> Session<'a> {
             .ok()
             .flatten();
         let shared = self
-            .phones
+            .runtime
             .agents
-            .create_and_send(target_kind, &workspace, &prompt, None, None, None)
+            .create_and_send(
+                target_kind,
+                &workspace,
+                Prompt {
+                    text: &prompt,
+                    images: &[],
+                    grant: &self.grant.session,
+                },
+                None,
+                None,
+                None,
+            )
             .await?;
         let id = shared.lock().id.clone();
         if let Some((root, tree)) = tree_baseline {
             if let Ok(baseline) = checkpoint::commit_baseline(&root, &tree, &id, &prompt).await {
-                shared.lock().set_pending_checkpoint(baseline);
+                shared.lock().record_first_checkpoint(baseline);
             }
         }
         let notify = shared.lock().notify.subscribe();
@@ -1267,8 +1838,13 @@ impl<'a> Session<'a> {
         }))
     }
 
-    async fn say(&mut self, text: String) -> Result<(), Refusal> {
+    async fn say(&mut self, text: String) -> Result<bool, Refusal> {
         let model = self.model().await?.ok_or(Refusal::NoModel)?;
+        if self.chat.as_ref().is_some_and(|chat| chat.model.is_some())
+            && self.runtime.models.find(&model.model_id).await?.is_none()
+        {
+            return Err(Refusal::NoModel);
+        }
         let chat = self.chat.as_mut().ok_or(Refusal::Offline)?;
         let draft_workspace = match &chat.place {
             Place::Draft(workspace) => Some(workspace.clone()),
@@ -1278,36 +1854,27 @@ impl<'a> Session<'a> {
             if !self.overview.borrow().has_workspace(workspace) {
                 return Err(Refusal::Gone);
             }
-            let session = self.phones.sessions.create(workspace).await?;
+            let session = self.runtime.sessions.create(workspace).await?;
             chat.place = Place::Session(session);
             chat.sent = None;
         }
         if chat.events.is_none() {
             let session = chat.session().expect("a draft became a session above");
-            chat.events = Some(Box::pin(self.phones.sessions.attach(session)?));
+            chat.events = Some(self.runtime.cursor_events(session).await?);
         }
         let mode = chat.mode();
         let session = chat
             .session()
             .expect("a draft became a session above")
             .to_owned();
-        if let Some(workspace) =
-            draft_workspace.or_else(|| self.overview.borrow().workspace_of(&session))
-        {
-            if let Ok(Some(baseline)) =
-                checkpoint::capture_before(std::path::Path::new(&workspace), &session, &text).await
-            {
-                if let Some(chat) = &mut self.chat {
-                    chat.pending_checkpoint = Some((workspace, baseline));
-                    chat.checkpoint_rev.fetch_add(1, Ordering::Relaxed);
-                }
-            }
-        }
-        self.phones
-            .sessions
-            .send(&session, text, mode, model)
-            .await?;
-        Ok(())
+        let workspace = draft_workspace.or_else(|| self.overview.borrow().workspace_of(&session));
+        let message = QueuedMessage::new(
+            text,
+            Settings::Cursor(mode, Box::new(model)),
+            self.grant.clone(),
+        );
+        let queue = self.runtime.queues.get(&session)?;
+        queue::submit(&queue, self.runtime, &session, message, workspace, None).await
     }
 
     /// The model as the next message asks for it.
@@ -1337,7 +1904,7 @@ impl<'a> Session<'a> {
             (Some(id), _) => Some(id.clone()),
             (None, Some(model)) => return Ok(Some(model)),
             (None, None) => {
-                let models = self.phones.models.list().await?;
+                let models = self.runtime.models.list().await?;
                 models.into_iter().next().map(|model| model.id)
             }
         };
@@ -1348,12 +1915,15 @@ impl<'a> Session<'a> {
     }
 
     async fn relabel(&mut self) -> Result<()> {
+        if self.chat.as_ref().is_some_and(|chat| chat.agent.is_some()) {
+            return Ok(());
+        }
         let shown = if self.is_read_only() {
             let kept = self.chat.as_ref().and_then(|chat| chat.kept.as_ref());
             let model = kept.and_then(|kept| kept.model.clone());
             model.map(|model| (model, Value::Null))
         } else if let Some(model) = self.model().await? {
-            let known = self.phones.models.find(&model.model_id).await?;
+            let known = self.runtime.models.find(&model.model_id).await?;
             let known = known.unwrap_or_else(|| {
                 let id = model.model_id.clone();
                 Model::named(id.clone(), id.clone(), id)
@@ -1381,7 +1951,7 @@ impl<'a> Session<'a> {
         let read_only = self.is_read_only();
         let Some(chat) = &mut self.chat else { return };
         if read_only {
-            return chat.read(&self.phones.sessions).await;
+            return chat.read(&self.runtime.sessions).await;
         }
         if chat.events.is_some() {
             return;
@@ -1390,18 +1960,14 @@ impl<'a> Session<'a> {
             return;
         };
         // Not connected: the next tick tries again.
-        if let Ok(events) = self.phones.sessions.attach(session) {
-            chat.events = Some(Box::pin(events));
+        if let Ok(events) = self.runtime.cursor_events(session).await {
+            chat.events = Some(events);
             chat.transcript = Transcript::default();
             chat.fresh = true;
         }
     }
 
-    async fn hear(&mut self, event: Heard) {
-        let event = match event {
-            Heard::AgentChanged => return,
-            Heard::Cursor(event) => *event,
-        };
+    async fn hear(&mut self, event: Option<Result<pb::AgentHostSessionEvent>>) {
         let Some(chat) = &mut self.chat else { return };
         let event = match event {
             Some(Ok(event)) => event.event,
@@ -1419,270 +1985,71 @@ impl<'a> Session<'a> {
         if let (true, Event::ConversationState(state), Some(session)) =
             (chat.fresh, &event, chat.session())
         {
-            match self.phones.sessions.history(session, state).await {
-                Ok(turns) => chat.transcript.restore(turns),
+            match self.runtime.sessions.history(session, state).await {
+                Ok(turns) => {
+                    chat.transcript.restore(turns);
+                    chat.fresh = false;
+                }
                 Err(error) => tracing::warn!(%error, "cannot read the conversation so far"),
             }
         }
-        chat.fresh = false;
         // Once Cursor reports a mode, that is the one the phone asked for.
         chat.transcript.apply(event.clone());
-        if matches!(&event, Event::TurnSettled(_)) {
-            if let Some(session_id) = chat.session().map(ToOwned::to_owned) {
-                if let Some((workspace, baseline)) = chat.pending_checkpoint.take() {
-                    let rev = Arc::clone(&chat.checkpoint_rev);
-                    tokio::spawn(async move {
-                        if checkpoint::capture_after(
-                            std::path::Path::new(&workspace),
-                            &session_id,
-                            baseline,
-                        )
-                        .await
-                        .is_ok()
-                        {
-                            rev.fetch_add(1, Ordering::Relaxed);
-                        }
-                    });
-                }
-            }
-        }
         // An approval the phone said "always" to is answered before it can
         // reach the screen; the refusal is only logged, the turn stays asked.
         if let (Event::TurnAwaitingInput(asked), Some(session)) = (&event, chat.session()) {
             if let Some(kind) = approval_kind(asked) {
-                if self.phones.sessions.is_always_allowed(session, kind) {
-                    let sessions = self.phones.sessions.clone();
+                if let Some(grant) = self.runtime.sessions.approval_grant(session, kind) {
+                    let sessions = self.runtime.sessions.clone();
                     let asked = asked.clone();
                     let session = session.to_owned();
                     tokio::spawn(async move {
-                        if let Err(error) =
-                            sessions.respond(&session, &asked, Verdict::Approve).await
-                        {
-                            tracing::debug!(%error, "cannot always-answer an approval");
+                        tokio::select! {
+                            biased;
+                            () = grant.cancelled() => {}
+                            result = sessions.respond(&session, &asked, Verdict::Approve) => {
+                                if let Err(error) = result {
+                                    tracing::debug!(%error, "cannot always-answer an approval");
+                                }
+                            }
                         }
                     });
                 }
             }
         }
     }
+}
 
-    async fn list(&mut self) -> Result<()> {
-        let mut message = self.overview.borrow_and_update().view();
-        let cursor_reachable = message
-            .get("reachable")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        let summaries = self.phones.agents.summaries();
-        let availability = self.phones.agents.availability();
-        let any_agent = self.phones.agents.any_available() || !summaries.is_empty();
-
-        let mut workspaces = message
-            .get("workspaces")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-
-        // Tag existing Cursor chats with `agent: "cursor"`.
-        for ws in &mut workspaces {
-            if let Some(chats) = ws.get_mut("chats").and_then(Value::as_array_mut) {
-                for chat in chats {
-                    if let Some(obj) = chat.as_object_mut() {
-                        obj.entry("agent").or_insert_with(|| json!("cursor"));
-                    }
-                }
-            }
-        }
-
-        // Merge local agent sessions (Claude Code, Codex, Antigravity) into workspaces.
-        for summary in &summaries {
-            let ws_id = if summary.workspace.is_empty() {
-                "default".to_owned()
-            } else {
-                summary.workspace.clone()
-            };
-            let chat_val = json!({
-                "id": summary.id,
-                "label": summary.title,
-                "state": summary.state,
-                "updatedAt": summary.updated_ms,
-                "agent": summary.agent.as_str(),
-            });
-            if let Some(existing) = workspaces
-                .iter_mut()
-                .find(|w| w.get("id").and_then(Value::as_str) == Some(ws_id.as_str()))
-            {
-                if let Some(chats) = existing.get_mut("chats").and_then(Value::as_array_mut) {
-                    chats.push(chat_val);
-                    chats.sort_by_key(|c| {
-                        std::cmp::Reverse(c.get("updatedAt").and_then(Value::as_i64).unwrap_or(0))
-                    });
-                }
-            } else {
-                workspaces.push(json!({
-                    "id": ws_id,
-                    "title": file_name(&ws_id),
-                    "host": Value::Null,
-                    "chats": [chat_val],
-                }));
-            }
-        }
-
-        for path in self.projects.borrow_and_update().iter() {
-            if !workspaces.iter().any(|ws| ws["id"] == *path) {
-                workspaces.push(json!({
-                    "id": path, "title": file_name(path), "host": Value::Null,
-                    "chats": [], "added": true,
-                }));
-            }
-        }
-
-        message["type"] = "overview".into();
-        message["reachable"] = json!(cursor_reachable || any_agent);
-        message["cursor"] = json!(cursor_reachable);
-        message["agents"] = json!(availability);
-        message["workspaces"] = Value::Array(workspaces);
-        self.relabel().await?;
-        self.wire.send(message).await
-    }
-
-    /// Sends only the rows that changed, and nothing when nothing did.
-    async fn publish(&mut self) -> Result<()> {
-        if self.chat.as_ref().is_some_and(|c| c.agent.is_some()) {
-            return self.publish_agent().await;
-        }
-        let read_only = self.is_read_only();
-        let Some(chat) = &mut self.chat else {
-            return Ok(());
-        };
-        let mode = chat.mode();
-        let mut status = chat.transcript.status();
-        status["type"] = "chat".into();
-        status["session"] = json!(chat.session());
-        status["draft"] = match &chat.place {
-            Place::Draft(workspace) => json!(workspace),
-            Place::Session(_) => Value::Null,
-        };
-        status["open"] = json!(!chat.fresh || chat.session().is_none());
-        status["mode"] = json!(MODES.iter().find(|(_, it)| *it == mode).map(|(id, _)| id));
-        status["model"] = json!(chat.shown.as_ref().map(|(model, _)| &model.label));
-        status["modelName"] = json!(chat.shown.as_ref().map(|(model, _)| &model.name));
-        status["tuning"] = json!(chat.shown.as_ref().map(|(_, tuning)| tuning));
-        status["readOnly"] = json!(read_only);
-        status["checkpointRev"] = json!(chat.checkpoint_rev.load(Ordering::Relaxed));
-        status["retry"] = json!(chat
-            .session()
-            .and_then(|session| self.phones.sessions.retry(session)));
-        let rows = chat.transcript.rows();
-        let from = match &chat.sent {
-            Some((sent, last)) => {
-                let same = rows.iter().zip(sent).take_while(|(a, b)| a == b).count();
-                if same == rows.len() && same == sent.len() && *last == status {
-                    return Ok(());
-                }
-                same
-            }
-            None => 0,
-        };
-        let mut message = status.clone();
-        message["from"] = json!(from);
-        message["rows"] = json!(rows[from..]);
-        let rows = rows.to_vec();
-        chat.sent = Some((rows, status));
-        self.wire.send(message).await
-    }
-
-    async fn publish_agent(&mut self) -> Result<()> {
-        let Some(chat) = &mut self.chat else {
-            return Ok(());
-        };
-        let agent = chat.agent.expect("publish_agent called for agent chat");
-        let (rows, mut status, open, mode, model, model_name, effort, checkpoint_rev) =
-            if let Some(shared) = &chat.agent_session {
-                let snap = shared.lock().snapshot();
-                (
-                    snap.rows,
-                    snap.status,
-                    snap.open,
-                    chat.agent_mode.clone().or(snap.mode),
-                    chat.agent_model.clone().or(snap.model),
-                    snap.model_name,
-                    chat.agent_effort.clone().or(snap.effort),
-                    snap.checkpoint_rev,
-                )
-            } else {
-                (
-                    Vec::new(),
-                    chat.transcript.status(),
-                    true,
-                    chat.agent_mode.clone().or_else(|| {
-                        Some(match agent {
-                            AgentKind::ClaudeCode => "default".into(),
-                            AgentKind::Codex => "on-request".into(),
-                            AgentKind::Antigravity => "ask".into(),
-                        })
-                    }),
-                    chat.agent_model.clone(),
-                    chat.agent_model.clone(),
-                    chat.agent_effort.clone(),
-                    0,
-                )
-            };
-
-        status["type"] = "chat".into();
-        status["session"] = json!(chat.session());
-        status["draft"] = match &chat.place {
-            Place::Draft(workspace) => json!(workspace),
-            Place::Session(_) => Value::Null,
-        };
-        status["open"] = json!(open);
-        status["agent"] = json!(agent.as_str());
-        status["mode"] = json!(mode);
-        status["model"] = json!(model);
-        status["modelName"] = json!(model_name.or(model.clone()));
-        status["tuning"] = match (agent, &effort) {
-            (AgentKind::Codex, effort_val) => json!({
-                "effort": {
-                    "items": ["low", "medium", "high", "xhigh"],
-                    "value": effort_val.as_deref().unwrap_or("medium"),
-                }
-            }),
-            _ => Value::Null,
-        };
-        status["readOnly"] = json!(false);
-        status["checkpointRev"] = json!(checkpoint_rev);
-        status["retry"] = Value::Null;
-
-        let from = match &chat.sent {
-            Some((sent, last)) => {
-                let same = rows.iter().zip(sent).take_while(|(a, b)| a == b).count();
-                if same == rows.len() && same == sent.len() && *last == status {
-                    return Ok(());
-                }
-                same
-            }
-            None => 0,
-        };
-        let mut message = status.clone();
-        message["from"] = json!(from);
-        message["rows"] = json!(rows[from..]);
-        chat.sent = Some((rows, status));
-        self.wire.send(message).await
+/// Resolves the oldest in-flight command reply without losing it on `tokio::select!` cancellation.
+async fn next_pending_reply(pending: &mut VecDeque<PendingReply>) -> FinishedReply {
+    let front = pending
+        .front_mut()
+        .expect("polled only when pending_replies is non-empty");
+    let outcome = match &mut front.slot {
+        ReplySlot::Ready(_) => None,
+        ReplySlot::Pending(rx) => Some(rx.await),
+    };
+    let item = pending.pop_front().expect("front was just polled");
+    let reply = match (item.slot, outcome) {
+        (ReplySlot::Ready(reply), None) => reply,
+        (ReplySlot::Pending(_), Some(Ok(reply))) => reply,
+        (ReplySlot::Pending(_), Some(Err(_))) => CommandReply {
+            result: Err(Refusal::Gone),
+            session: None,
+        },
+        _ => unreachable!(),
+    };
+    FinishedReply {
+        reply,
+        unchanged: item.unchanged,
+        verify_project_root: item.verify_project_root,
     }
 }
 
-enum Heard {
-    Cursor(Box<Option<Result<pb::AgentHostSessionEvent>>>),
-    AgentChanged,
-}
-
-/// The next event of the conversation on screen; waits forever when there is none.
-async fn heard(chat: &mut Option<Chat>) -> Heard {
-    if let Some(notify) = chat.as_mut().and_then(|c| c.agent_notify.as_mut()) {
-        let _ = notify.changed().await;
-        return Heard::AgentChanged;
-    }
+/// The next Cursor event. CLI revisions are coalesced by the publication timer.
+async fn heard(chat: &mut Option<Chat>) -> Option<Result<pb::AgentHostSessionEvent>> {
     match chat.as_mut().and_then(|chat| chat.events.as_mut()) {
-        Some(events) => Heard::Cursor(Box::new(events.next().await)),
+        Some(events) => events.next().await,
         None => std::future::pending().await,
     }
 }

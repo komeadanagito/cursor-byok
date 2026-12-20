@@ -1221,8 +1221,10 @@ dependencies = [
  "flate2",
  "futures-util",
  "gethostname",
+ "globset",
  "hex",
  "hudsucker",
+ "ignore",
  "image",
  "include_dir",
  "json5",
@@ -1234,10 +1236,13 @@ dependencies = [
  "protoc-bin-vendored",
  "pulldown-cmark",
  "qrcode",
+ "queryone-remote-client",
  "rcgen",
  "regex",
  "reqwest 0.12.28",
+ "ring",
  "rmcp 0.8.5",
+ "rustix",
  "serde",
  "serde_json",
  "serde_yaml",
@@ -4778,6 +4783,45 @@ name = "qrcode"
 version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ace1a365f55004297f2cf24acfd96d02966246ca423385273b58a7dc873ee14d"
+
+[[package]]
+name = "queryone-remote-client"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "include_dir",
+ "tokio",
+ "tower",
+]
+
+[[package]]
+name = "queryone-remote-relay"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "cookie",
+ "futures-util",
+ "hex",
+ "parking_lot",
+ "pem",
+ "queryone-remote-client",
+ "rand 0.9.5",
+ "reqwest 0.12.28",
+ "ring",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "spki",
+ "sqlx",
+ "tempfile",
+ "time",
+ "tokio",
+ "tokio-tungstenite 0.29.0",
+ "tokio-util",
+ "url",
+ "uuid",
+]
 
 [[package]]
 name = "quick-error"

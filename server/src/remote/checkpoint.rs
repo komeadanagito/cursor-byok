@@ -1,6 +1,7 @@
 //! Captures and restores per-turn workspace snapshots using private Git shadow refs.
 use std::path::{Path, PathBuf};
 
+use futures_util::stream::{self, StreamExt};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::process::Command;
@@ -24,6 +25,8 @@ pub(super) struct TurnCheckpoint {
     pub additions: usize,
     pub deletions: usize,
     pub created_ms: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub completed_ms: Option<i64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -47,6 +50,14 @@ struct RefMeta {
     phase: String,
     prompt: String,
     created_ms: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    completed_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    files_changed: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    additions: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    deletions: Option<usize>,
 }
 
 fn session_slug(session_id: &str) -> String {
@@ -241,6 +252,10 @@ pub(super) async fn commit_baseline(
         phase: "before".into(),
         prompt: prompt_clean.clone(),
         created_ms,
+        completed_ms: None,
+        files_changed: None,
+        additions: None,
+        deletions: None,
     };
     let commit = write_shadow_commit(root, tree, &meta).await?;
     let rname = ref_name(session_id, seq, "before");
@@ -256,6 +271,7 @@ pub(super) async fn commit_baseline(
         additions: 0,
         deletions: 0,
         created_ms,
+        completed_ms: None,
     })
 }
 
@@ -283,34 +299,68 @@ pub(super) async fn capture_after(
         .await
         .ok_or_else(|| Error::Config("workspace is not a git repository".into()))?;
     let tree = snapshot_tree(&root).await?;
+    let (files_changed, additions, deletions) =
+        diff_stats(&root, &baseline.before_ref, &tree).await;
     let meta = RefMeta {
         id: baseline.id.clone(),
         seq: baseline.seq,
         phase: "after".into(),
         prompt: baseline.prompt.clone(),
         created_ms: baseline.created_ms,
+        completed_ms: Some(now_ms().max(baseline.created_ms)),
+        files_changed: Some(files_changed),
+        additions: Some(additions),
+        deletions: Some(deletions),
     };
     let commit = write_shadow_commit(&root, &tree, &meta).await?;
     let rname = ref_name(session_id, baseline.seq, "after");
     run_git_checked(&root, &["update-ref", &rname, &commit]).await?;
 
-    let (files_changed, additions, deletions) =
-        diff_stats(&root, &baseline.before_ref, &rname).await;
     baseline.after_ref = Some(rname);
+    baseline.completed_ms = meta.completed_ms;
     baseline.files_changed = files_changed;
     baseline.additions = additions;
     baseline.deletions = deletions;
     Ok(baseline)
 }
 
-/// Lists all recorded checkpoints for `session_id` directly from Git shadow refs.
-pub(super) async fn list(workspace: &Path, session_id: &str) -> Vec<TurnCheckpoint> {
-    let Some(root) = repo_root(workspace).await else {
-        return Vec::new();
-    };
+#[cfg(test)]
+pub(super) mod test_hook {
+    use parking_lot::Mutex;
+    use std::sync::{Arc, OnceLock};
+    use tokio::sync::Notify;
+
+    type GatePair = (Arc<Notify>, Arc<Notify>);
+    static GATE: OnceLock<Mutex<Option<GatePair>>> = OnceLock::new();
+
+    pub(crate) struct PauseGuard;
+
+    impl Drop for PauseGuard {
+        fn drop(&mut self) {
+            *GATE.get_or_init(Default::default).lock() = None;
+        }
+    }
+
+    pub(crate) fn arm() -> (Arc<Notify>, Arc<Notify>, PauseGuard) {
+        let entered = Arc::new(Notify::new());
+        let release = Arc::new(Notify::new());
+        *GATE.get_or_init(Default::default).lock() = Some((entered.clone(), release.clone()));
+        (entered, release, PauseGuard)
+    }
+
+    pub(super) async fn wait_if_armed() {
+        let pair = GATE.get_or_init(Default::default).lock().clone();
+        if let Some((entered, release)) = pair {
+            entered.notify_one();
+            release.notified().await;
+        }
+    }
+}
+
+async fn load_refs(root: &Path, session_id: &str) -> Vec<(TurnCheckpoint, bool)> {
     let prefix = format!("{REF_PREFIX}/{}/", session_slug(session_id));
     let Ok(out) = run_git_checked(
-        &root,
+        root,
         &[
             "for-each-ref",
             "--format=%(refname)\t%(contents:lines=1)",
@@ -322,7 +372,7 @@ pub(super) async fn list(workspace: &Path, session_id: &str) -> Vec<TurnCheckpoi
         return Vec::new();
     };
 
-    let mut by_seq: std::collections::BTreeMap<u32, TurnCheckpoint> =
+    let mut by_seq: std::collections::BTreeMap<u32, (TurnCheckpoint, bool)> =
         std::collections::BTreeMap::new();
     for line in out.lines() {
         let Some((rname, body)) = line.split_once('\t') else {
@@ -331,34 +381,76 @@ pub(super) async fn list(workspace: &Path, session_id: &str) -> Vec<TurnCheckpoi
         let Ok(meta) = serde_json::from_str::<RefMeta>(body) else {
             continue;
         };
-        let entry = by_seq.entry(meta.seq).or_insert_with(|| TurnCheckpoint {
-            id: meta.id.clone(),
-            seq: meta.seq,
-            prompt: meta.prompt.clone(),
-            before_ref: String::new(),
-            after_ref: None,
-            files_changed: 0,
-            additions: 0,
-            deletions: 0,
-            created_ms: meta.created_ms,
+        let (entry, has_cached_stats) = by_seq.entry(meta.seq).or_insert_with(|| {
+            (
+                TurnCheckpoint {
+                    id: meta.id.clone(),
+                    seq: meta.seq,
+                    prompt: meta.prompt.clone(),
+                    before_ref: String::new(),
+                    after_ref: None,
+                    files_changed: 0,
+                    additions: 0,
+                    deletions: 0,
+                    created_ms: meta.created_ms,
+                    completed_ms: None,
+                },
+                false,
+            )
         });
         if meta.phase == "before" {
             entry.before_ref = rname.to_owned();
         } else if meta.phase == "after" {
             entry.after_ref = Some(rname.to_owned());
+            entry.completed_ms = meta.completed_ms;
+            if let (Some(files), Some(add), Some(del)) =
+                (meta.files_changed, meta.additions, meta.deletions)
+            {
+                entry.files_changed = files;
+                entry.additions = add;
+                entry.deletions = del;
+                *has_cached_stats = true;
+            }
         }
     }
 
-    let mut items: Vec<TurnCheckpoint> = by_seq
+    by_seq
         .into_values()
-        .filter(|cp| !cp.before_ref.is_empty())
-        .collect();
-    for item in &mut items {
-        if let Some(after) = &item.after_ref {
-            let (files, add, del) = diff_stats(&root, &item.before_ref, after).await;
-            item.files_changed = files;
-            item.additions = add;
-            item.deletions = del;
+        .filter(|(cp, _)| !cp.before_ref.is_empty())
+        .collect()
+}
+
+/// Lists all recorded checkpoints for `session_id` directly from Git shadow refs.
+pub(super) async fn list(workspace: &Path, session_id: &str) -> Vec<TurnCheckpoint> {
+    #[cfg(test)]
+    test_hook::wait_if_armed().await;
+    let Some(root) = repo_root(workspace).await else {
+        return Vec::new();
+    };
+    let entries = load_refs(&root, session_id).await;
+    let mut items: Vec<TurnCheckpoint> = Vec::with_capacity(entries.len());
+    let mut pending_stats = Vec::new();
+    for (idx, (cp, has_cached_stats)) in entries.into_iter().enumerate() {
+        if !has_cached_stats {
+            if let Some(after) = cp.after_ref.clone() {
+                pending_stats.push((idx, cp.before_ref.clone(), after));
+            }
+        }
+        items.push(cp);
+    }
+    if !pending_stats.is_empty() {
+        let computed: Vec<_> =
+            stream::iter(pending_stats.into_iter().map(|(idx, before, after)| {
+                let root = root.clone();
+                async move { (idx, diff_stats(&root, &before, &after).await) }
+            }))
+            .buffer_unordered(8)
+            .collect()
+            .await;
+        for (idx, (files, add, del)) in computed {
+            items[idx].files_changed = files;
+            items[idx].additions = add;
+            items[idx].deletions = del;
         }
     }
     items
@@ -372,9 +464,10 @@ pub(super) async fn diff_turn(
     let root = repo_root(workspace)
         .await
         .ok_or_else(|| Error::Config("workspace is not a git repository".into()))?;
-    let items = list(&root, session_id).await;
-    let cp = items
+    let cp = load_refs(&root, session_id)
+        .await
         .into_iter()
+        .map(|(cp, _)| cp)
         .find(|item| item.id == checkpoint_id)
         .ok_or_else(|| Error::Config(format!("checkpoint not found: {checkpoint_id}")))?;
 
@@ -403,9 +496,10 @@ pub(super) async fn restore(
     let root = repo_root(workspace)
         .await
         .ok_or_else(|| Error::Config("workspace is not a git repository".into()))?;
-    let items = list(&root, session_id).await;
-    let cp = items
+    let cp = load_refs(&root, session_id)
+        .await
         .into_iter()
+        .map(|(cp, _)| cp)
         .find(|item| item.id == checkpoint_id)
         .ok_or_else(|| Error::Config(format!("checkpoint not found: {checkpoint_id}")))?;
 
@@ -488,6 +582,29 @@ fn prune_empty_parents(file: &Path, stop_at: &Path) {
 mod tests {
     use super::*;
     use crate::remote::git::tests::init_temp_repo;
+
+    #[tokio::test]
+    async fn a_partial_turn_has_no_end_time_and_a_finished_turn_keeps_it_after_reopening() {
+        let repo = init_temp_repo().await;
+        let before = capture_before(repo.path(), "codex:restart", "turn")
+            .await
+            .unwrap()
+            .unwrap();
+        let partial = list(repo.path(), "codex:restart").await;
+        assert!(serde_json::to_value(&partial[0])
+            .unwrap()
+            .get("completedMs")
+            .is_none());
+        let after = capture_after(repo.path(), "codex:restart", before)
+            .await
+            .unwrap();
+        let finished = serde_json::to_value(&after).unwrap();
+        assert!(finished["completedMs"]
+            .as_i64()
+            .is_some_and(|ms| ms >= after.created_ms));
+        let reopened = list(repo.path(), "codex:restart").await;
+        assert_eq!(reopened, [after]);
+    }
 
     #[tokio::test]
     async fn capture_list_diff_and_restore_roundtrip_without_polluting_git_log() {

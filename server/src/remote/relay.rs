@@ -1,4 +1,4 @@
-//! Carries requests to Cursor's Agents Window over the connection it opened.
+//! Carries requests to Grok Build's Agents Window over the connection it opened.
 use std::{
     collections::HashMap,
     io::Read,
@@ -20,6 +20,11 @@ use crate::{Error, Result};
 
 const SERVICE: &str = "/agent.v1.AgentHostService/";
 const CANCEL: &str = "/cursor.remote-agent-host/CancelRequest";
+const TUNNEL_SETTINGS: &str = "/cursor.remote-agent-host/TunnelSettings";
+const WINDOW_UPDATE: &str = "/cursor.remote-agent-host/WindowUpdate";
+const FLOW_CONTROL_REVISION: u32 = 1;
+const INITIAL_WINDOW_BYTES: u32 = 4 * 1024 * 1024;
+const INITIAL_WINDOW_FRAMES: u32 = 64;
 const CALL_TIMEOUT: Duration = Duration::from_secs(20);
 /// Cursor sends nothing near this; a longer length is a broken stream.
 const MAX_FRAME_BYTES: usize = 64 * 1024 * 1024;
@@ -44,6 +49,26 @@ pub(super) struct Frame {
     error: String,
 }
 
+#[derive(Clone, PartialEq, Message)]
+struct TunnelSettings {
+    #[prost(uint32, tag = "1")]
+    protocol_revision: u32,
+    #[prost(uint32, tag = "2")]
+    initial_window_bytes: u32,
+    #[prost(uint32, tag = "3")]
+    initial_window_frames: u32,
+    #[prost(bool, tag = "4")]
+    pushes_controller_challenges_on_connect: bool,
+}
+
+#[derive(Clone, PartialEq, Message)]
+struct WindowUpdate {
+    #[prost(uint32, tag = "1")]
+    bytes: u32,
+    #[prost(uint32, tag = "2")]
+    frames: u32,
+}
+
 type Answers = mpsc::UnboundedSender<Result<Vec<u8>>>;
 
 /// One connection at a time: Cursor replaces a connection before it drops the old one.
@@ -58,6 +83,7 @@ struct Connection {
     id: u64,
     outgoing: mpsc::UnboundedSender<Frame>,
     calls: HashMap<String, Answers>,
+    flow_control: bool,
 }
 
 impl Default for Relay {
@@ -77,17 +103,37 @@ impl Relay {
     }
 
     /// Serves one `ConnectTarget` call: `incoming` is its request body, the
-    /// returned stream its response body.
+    /// returned stream its response body. When `flow_control` is negotiated via
+    /// `x-cursor-agent-host-tunnel-revisions: 1`, sends the opening `TunnelSettings`
+    /// frame before any heartbeat or RPC frame and replenishes per-call credits.
     pub fn accept(
         &self,
         incoming: impl Stream<Item = std::result::Result<Bytes, axum::Error>> + Send + Unpin + 'static,
+        flow_control: bool,
     ) -> impl Stream<Item = std::result::Result<Bytes, std::convert::Infallible>> {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (outgoing, frames) = mpsc::unbounded_channel();
+        if flow_control {
+            // Must be frame #0 on the response stream before any heartbeat reply or RPC.
+            let _ = outgoing.send(Frame {
+                id: String::new(),
+                method: TUNNEL_SETTINGS.into(),
+                data: TunnelSettings {
+                    protocol_revision: FLOW_CONTROL_REVISION,
+                    initial_window_bytes: INITIAL_WINDOW_BYTES,
+                    initial_window_frames: INITIAL_WINDOW_FRAMES,
+                    pushes_controller_challenges_on_connect: true,
+                }
+                .encode_to_vec(),
+                kind: RESPONSE,
+                error: String::new(),
+            });
+        }
         *self.current.lock() = Some(Connection {
             id,
             outgoing,
             calls: HashMap::new(),
+            flow_control,
         });
         self.connected.send_replace(Some(id));
         let relay = self.clone();
@@ -158,6 +204,11 @@ impl Relay {
                 let Some(call) = connection.calls.get(&frame.id) else {
                     return;
                 };
+                // Grok Build / Cursor 3.35.4+ deducts flow-control credits for each non-empty
+                // RESPONSE frame; replenish immediately so streaming calls never stall.
+                let credit_bytes = (connection.flow_control && kind == RESPONSE)
+                    .then(|| u32::try_from(frame.data.len()).ok().filter(|&n| n > 0))
+                    .flatten();
                 let answer = match kind {
                     ERROR => Err(refusal(&frame.error)),
                     _ => Ok(frame.data),
@@ -165,6 +216,14 @@ impl Relay {
                 let failed = answer.is_err();
                 if call.send(answer).is_err() || failed {
                     connection.calls.remove(&frame.id);
+                } else if let Some(bytes) = credit_bytes {
+                    let _ = connection.outgoing.send(Frame {
+                        id: frame.id,
+                        method: WINDOW_UPDATE.into(),
+                        data: WindowUpdate { bytes, frames: 1 }.encode_to_vec(),
+                        kind: RESPONSE,
+                        error: String::new(),
+                    });
                 }
             }
         }
@@ -178,7 +237,7 @@ impl Relay {
         let mut call = self.start(method, request)?;
         let answer = tokio::time::timeout(CALL_TIMEOUT, call.answers.recv())
             .await
-            .map_err(|_| Error::Provider(format!("Cursor did not answer {method}")))?
+            .map_err(|_| Error::Provider(format!("Grok Build did not answer {method}")))?
             .ok_or_else(disconnected)??;
         Ok(Response::decode(answer.as_slice())?)
     }
@@ -253,11 +312,11 @@ impl Drop for Call {
 }
 
 fn disconnected() -> Error {
-    Error::Provider("Cursor's Agents Window is not connected".into())
+    Error::Provider("Grok Build's Agents Window is not connected".into())
 }
 
 fn refusal(error: &str) -> Error {
-    Error::Provider(format!("Cursor refused the remote request: {error}"))
+    Error::Provider(format!("Grok Build refused the remote request: {error}"))
 }
 
 fn envelope(flags: u8, payload: &[u8]) -> Bytes {
@@ -310,7 +369,7 @@ pub(super) mod testing {
         pub fn connect(relay: &Relay) -> Self {
             let (sender, body) = mpsc::unbounded_channel();
             let frames = relay
-                .accept(UnboundedReceiverStream::new(body))
+                .accept(UnboundedReceiverStream::new(body), false)
                 .map(|bytes| bytes.unwrap());
             Self {
                 sender,

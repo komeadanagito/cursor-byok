@@ -1,7 +1,7 @@
 //! Spawns local agent CLIs and exchanges newline-delimited JSON or JSON-RPC 2.0 over stdio.
 use std::{
     collections::HashMap,
-    path::{Path, PathBuf},
+    path::Path,
     process::Stdio,
     sync::{
         atomic::{AtomicU64, Ordering},
@@ -36,32 +36,7 @@ pub(super) enum JsonRpcIncoming {
     Closed,
 }
 
-/// Resolves a CLI binary name (or explicit path) on PATH, handling Windows `.cmd`/`.ps1` shims.
-pub(super) fn resolve_executable(name_or_path: &str) -> Option<PathBuf> {
-    let candidate = Path::new(name_or_path);
-    if candidate.components().count() > 1 || candidate.is_absolute() {
-        return candidate.is_file().then(|| candidate.to_path_buf());
-    }
-    let path_var = std::env::var_os("PATH")?;
-    #[cfg(windows)]
-    let exts: &[&str] = &[".exe", ".cmd", ".bat", ".ps1", ""];
-    #[cfg(not(windows))]
-    let exts: &[&str] = &[""];
-
-    for dir in std::env::split_paths(&path_var) {
-        for ext in exts {
-            let file = if ext.is_empty() {
-                dir.join(name_or_path)
-            } else {
-                dir.join(format!("{name_or_path}{ext}"))
-            };
-            if file.is_file() {
-                return Some(file);
-            }
-        }
-    }
-    None
-}
+pub(super) use crate::local_app::cli_tools::resolve_executable;
 
 /// Builds a `tokio::process::Command` that executes `executable` without a visible console on Windows.
 pub(super) fn build_command(executable: &Path, args: &[&str], cwd: Option<&str>) -> Command {
@@ -96,6 +71,16 @@ pub(super) fn build_command(executable: &Path, args: &[&str], cwd: Option<&str>)
         c
     };
 
+    // Node-based launchers use /usr/bin/env, including when started from Finder.
+    #[cfg(target_os = "macos")]
+    if let Some(node) = resolve_executable("node") {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        if let Ok(path) = std::env::join_paths(
+            std::env::split_paths(&path).chain(node.parent().map(Path::to_owned)),
+        ) {
+            cmd.env("PATH", path);
+        }
+    }
     if let Some(dir) = cwd.filter(|d| !d.is_empty() && Path::new(d).is_dir()) {
         cmd.current_dir(dir);
     }
@@ -103,12 +88,88 @@ pub(super) fn build_command(executable: &Path, args: &[&str], cwd: Option<&str>)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
+    // Isolate each agent CLI in its own process group so shutdown can terminate
+    // wrapper-spawned helper processes without signaling the host server itself.
+    #[cfg(unix)]
+    cmd.process_group(0);
     #[cfg(windows)]
     {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
     cmd
+}
+
+#[cfg(unix)]
+fn kill_process_group(pgid: i32) {
+    if pgid <= 1 {
+        return;
+    }
+    unsafe extern "C" {
+        fn kill(pid: i32, sig: i32) -> i32;
+    }
+    const SIGKILL: i32 = 9;
+    // SAFETY: `pgid > 1` is the process group led by a child not yet reaped by this process.
+    let _ = unsafe { kill(-pgid, SIGKILL) };
+}
+
+/// Owns a spawned agent CLI process and terminates its entire process group on shutdown or drop.
+pub(super) struct ManagedChild {
+    child: Child,
+    #[cfg(unix)]
+    pgid: Option<i32>,
+}
+
+impl ManagedChild {
+    pub fn new(child: Child) -> Self {
+        #[cfg(unix)]
+        let pgid = child
+            .id()
+            .and_then(|id| i32::try_from(id).ok())
+            .filter(|&id| id > 1);
+        Self {
+            child,
+            #[cfg(unix)]
+            pgid,
+        }
+    }
+
+    pub async fn terminate(&mut self) {
+        #[cfg(unix)]
+        if let Some(pgid) = self.pgid.take() {
+            kill_process_group(pgid);
+        }
+        let _ = self.child.kill().await;
+    }
+
+    pub async fn wait(&mut self) -> std::io::Result<std::process::ExitStatus> {
+        let status = self.child.wait().await;
+        #[cfg(unix)]
+        if status.is_ok() {
+            self.pgid = None;
+        }
+        status
+    }
+
+    #[cfg(test)]
+    pub fn try_wait(&mut self) -> std::io::Result<Option<std::process::ExitStatus>> {
+        let status = self.child.try_wait()?;
+        #[cfg(unix)]
+        if status.is_some() {
+            self.pgid = None;
+        }
+        Ok(status)
+    }
+}
+
+impl Drop for ManagedChild {
+    fn drop(&mut self) {
+        #[cfg(unix)]
+        if let Some(pgid) = self.pgid.take() {
+            kill_process_group(pgid);
+        }
+        let _ = self.child.start_kill();
+    }
 }
 
 /// Bidirectional JSON-RPC 2.0 client over a child process's stdin/stdout.
@@ -123,7 +184,7 @@ impl JsonRpcProcess {
     pub fn spawn(
         mut cmd: Command,
         label: &'static str,
-    ) -> Result<(Self, mpsc::UnboundedReceiver<JsonRpcIncoming>, Child)> {
+    ) -> Result<(Self, mpsc::UnboundedReceiver<JsonRpcIncoming>, ManagedChild)> {
         let mut child = cmd
             .spawn()
             .map_err(|error| Error::Provider(format!("failed to spawn {label}: {error}")))?;
@@ -136,13 +197,14 @@ impl JsonRpcProcess {
             .take()
             .ok_or_else(|| Error::Provider(format!("{label}: missing stdout")))?;
         let stderr = child.stderr.take();
+        let child = ManagedChild::new(child);
 
         let (outgoing_tx, mut outgoing_rx) = mpsc::unbounded_channel::<Value>();
         let (incoming_tx, incoming_rx) = mpsc::unbounded_channel::<JsonRpcIncoming>();
         let pending: Arc<Mutex<HashMap<u64, oneshot::Sender<Result<Value>>>>> =
             Arc::new(Mutex::new(HashMap::new()));
 
-        tokio::spawn(async move {
+        let writer = tokio::spawn(async move {
             let mut stdin = stdin;
             while let Some(msg) = outgoing_rx.recv().await {
                 let Ok(mut line) = serde_json::to_string(&msg) else {
@@ -161,7 +223,7 @@ impl JsonRpcProcess {
                 let mut lines = BufReader::new(stderr).lines();
                 while let Ok(Some(line)) = lines.next_line().await {
                     if !line.trim().is_empty() {
-                        tracing::debug!(agent = label, stderr = %line, "agent stderr");
+                        tracing::debug!(agent = label, bytes = line.len(), "agent stderr");
                     }
                 }
             });
@@ -176,7 +238,7 @@ impl JsonRpcProcess {
                     continue;
                 }
                 let Ok(value) = serde_json::from_str::<Value>(trimmed) else {
-                    tracing::debug!(agent = label, line = %trimmed, "non-json stdout line");
+                    tracing::debug!(agent = label, bytes = trimmed.len(), "non-json stdout line");
                     continue;
                 };
                 let id = value.get("id").cloned();
@@ -214,6 +276,10 @@ impl JsonRpcProcess {
                     (None, None) => {}
                 }
             }
+            // Close the request queue before draining it so a racing retry cannot
+            // enqueue a request after the last possible response.
+            writer.abort();
+            let _ = writer.await;
             for (_, tx) in pending_reader.lock().drain() {
                 let _ = tx.send(Err(Error::Provider(format!("{label}: process closed"))));
             }
@@ -232,16 +298,18 @@ impl JsonRpcProcess {
     }
 
     pub async fn request(&self, method: &str, params: Value) -> Result<Value> {
-        self.request_with_timeout(method, params, DEFAULT_REQUEST_TIMEOUT)
+        self.begin_request(method, params, DEFAULT_REQUEST_TIMEOUT)?
             .await
     }
 
-    pub async fn request_with_timeout(
+    // A following cancellation must enter the transport after its prompt, even
+    // when the task awaiting the response has not been scheduled yet.
+    pub fn begin_request(
         &self,
         method: &str,
         params: Value,
         timeout: Duration,
-    ) -> Result<Value> {
+    ) -> Result<impl std::future::Future<Output = Result<Value>> + Send + 'static> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
         self.pending.lock().insert(id, tx);
@@ -255,14 +323,18 @@ impl JsonRpcProcess {
             self.pending.lock().remove(&id);
             return Err(Error::Provider(format!("{method}: process closed")));
         }
-        match tokio::time::timeout(timeout, rx).await {
-            Ok(Ok(res)) => res,
-            Ok(Err(_)) => Err(Error::Provider(format!("{method}: response dropped"))),
-            Err(_) => {
-                self.pending.lock().remove(&id);
-                Err(Error::Provider(format!("{method}: timed out")))
+        let method = method.to_owned();
+        let pending = Arc::clone(&self.pending);
+        Ok(async move {
+            match tokio::time::timeout(timeout, rx).await {
+                Ok(Ok(res)) => res,
+                Ok(Err(_)) => Err(Error::Provider(format!("{method}: response dropped"))),
+                Err(_) => {
+                    pending.lock().remove(&id);
+                    Err(Error::Provider(format!("{method}: timed out")))
+                }
             }
-        }
+        })
     }
 
     pub fn notify(&self, method: &str, params: Value) -> Result<()> {
@@ -296,5 +368,69 @@ impl JsonRpcProcess {
         self.outgoing
             .send(payload)
             .map_err(|_| Error::Provider("json-rpc error: process closed".into()))
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn requests_after_cli_exit_fail_without_waiting_for_the_rpc_timeout() {
+        let command = build_command(Path::new("/bin/sh"), &["-c", "exit 0"], None);
+        let (rpc, mut events, mut child) = JsonRpcProcess::spawn(command, "fixture").unwrap();
+        assert!(matches!(events.recv().await, Some(JsonRpcIncoming::Closed)));
+        child.wait().await.unwrap();
+        let result = tokio::time::timeout(
+            Duration::from_secs(1),
+            rpc.request("session/load", json!({})),
+        )
+        .await
+        .expect("CLI already closed");
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn terminating_a_managed_agent_process_kills_its_grandchild_writers() {
+        let home = tempfile::tempdir().unwrap();
+        let pid_file = home.path().join("grandchild.pid");
+        let script = format!(
+            r#"/bin/sh -c 'echo $$ > "{}" ; sleep 30' >/dev/null 2>&1 &
+while IFS= read -r _; do :; done"#,
+            pid_file.display()
+        );
+        let command = build_command(Path::new("/bin/sh"), &["-c", &script], None);
+        let (_rpc, _events, mut child) = JsonRpcProcess::spawn(command, "fixture").unwrap();
+        let grandchild = tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                if let Ok(raw) = std::fs::read_to_string(&pid_file) {
+                    if let Ok(pid) = raw.trim().parse::<i32>() {
+                        break pid;
+                    }
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("grandchild pid file");
+        assert!(grandchild > 1);
+
+        child.terminate().await;
+
+        let alive = tokio::time::timeout(Duration::from_secs(2), async {
+            unsafe extern "C" {
+                fn kill(pid: i32, sig: i32) -> i32;
+            }
+            loop {
+                // SAFETY: signal 0 only checks whether the process still exists.
+                if unsafe { kill(grandchild, 0) } != 0 {
+                    break false;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap_or(true);
+        assert!(!alive, "grandchild PID {grandchild} survived terminate()");
     }
 }

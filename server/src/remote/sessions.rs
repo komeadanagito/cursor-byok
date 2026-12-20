@@ -6,6 +6,7 @@ use prost::Message;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::{
@@ -34,14 +35,15 @@ const HISTORY_TURNS: usize = 40;
 /// Cursor refuses to be asked for more at once.
 const MAX_BLOBS: usize = 64;
 
+type ApprovalGrants = BTreeMap<String, Vec<(&'static str, CancellationToken)>>;
+
 #[derive(Clone)]
 pub(super) struct Sessions {
     relay: Relay,
     modes: MessageModes,
     ssh: SshChats,
     retries: UpstreamRetries,
-    /// Approval kinds the phone said "always" to, by session.
-    always: Arc<std::sync::Mutex<BTreeMap<String, std::collections::HashSet<&'static str>>>>,
+    always: Arc<std::sync::Mutex<ApprovalGrants>>,
 }
 
 /// What the agent was asked for is answered with one of these.
@@ -88,6 +90,24 @@ struct Listed<'a> {
 }
 
 impl Overview {
+    // Follow the same ownership boundary as the sidebar. A child session is not an
+    // additional conversation and SSH sessions belong to a different computer.
+    pub(super) fn activity(
+        &self,
+    ) -> impl Iterator<Item = (&str, pb::AgentHostSessionStatus, i64)> + '_ {
+        self.open
+            .iter()
+            .flat_map(|open| open.sessions.values())
+            .filter(|session| session.parent.is_none())
+            .map(|session| {
+                (
+                    session.session_id.as_str(),
+                    session.status(),
+                    updated_ms(session),
+                )
+            })
+    }
+
     pub fn has_workspace(&self, path: &str) -> bool {
         let open = self.open.as_ref();
         open.is_some_and(|open| open.workspaces.iter().any(|known| known == path))
@@ -119,6 +139,16 @@ impl Overview {
     pub fn workspace_of(&self, session: &str) -> Option<String> {
         let session = self.open.as_ref()?.sessions.get(session)?;
         workspace_path(session.workspace.as_ref()).map(ToOwned::to_owned)
+    }
+
+    pub(super) fn cursor_turns(&self, session: &str) -> impl Iterator<Item = &str> {
+        self.open
+            .as_ref()
+            .and_then(|open| open.sessions.get(session))
+            .into_iter()
+            .flat_map(|row| row.running_turn_id.iter().chain(&row.queued_turn_ids))
+            .map(String::as_str)
+            .filter(|turn| !turn.is_empty())
     }
 
     pub fn model(&self, session: &str) -> Option<pb::RequestedModel> {
@@ -242,22 +272,35 @@ impl Sessions {
         }
     }
 
-    /// The phone said "always" to an approval of this kind in this session.
-    pub(super) fn always_allow(&self, session_id: &str, kind: &'static str) {
-        self.always
-            .lock()
-            .expect("always-allow lock")
-            .entry(session_id.into())
-            .or_default()
-            .insert(kind);
+    // An approval belongs to the device that granted it, even if another
+    // viewer receives the next request for the same conversation.
+    pub(super) fn always_allow(
+        &self,
+        session_id: &str,
+        kind: &'static str,
+        grant: CancellationToken,
+    ) {
+        let mut approvals = self.always.lock().expect("always-allow lock");
+        let grants = approvals.entry(session_id.into()).or_default();
+        grants.retain(|(_, token)| !token.is_cancelled());
+        let approval = (kind, grant);
+        if !grants.contains(&approval) {
+            grants.push(approval);
+        }
     }
 
-    pub(super) fn is_always_allowed(&self, session_id: &str, kind: &'static str) -> bool {
+    pub(super) fn approval_grant(
+        &self,
+        session_id: &str,
+        kind: &'static str,
+    ) -> Option<CancellationToken> {
         self.always
             .lock()
             .expect("always-allow lock")
-            .get(session_id)
-            .is_some_and(|kinds| kinds.contains(kind))
+            .get(session_id)?
+            .iter()
+            .find(|(approved, token)| *approved == kind && !token.is_cancelled())
+            .map(|(_, token)| token.clone())
     }
 
     /// Which time its model is being tried again; `None` while it answers.
@@ -479,7 +522,7 @@ impl Sessions {
         text: String,
         mode: pb::AgentMode,
         model: pb::RequestedModel,
-    ) -> Result<()> {
+    ) -> Result<String> {
         let message_id = Uuid::new_v4().to_string();
         self.modes.choose(message_id.clone(), mode);
         let request = pb::SendAgentHostMessageRequest {
@@ -493,7 +536,7 @@ impl Sessions {
         self.relay
             .call::<_, pb::SendAgentHostMessageResponse>("SendMessage", &request)
             .await
-            .map(drop)
+            .map(|reply| reply.turn_id)
     }
 
     pub async fn stop(&self, session_id: &str, turn_id: &str) -> Result<()> {
@@ -631,6 +674,24 @@ mod tests {
             running_turn_id: running.map(Into::into),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn cursor_activity_keeps_the_original_turn_time_and_omits_nested_sessions() {
+        let mut root = session(Some("private"), Some(123), Some("turn"));
+        root.status = pb::AgentHostSessionStatus::Running as i32;
+        let mut child = root.clone();
+        child.parent = Some(Default::default());
+        let overview = Overview {
+            open: Some(Open {
+                sessions: BTreeMap::from([("root".into(), root), ("child".into(), child)]),
+                ..Default::default()
+            }),
+        };
+        assert_eq!(
+            overview.activity().collect::<Vec<_>>(),
+            vec![("s", pb::AgentHostSessionStatus::Running, 123_000)]
+        );
     }
 
     #[test]

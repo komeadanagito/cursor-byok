@@ -1,6 +1,6 @@
 //! Turns remote control on and off and manages the phones paired with it.
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     Json,
 };
@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     remote::{DeviceLoginResult, PairingLink, RemoteStatus},
+    store::RemoteHostRequest,
     Result,
 };
 
@@ -56,24 +57,7 @@ pub async fn web_tunnel_login(
         .remote()
         .web_tunnel_login(input.server_url, input.email, input.password)
         .await?;
-    let status = service.remote().status().await?;
-    Ok(Json(match result {
-        DeviceLoginResult::Bound { .. } => WebTunnelLoginResponse {
-            requires_2fa: false,
-            temp_token: None,
-            user_email_masked: None,
-            status,
-        },
-        DeviceLoginResult::Requires2fa {
-            temp_token,
-            user_email_masked,
-        } => WebTunnelLoginResponse {
-            requires_2fa: true,
-            temp_token: Some(temp_token),
-            user_email_masked: Some(user_email_masked),
-            status,
-        },
-    }))
+    login_response(service, result).await
 }
 
 pub async fn web_tunnel_login_2fa(
@@ -84,9 +68,16 @@ pub async fn web_tunnel_login_2fa(
         .remote()
         .web_tunnel_login_2fa(input.server_url, input.temp_token, input.totp_code)
         .await?;
+    login_response(service, result).await
+}
+
+async fn login_response(
+    service: ControlService,
+    result: DeviceLoginResult,
+) -> Result<Json<WebTunnelLoginResponse>> {
     let status = service.remote().status().await?;
     Ok(Json(match result {
-        DeviceLoginResult::Bound { .. } => WebTunnelLoginResponse {
+        DeviceLoginResult::Bound => WebTunnelLoginResponse {
             requires_2fa: false,
             temp_token: None,
             user_email_masked: None,
@@ -133,4 +124,90 @@ pub async fn remove_device(
 ) -> Result<StatusCode> {
     service.remote().remove_device(&id).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+pub struct ApprovalInput {
+    allow: bool,
+}
+
+pub async fn decide_approval(
+    State(service): State<ControlService>,
+    Path(id): Path<String>,
+    Json(input): Json<ApprovalInput>,
+) -> Result<Json<RemoteStatus>> {
+    service.remote().decide_approval(&id, input.allow).await?;
+    status(State(service)).await
+}
+
+pub async fn revoke_pairing(
+    State(service): State<ControlService>,
+    Path(id): Path<String>,
+) -> Result<Json<RemoteStatus>> {
+    service.remote().revoke_pairing(&id).await?;
+    status(State(service)).await
+}
+
+pub async fn retry_web_tunnel(State(service): State<ControlService>) -> Result<Json<RemoteStatus>> {
+    service.remote().retry_web_tunnel().await?;
+    status(State(service)).await
+}
+
+pub async fn reachability(State(service): State<ControlService>) -> Result<Json<RemoteStatus>> {
+    service.remote().check_web_tunnel().await?;
+    status(State(service)).await
+}
+
+pub async fn environments(State(service): State<ControlService>) -> Result<Json<impl Serialize>> {
+    Ok(Json(service.remote().environments().await?))
+}
+
+#[derive(Deserialize)]
+pub struct HostRequestInput {
+    #[serde(default)]
+    server_url: String,
+    email: String,
+}
+
+#[derive(Deserialize)]
+pub struct CancelHostRequest {
+    request_id: String,
+}
+
+#[derive(Serialize)]
+pub struct HostRequestResponse {
+    request: Option<RemoteHostRequest>,
+}
+
+pub async fn host_request(
+    State(service): State<ControlService>,
+) -> Result<Json<HostRequestResponse>> {
+    Ok(Json(HostRequestResponse {
+        request: service.remote().host_request().await?,
+    }))
+}
+
+pub async fn create_host_request(
+    State(service): State<ControlService>,
+    Json(input): Json<HostRequestInput>,
+) -> Result<Json<HostRequestResponse>> {
+    let request = service
+        .remote()
+        .create_host_request(input.server_url, input.email)
+        .await?;
+    Ok(Json(HostRequestResponse {
+        request: Some(request),
+    }))
+}
+
+pub async fn cancel_host_request(
+    State(service): State<ControlService>,
+    Query(query): Query<CancelHostRequest>,
+) -> Result<Json<HostRequestResponse>> {
+    Ok(Json(HostRequestResponse {
+        request: service
+            .remote()
+            .cancel_host_request(&query.request_id)
+            .await?,
+    }))
 }

@@ -1,4 +1,4 @@
-//! Exposes the active Agent workspace only to the loopback management UI.
+//! Starts the local Agent workspace on a validated loopback WebSocket, independently of phones.
 use super::{web, RemoteControl};
 use axum::{
     extract::{Query, State, WebSocketUpgrade},
@@ -10,22 +10,31 @@ use axum::{
 
 impl RemoteControl {
     pub(crate) fn desktop_router<S: Clone + Send + Sync + 'static>(&self) -> Router<S> {
-        web::assets(true)
+        queryone_remote_client::assets(true)
             .route("/ws", get(connect))
             .route("/api/file", get(file))
             .with_state(self.clone())
     }
 }
 
+fn loopback_host(headers: &HeaderMap) -> Option<&str> {
+    let mut hosts = headers.get_all(header::HOST).iter();
+    let host = hosts.next()?.to_str().ok()?;
+    (hosts.next().is_none()
+        && host
+            .parse::<std::net::SocketAddr>()
+            .is_ok_and(|addr| addr.ip().is_loopback()))
+    .then_some(host)
+}
+
 pub(super) fn desktop_origin(headers: &HeaderMap) -> bool {
-    let Some(host) = headers.get(header::HOST).and_then(|h| h.to_str().ok()) else {
-        return false;
-    };
-    host.parse::<std::net::SocketAddr>()
-        .is_ok_and(|addr| addr.ip().is_loopback())
-        && headers
-            .get(header::ORIGIN)
+    let mut origins = headers.get_all(header::ORIGIN).iter();
+    loopback_host(headers).is_some_and(|host| {
+        origins
+            .next()
             .is_some_and(|origin| origin == format!("http://{host}").as_str())
+            && origins.next().is_none()
+    })
 }
 
 async fn connect(
@@ -36,11 +45,11 @@ async fn connect(
     if !desktop_origin(&headers) {
         return StatusCode::FORBIDDEN.into_response();
     }
-    let state = remote.inner.state.lock().await;
-    let Some(active) = &state.active else {
-        return StatusCode::CONFLICT.into_response();
-    };
-    web::desktop_connection(upgrade, active.phones.clone(), active.stop.clone())
+    let mut state = remote.inner.state.lock().await;
+    if state.closed {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
+    web::desktop_connection(upgrade, remote.inner.workspace(&mut state))
 }
 
 async fn file(
@@ -48,24 +57,18 @@ async fn file(
     headers: HeaderMap,
     Query(query): Query<web::FileQuery>,
 ) -> Response {
-    if !headers
-        .get("sec-fetch-site")
-        .is_some_and(|value| value == "same-origin")
+    if loopback_host(&headers).is_none()
+        || (headers.contains_key(header::ORIGIN) && !desktop_origin(&headers))
+        || !headers
+            .get("sec-fetch-site")
+            .is_some_and(|value| value == "same-origin")
     {
         return StatusCode::FORBIDDEN.into_response();
     }
-    let phones = remote
-        .inner
-        .state
-        .lock()
-        .await
-        .active
-        .as_ref()
-        .map(|active| active.phones.clone());
-    let Some(phones) = phones else {
+    let Some(workspace) = remote.inner.state.lock().await.workspace.clone() else {
         return StatusCode::CONFLICT.into_response();
     };
-    let mut response = web::preview(phones, query).await;
+    let mut response = web::preview(workspace, query).await;
     response.headers_mut().insert(
         header::CONTENT_SECURITY_POLICY,
         "sandbox; default-src 'none'".parse().unwrap(),

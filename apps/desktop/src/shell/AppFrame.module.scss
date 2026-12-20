@@ -14,3 +14,17 @@
 .windows {
   --window-corner-safe-bottom: 6px;
 }
+
+.shell:has(iframe[data-agent-theme="dark"]) {
+  --vscode-editor-background: #0a0a0a;
+  --vscode-foreground: #f4f4f5;
+  color-scheme: dark;
+  background: #0a0a0a;
+}
+
+.shell:has(iframe[data-agent-theme="light"]) {
+  --vscode-editor-background: #f7f8fa;
+  --vscode-foreground: #1b2028;
+  color-scheme: light;
+  background: #f7f8fa;
+}

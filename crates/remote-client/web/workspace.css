@@ -1,0 +1,287 @@
+/* QueryOne window chrome, project navigation and the draft-to-thread layout. */
+.side-rail, .history-controls, .draft-heading { display: none; }
+.project-search .search-focus {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  min-width: 18px;
+  min-height: 18px;
+  padding: 0;
+  border-radius: 4px;
+  color: var(--muted);
+}
+.project-search .search-focus .icon { width: 14px; height: 14px; }
+.project-search .palette-kbd {
+  flex: none;
+  height: 20px;
+  min-height: 20px;
+  padding: 0 5px;
+  border-radius: 4px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--faint);
+  font: 500 10.5px/1 var(--sans);
+}
+.project-search .palette-kbd:hover { color: var(--title); border-color: var(--bubble-focus); }
+.empty-add {
+  display: flex;
+  align-self: center;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 32px;
+  padding-inline: 12px;
+  font-size: var(--f-small);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+}
+.empty-add:hover { background: var(--hover); }
+.empty-add .icon { width: 15px; height: 15px; }
+#sidebar:has(.empty-add:not([hidden])) .side-body { flex: 0 1 auto; }
+#sidebar .side-foot { margin-top: auto; }
+#sidebar .side-body:has(.notice) .notice { padding-block: 28px 16px; }
+#sidebar .side-body .notice-icon { display: none; }
+#chat { container-type: inline-size; }
+.chat-names { text-align: start; }
+.draft-heading {
+  color: var(--title);
+  font: 590 clamp(21px, 3.6cqw, 29px)/1.35 var(--sans);
+  letter-spacing: -.035em;
+  text-align: center;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-block: 0 16px;
+}
+.draft-heading button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 10px;
+  min-height: 34px;
+  min-width: 0;
+  max-width: 100%;
+  background: var(--wash);
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  font-size: .74em;
+}
+.draft-heading button:hover { background: var(--hover); }
+.draft-heading button span, .status-project span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.draft-heading .icon { color: var(--muted); width: 16px; height: 16px; }
+@media (min-width: 760px) {
+  #sidebar {
+    grid-area: 1 / 1;
+    width: var(--sidebar-width, 256px);
+    min-width: 0;
+  }
+  #chat, #settings { grid-area: 1 / 2; position: relative; }
+  body[data-sidebar="collapsed"] #sidebar {
+    transform: translateX(-100%);
+    opacity: 0;
+    visibility: hidden;
+  }
+  .side-rail {
+    display: block;
+    position: relative;
+    z-index: 3;
+    grid-area: 1 / 1;
+    justify-self: end;
+    width: 8px;
+    margin-right: -4px;
+    cursor: col-resize;
+    touch-action: none;
+    outline: none;
+  }
+  .side-rail::after {
+    content: "";
+    position: absolute;
+    inset: 0 3px;
+    background: var(--bubble-focus);
+    opacity: 0;
+    transition: opacity 140ms var(--ease-out);
+  }
+  .side-rail:is(:hover,:focus-visible)::after, [data-resizing] .side-rail::after { opacity: 1; }
+  body[data-view="gate"] .side-rail { display: none; }
+  [data-resizing] { cursor: col-resize; user-select: none; }
+  [data-collapse-pending="true"] #sidebar { opacity: .35; }
+  .history-controls { display: flex; flex: none; align-items: center; gap: 2px; }
+  .history-controls .plain { width: 28px; height: 28px; min-width: 28px; min-height: 28px; border-radius: 8px; }
+  .history-controls .plain .icon { width: 14px; height: 14px; }
+  .history-controls .plain:disabled { color: var(--faint); opacity: .4; }
+  #chats { flex: 0 1 auto; }
+  #chats:disabled { opacity: 1; }
+  #chat.draft .breadcrumb { visibility: hidden; }
+  .composer .chip-model { margin-inline-start: auto; }
+  button.status-project:hover { background: var(--hover); color: var(--title); }
+  .workspace-hero h1 { font-size: clamp(24px, 3.8cqw, 32px); font-weight: 600; }
+  .workspace-hero p { font-size: 15px; }
+  .workspace-hero button { min-height: 36px; font-size: 14px; }
+  .side-body { scrollbar-width: thin; }
+  @media (prefers-reduced-motion: no-preference) {
+    body[data-ready]:not([data-resizing]) #sidebar {
+      transition: transform 180ms var(--ease-drawer), opacity 160ms var(--ease-out), visibility 0s;
+    }
+    body[data-ready][data-sidebar="collapsed"] #sidebar { transition-delay: 0s, 0s, 180ms; }
+  }
+}
+@media (min-height: 470px) {
+  #chat.draft #scroll { flex: 1 1 0; overflow: hidden; visibility: hidden; }
+  #chat.draft #dock { order: 1; }
+  #chat.draft .draft-heading { display: flex; }
+  #chat.draft::after { content: ""; order: 2; flex: 1.3 1 0; }
+  #chat.draft #statusbar { order: 3; }
+}
+@media (max-width: 759.98px) {
+  .project-search .search-focus { height: 24px; width: 24px; }
+  .project-search .palette-kbd { display: none; }
+  .project-search input { font-size: 16px; }
+  #chat.draft #notice { display: none; }
+  #chat.draft .draft-heading { margin-bottom: 14px; }
+  #chat.draft .draft-heading button { min-height: 44px; font-size: 16px; }
+  .agent-workspace .chat-head { padding-block: 5px; }
+  .agent-workspace .chat-head :is(.plain, .line) { min-height: 44px; }
+  .agent-workspace .composer button[type="submit"] { width: 44px; height: 44px; }
+  #chat .composer textarea { max-height: 24dvh; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html[data-mobile-composer-route-transition] #composer { view-transition-name: t3-mobile-composer; }
+  html[data-mobile-composer-route-transition] .draft-heading { view-transition-name: t3-mobile-draft-headline; }
+  #chat.draft .draft-heading { animation: workspace-in 240ms var(--ease-out); }
+}
+
+/* The Git panel and the compact sheet share a single view and its unsent commit message. */
+#inspector { display: none; }
+.worktree-confirm { display: grid; padding: 16px; gap: 12px; }
+.worktree-confirm p { color: var(--fail); }
+.worktree-confirm .git-commit-actions { justify-content: end; }
+.git-panel :is(.git-action-btn, .git-tab, .git-commit-btn, .git-file) { min-height: 28px; }
+.git-panel .git-commit-input { min-height: 32px; height: 32px; font-size: 13px; }
+.git-panel .git-commit-btn { height: 32px; font-size: 13px; }
+#git-btn[aria-expanded="true"] { color: var(--title); background: var(--hover); }
+@media (min-width: 981px) {
+  body[data-inspector="inline"] { --inspector-track: var(--panel-width); }
+  body[data-inspector="expanded"] { --inspector-track: var(--panel-width); }
+  body[data-inspector="expanded"] #chat { visibility: hidden; }
+  body[data-inspector="expanded"][data-sidebar="collapsed"] .inspector-head { padding-inline-start: calc(var(--controls-left) + 38px); }
+  .embedded[data-inspector="expanded"][data-sidebar="collapsed"] .inspector-head { padding-inline-start: 138px; }
+  #inspector {
+    display: flex;
+    position: relative;
+    grid-area: 1 / 3;
+    justify-self: end;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    width: var(--panel-width, 0px);
+    background: var(--ground);
+    border: 0 solid var(--line-strong);
+    border-radius: 0;
+    visibility: hidden;
+    overflow: hidden;
+    opacity: 0;
+    container-type: inline-size;
+  }
+  body:is([data-inspector="inline"], [data-inspector="expanded"]) #inspector {
+    border-left-width: 1px;
+    visibility: visible;
+    overflow: visible;
+    opacity: 1;
+    transform: none;
+  }
+  #inspector .panel-rail {
+    position: absolute;
+    inset: 0 auto 0 -4px;
+    width: 8px;
+    touch-action: none;
+    cursor: col-resize;
+    outline: none;
+    z-index: 3;
+  }
+  #inspector .panel-rail::after {
+    content: "";
+    position: absolute;
+    inset: 0 3px;
+    background: var(--bubble-focus);
+    opacity: 0;
+    transition: opacity 140ms var(--ease-out);
+  }
+  .panel-rail:is(:hover,:focus-visible)::after, [data-resizing="panel"] .panel-rail::after { opacity: 1 !important; }
+  .inspector-head {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: var(--topbar-h);
+    min-height: var(--topbar-h);
+    padding: 0 12px 0 16px;
+    border-bottom: 1px solid var(--line);
+  }
+  .inspector-head h2 { margin-right: auto; font-size: 14px; font-weight: 600; color: var(--title); }
+  #inspector .git-panel { flex: 1; overflow: auto; padding: 12px; }
+  #inspector .git-body { flex: 1; min-height: 160px; max-height: none; }
+  #inspector .git-diff-wrap { min-width: 0; min-height: 0; }
+  #inspector .git-diff-code { overflow: visible; width: max-content; min-width: 100%; }
+  #inspector .git-commit-bar { margin-top: auto; }
+  #inspector .git-files { min-height: 0; }
+  @container (width < 680px) {
+    .git-body { grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr); }
+    .git-files { max-height: min(24dvh,200px); }
+    .git-commit-bar { flex-direction: column; align-items: stretch; }
+    .git-commit-actions { justify-content: flex-end; }
+    .git-meta { align-items: start; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    [data-ready]:not([data-resizing]) #inspector {
+      transition: transform 180ms var(--ease-drawer), opacity 160ms var(--ease-out), visibility 0s 180ms;
+    }
+    body[data-ready][data-inspector]:not([data-resizing]) #inspector { transition-delay: 0s; }
+  }
+}
+@media (max-width: 759.98px), (pointer: coarse) {
+  .git-panel :is(.git-action-btn, .git-tab, .git-commit-btn, .git-file) { min-height: 44px; }
+  .git-panel .git-commit-input { min-height: 42px; height: 42px; font-size: 16px; }
+  .git-panel .git-commit-btn { height: 42px; font-size: 14px; }
+}
+.agent-workspace .chips .chip:focus-visible { outline-offset: -3px; }
+
+/* Reserve a strip of transcript for the jump button when the keyboard shrinks the viewport. */
+@media (max-width: 759.98px) {
+  .agent-workspace #dock > .column {
+    max-height: calc(100dvh - 126px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  #sheet .git-panel { flex: none; }
+  #sheet .git-body { min-height: 140px; }
+}
+@media (max-width: 759.98px) and (max-height: 530px) {
+  .agent-workspace #dock > .column { gap: 4px; }
+  .agent-workspace #queued:not([hidden]) ~ #composer {
+    grid-template-columns: minmax(76px, 28%) minmax(0, 1fr) auto;
+    column-gap: 6px;
+    align-items: center;
+    padding: 6px;
+  }
+  .agent-workspace #composer .chips {
+    flex-wrap: nowrap;
+    gap: 2px;
+    scrollbar-width: thin;
+    mask-image: linear-gradient(to right, black 78%, transparent);
+    padding-right: 16px;
+  }
+  .agent-workspace #queued:not([hidden]) ~ #composer .chip { min-height: 36px; height: 36px; padding: 0 6px; font-size: 12.5px; }
+  .agent-workspace #queued:not([hidden]) ~ #composer .chip-add { width: 36px; height: 36px; padding: 0; }
+  .agent-workspace #queued:not([hidden]) ~ #composer .chips { grid-area: 1 / 1; }
+  .agent-workspace #queued:not([hidden]) ~ #composer textarea { grid-area: 1 / 2; min-height: 36px; max-height: 44px; }
+  .agent-workspace #queued:not([hidden]) ~ #composer button[type=submit] { grid-area: 1 / 3; }
+  .agent-workspace #asked { padding: 5px 8px; max-height: 32dvh; }
+  .agent-workspace .asked-subject { margin-top: 4px; padding: 4px 6px; }
+  .agent-workspace .asked-buttons { padding-block: 4px; margin-bottom: -4px; bottom: -4px; }
+}

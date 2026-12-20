@@ -3,22 +3,67 @@ use std::{collections::HashMap, path::PathBuf, sync::Arc};
 
 use parking_lot::Mutex;
 use serde_json::{json, Value};
-use tokio::{
-    process::Child,
-    sync::{mpsc, Mutex as AsyncMutex},
-};
+use tokio::sync::{mpsc, Mutex as AsyncMutex};
+use tokio_util::sync::CancellationToken;
 
 use crate::{Error, Result};
 
 use super::{
     now_ms,
-    process::{build_command, resolve_executable, JsonRpcIncoming, JsonRpcProcess},
-    AgentHub, AgentKind, AgentSessionSummary, SharedSession,
+    process::{build_command, resolve_executable, JsonRpcIncoming, JsonRpcProcess, ManagedChild},
+    AgentHub, AgentKind, AgentSessionSummary, Prompt, SharedSession,
 };
 use crate::remote::{
+    models::Model,
     sessions::Verdict,
-    transcript::{AskedItem, AskedOption, AskedQuestion, ToolView, Transcript},
+    transcript::{tail, AskedItem, AskedOption, AskedQuestion, Todo, ToolView, Transcript},
 };
+
+pub(super) const DEFAULT_EFFORTS: [&str; 4] = ["low", "medium", "high", "xhigh"];
+
+// T3 CodexProvider.mapCodexModelCapabilities preserves the order reported by app-server.
+fn listed_model(item: &Value) -> Option<Model> {
+    let id = item["model"]
+        .as_str()
+        .or_else(|| item["id"].as_str())?
+        .to_owned();
+    let label = item["displayName"].as_str().unwrap_or(&id).to_owned();
+    let mut model = Model::named(id.clone(), label, id);
+    if let Some(efforts) = item["supportedReasoningEfforts"].as_array() {
+        model.native_effort = true;
+        for option in efforts {
+            let Some(id) = option["reasoningEffort"]
+                .as_str()
+                .filter(|id| !id.is_empty())
+            else {
+                continue;
+            };
+            let label = match id {
+                "none" => "None",
+                "minimal" => "Minimal",
+                "low" => "Low",
+                "medium" => "Medium",
+                "high" => "High",
+                "xhigh" => "Extra High",
+                "max" => "Max",
+                "ultra" => "Ultra",
+                "persistent" => "Persistent",
+                other => other,
+            };
+            model.effort.choices.push((id.into(), label.into()));
+        }
+    } else {
+        model.effort.choices = DEFAULT_EFFORTS
+            .into_iter()
+            .map(|id| (id.into(), id.into()))
+            .collect();
+    }
+    model.effort.usual = item["defaultReasoningEffort"]
+        .as_str()
+        .filter(|id| model.effort.has(id))
+        .map(str::to_owned);
+    Some(model)
+}
 
 #[derive(Clone, Default)]
 pub(super) struct CodexDriver {
@@ -28,6 +73,7 @@ pub(super) struct CodexDriver {
 #[derive(Default)]
 struct CodexState {
     connect_lock: AsyncMutex<()>,
+    shutdown: CancellationToken,
     client: Mutex<Option<CodexConnection>>,
     sessions: Mutex<HashMap<String, SharedSession>>,
     active_turns: Mutex<HashMap<String, String>>,
@@ -37,7 +83,21 @@ struct CodexState {
 #[derive(Clone)]
 struct CodexConnection {
     rpc: JsonRpcProcess,
-    _child: Arc<Mutex<Child>>,
+    child: Arc<AsyncMutex<Option<ManagedChild>>>,
+}
+
+impl CodexState {
+    fn disconnected(&self) {
+        self.resumed.lock().clear();
+        self.active_turns.lock().clear();
+        for shared in self.sessions.lock().values() {
+            let mut session = shared.lock();
+            if session.transcript.running().is_some() {
+                session.finish_turn(Some("Codex app-server disconnected during the turn".into()));
+            }
+        }
+        *self.client.lock() = None;
+    }
 }
 
 impl CodexDriver {
@@ -45,18 +105,35 @@ impl CodexDriver {
         resolve_executable("codex").is_some()
     }
 
+    pub async fn shutdown(&self) {
+        self.state.shutdown.cancel();
+        let _guard = self.state.connect_lock.lock().await;
+        let conn = self.state.client.lock().take();
+        if let Some(conn) = conn {
+            if let Some(mut child) = conn.child.lock().await.take() {
+                child.terminate().await;
+            }
+        }
+    }
+
     async fn ensure_connected(&self) -> Result<JsonRpcProcess> {
+        if self.state.shutdown.is_cancelled() {
+            return Err(Error::Config("Agent workspace is shutting down".into()));
+        }
         if let Some(conn) = self.state.client.lock().as_ref() {
             return Ok(conn.rpc.clone());
         }
         let _guard = self.state.connect_lock.lock().await;
+        if self.state.shutdown.is_cancelled() {
+            return Err(Error::Config("Agent workspace is shutting down".into()));
+        }
         if let Some(conn) = self.state.client.lock().as_ref() {
             return Ok(conn.rpc.clone());
         }
         let exe = resolve_executable("codex")
             .ok_or_else(|| Error::Config("codex CLI is not installed on PATH".into()))?;
         let cmd = build_command(&exe, &["app-server"], None);
-        let (rpc, mut incoming, child) = JsonRpcProcess::spawn(cmd, "codex")?;
+        let (rpc, mut incoming, mut child) = JsonRpcProcess::spawn(cmd, "codex")?;
         let init_params = json!({
             "clientInfo": {
                 "name": "cursor-byok",
@@ -67,8 +144,15 @@ impl CodexDriver {
                 "experimentalApi": true
             }
         });
-        rpc.request("initialize", init_params).await?;
-        rpc.notify("initialized", json!({}))?;
+        let init_result = tokio::select! {
+            biased;
+            () = self.state.shutdown.cancelled() => Err(Error::Config("Agent workspace is shutting down".into())),
+            res = rpc.request("initialize", init_params) => res,
+        };
+        if let Err(error) = init_result.and_then(|_| rpc.notify("initialized", json!({}))) {
+            child.terminate().await;
+            return Err(error);
+        }
 
         let state = Arc::clone(&self.state);
         tokio::spawn(async move {
@@ -81,8 +165,7 @@ impl CodexDriver {
                         handle_request(&state, id, &method, params);
                     }
                     JsonRpcIncoming::Closed => {
-                        *state.client.lock() = None;
-                        state.resumed.lock().clear();
+                        state.disconnected();
                         break;
                     }
                 }
@@ -91,15 +174,38 @@ impl CodexDriver {
 
         *self.state.client.lock() = Some(CodexConnection {
             rpc: rpc.clone(),
-            _child: Arc::new(Mutex::new(child)),
+            child: Arc::new(AsyncMutex::new(Some(child))),
         });
         Ok(rpc)
     }
 
-    pub async fn list_sessions(&self) -> Vec<AgentSessionSummary> {
-        if !self.is_available() {
-            return Vec::new();
+    pub async fn model_list(&self) -> Result<Vec<Model>> {
+        let rpc = self.ensure_connected().await?;
+        let mut params = json!({});
+        let mut seen = std::collections::HashSet::new();
+        let mut choices = Vec::new();
+        loop {
+            let result = rpc.request("model/list", params).await?;
+            choices.extend(
+                result["data"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(listed_model),
+            );
+            let Some(cursor) = result["nextCursor"].as_str().filter(|c| !c.is_empty()) else {
+                return Ok(choices);
+            };
+            if !seen.insert(cursor.to_owned()) {
+                return Err(Error::Provider(
+                    "Codex model/list repeated a pagination cursor".into(),
+                ));
+            }
+            params = json!({"cursor":cursor});
         }
+    }
+
+    pub async fn list_sessions(&self) -> Vec<AgentSessionSummary> {
         let Ok(rpc) = self.ensure_connected().await else {
             return Vec::new();
         };
@@ -124,8 +230,9 @@ impl CodexDriver {
                     .to_owned();
                 let title = item
                     .get("name")
-                    .or_else(|| item.get("preview"))
                     .and_then(Value::as_str)
+                    .filter(|name| !name.trim().is_empty())
+                    .or_else(|| item["preview"].as_str())
                     .unwrap_or("")
                     .chars()
                     .take(80)
@@ -154,9 +261,7 @@ impl CodexDriver {
             .insert(raw_id.to_owned(), Arc::clone(shared));
         let rpc = self.ensure_connected().await?;
         if !self.state.resumed.lock().contains(raw_id) {
-            let res = rpc
-                .request("thread/resume", json!({ "threadId": raw_id }))
-                .await?;
+            let res = rpc.request("thread/resume", resume_params(raw_id)).await?;
             self.state.resumed.lock().insert(raw_id.to_owned());
             let mut guard = shared.lock();
             if let Some(cwd) = res
@@ -187,7 +292,7 @@ impl CodexDriver {
         &self,
         hub: &AgentHub,
         workspace: &str,
-        text: &str,
+        prompt: Prompt<'_>,
         model: Option<&str>,
         mode: Option<&str>,
         effort: Option<&str>,
@@ -210,7 +315,7 @@ impl CodexDriver {
         self.state.resumed.lock().insert(raw_id.clone());
 
         let full_id = AgentKind::Codex.format_session_id(&raw_id);
-        let title: String = text.chars().take(60).collect();
+        let title: String = prompt.text.chars().take(60).collect();
         let shared = hub.get_or_create_session(&full_id, AgentKind::Codex, workspace.into(), title);
         {
             let mut guard = shared.lock();
@@ -227,7 +332,7 @@ impl CodexDriver {
             .sessions
             .lock()
             .insert(raw_id.clone(), Arc::clone(&shared));
-        self.send(hub, &raw_id, &shared, text, model, mode, effort)
+        self.send(hub, &raw_id, &shared, prompt, model, mode, effort)
             .await?;
         Ok(shared)
     }
@@ -238,41 +343,47 @@ impl CodexDriver {
         _hub: &AgentHub,
         raw_id: &str,
         shared: &SharedSession,
-        text: &str,
+        prompt: Prompt<'_>,
         model: Option<&str>,
         mode: Option<&str>,
         effort: Option<&str>,
     ) -> Result<()> {
         let rpc = self.ensure_connected().await?;
         self.attach(raw_id, shared).await?;
+        let params = turn_start_params(raw_id, prompt, model, mode, effort);
         {
             let mut guard = shared.lock();
-            guard.transcript.said(text);
+            prompt.authorize()?;
+            guard
+                .transcript
+                .said_with_images(prompt.text, prompt.images.len());
             guard.transcript.start_turn(String::new());
             guard.updated_ms = now_ms();
             if guard.title.is_empty() {
-                guard.title = text.chars().take(60).collect();
+                guard.title = prompt.text.chars().take(60).collect();
             }
             guard.bump();
         }
-        let mut params = json!({
-            "threadId": raw_id,
-            "input": [{ "type": "text", "text": text }],
-            "approvalPolicy": approval_policy(mode),
-        });
-        if let Some(model) = model {
-            params["model"] = json!(model);
-        }
-        if let Some(effort) = effort {
-            params["effort"] = json!(effort);
-        }
-        let res = rpc.request("turn/start", params).await?;
-        if let Some(turn_id) = res.pointer("/turn/id").and_then(Value::as_str) {
+        let res = match rpc.request("turn/start", params).await {
+            Ok(res) => res,
+            Err(error) => {
+                shared.lock().finish_turn(Some(error.to_string()));
+                return Err(error);
+            }
+        };
+        // A very short turn can complete before the RPC response is scheduled.
+        let mut guard = shared.lock();
+        if guard.transcript.running() == Some("") {
+            let Some(turn_id) = res.pointer("/turn/id").and_then(Value::as_str) else {
+                guard.finish_turn(Some("Codex turn/start returned no turn id".into()));
+                return Ok(());
+            };
             self.state
                 .active_turns
                 .lock()
                 .insert(raw_id.to_owned(), turn_id.to_owned());
-            shared.lock().transcript.start_turn(turn_id.to_owned());
+            guard.transcript.start_turn(turn_id.to_owned());
+            guard.bump();
         }
         Ok(())
     }
@@ -298,10 +409,45 @@ impl CodexDriver {
     }
 }
 
+// Ported from T3 Code CodexAdapter.ts (7f1fc05d), codexLoadPermissions.
+// Codex can restart an active goal before turn/start applies the selected policy.
+// Opening history has no explicit authorization to write.
+fn resume_params(raw_id: &str) -> Value {
+    json!({"threadId":raw_id,"sandbox":"read-only","approvalPolicy":"on-request","approvalsReviewer":"user"})
+}
+
+// T3 Code buildCodexTurnStartParams and codexRuntimeModeTurnDefaults,
+// with QueryOne's existing approval choices and mode IDs.
+fn turn_start_params(
+    raw_id: &str,
+    prompt: Prompt<'_>,
+    model: Option<&str>,
+    mode: Option<&str>,
+    effort: Option<&str>,
+) -> Value {
+    let mut params = json!({
+        "threadId": raw_id,
+        "input":prompt.content(AgentKind::Codex),
+        "approvalsReviewer": "user",
+        "sandboxPolicy": {"type": match mode {
+            Some("plan") => "readOnly",
+            Some("never") => "dangerFullAccess",
+            _ => "workspaceWrite",
+        }},
+        "approvalPolicy": approval_policy(mode),
+    });
+    if let Some(model) = model {
+        params["model"] = json!(model);
+    }
+    if let Some(effort) = effort {
+        params["effort"] = json!(effort);
+    }
+    params
+}
+
 fn approval_policy(mode: Option<&str>) -> &'static str {
     match mode {
         Some("never") => "never",
-        Some("plan") => "on-request",
         _ => "on-request",
     }
 }
@@ -336,6 +482,7 @@ fn handle_notification(state: &Arc<CodexState>, method: &str, params: &Value) {
                 .lock()
                 .insert(thread_id.to_owned(), turn_id.clone());
             guard.transcript.start_turn(turn_id);
+            guard.updated_ms = now_ms();
         }
         "turn/completed" => {
             state.active_turns.lock().remove(thread_id);
@@ -343,7 +490,30 @@ fn handle_notification(state: &Arc<CodexState>, method: &str, params: &Value) {
                 .pointer("/turn/error/message")
                 .and_then(Value::as_str)
                 .map(ToOwned::to_owned);
-            guard.finish_turn(error);
+            match params.pointer("/turn/status").and_then(Value::as_str) {
+                Some("interrupted" | "cancelled") => guard.cancel_turn(),
+                Some("failed") if error.is_none() => {
+                    guard.finish_turn(Some("Codex turn failed".into()))
+                }
+                _ => guard.finish_turn(error),
+            }
+        }
+        "error" => {
+            if params.get("willRetry").and_then(Value::as_bool) == Some(true) {
+                return;
+            }
+            state.active_turns.lock().remove(thread_id);
+            let message = params
+                .pointer("/error/message")
+                .or_else(|| params.get("error"))
+                .or_else(|| params.get("message"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("Codex turn failed")
+                .to_owned();
+            guard.finish_turn(Some(message));
+            return;
         }
         "item/agentMessage/delta" => {
             if let Some(delta) = params.get("delta").and_then(Value::as_str) {
@@ -361,6 +531,96 @@ fn handle_notification(state: &Arc<CodexState>, method: &str, params: &Value) {
                 params.get("delta").and_then(Value::as_str),
             ) {
                 guard.transcript.append_tool_output(item_id, delta);
+            }
+        }
+        "item/fileChange/outputDelta" => {
+            if let (Some(item_id), Some(delta)) = (
+                params.get("itemId").and_then(Value::as_str),
+                params.get("delta").and_then(Value::as_str),
+            ) {
+                if guard.transcript.existing_tool_row(item_id).is_none() {
+                    guard.transcript.upsert_tool(
+                        item_id.to_owned(),
+                        ToolView {
+                            kind: "edit",
+                            title: "Edit".into(),
+                            ..ToolView::default()
+                        },
+                        Vec::new(),
+                        Some("loading"),
+                    );
+                }
+                guard.transcript.append_tool_output(item_id, delta);
+            }
+        }
+        "item/plan/delta" => {
+            if let Some(delta) = params.get("delta").and_then(Value::as_str) {
+                let item_id = params
+                    .get("itemId")
+                    .and_then(Value::as_str)
+                    .filter(|id| !id.is_empty())
+                    .unwrap_or("codex-plan");
+                if guard.transcript.existing_tool_row(item_id).is_none() {
+                    guard.transcript.upsert_tool(
+                        item_id.to_owned(),
+                        ToolView {
+                            kind: "tool",
+                            title: "Plan".into(),
+                            ..ToolView::default()
+                        },
+                        Vec::new(),
+                        Some("loading"),
+                    );
+                }
+                guard.transcript.append_tool_output(item_id, delta);
+            }
+        }
+        "turn/plan/updated" => {
+            let explanation = params
+                .get("explanation")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned();
+            let todos: Vec<Todo> = params
+                .get("plan")
+                .and_then(Value::as_array)
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|entry| {
+                            let text = entry
+                                .get("step")
+                                .or_else(|| entry.get("content"))
+                                .and_then(Value::as_str)?
+                                .to_owned();
+                            let state = match entry.get("status").and_then(Value::as_str) {
+                                Some("completed") => "completed",
+                                Some("inProgress" | "in_progress" | "running") => "running",
+                                Some("cancelled" | "canceled") => "cancelled",
+                                _ => "pending",
+                            };
+                            Some(Todo { text, state })
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            if !todos.is_empty() || !explanation.is_empty() {
+                let plan_id = params
+                    .get("turnId")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .map(|id| format!("codex-plan:{id}"))
+                    .unwrap_or_else(|| "codex-plan".into());
+                guard.transcript.upsert_tool(
+                    plan_id,
+                    ToolView {
+                        kind: "tool",
+                        title: "Todos".into(),
+                        detail: explanation,
+                        ..ToolView::default()
+                    },
+                    todos,
+                    None,
+                );
             }
         }
         "item/started" | "item/completed" => {
@@ -534,8 +794,14 @@ fn restore_turns(transcript: &mut Transcript, turns: &[Value]) {
                 let kind = item.get("type").and_then(Value::as_str).unwrap_or_default();
                 if kind == "userMessage" {
                     let text = extract_user_message_text(item);
-                    if !text.is_empty() {
-                        transcript.said(&text);
+                    let images = item["content"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter(|p| matches!(p["type"].as_str(), Some("image" | "localImage")))
+                        .count();
+                    if !text.is_empty() || images > 0 {
+                        transcript.said_with_images(&text, images);
                     }
                 } else {
                     apply_item(transcript, item, true);
@@ -577,10 +843,10 @@ fn apply_item(transcript: &mut Transcript, item: &Value, done: bool) {
         "agentMessage" => {
             if done {
                 if let Some(text) = item.get("text").and_then(Value::as_str) {
-                    if transcript.rows().last().is_none_or(|r| r.blocks.is_empty()) {
-                        transcript.wrote(text);
-                    }
+                    transcript.complete_text(text);
                 }
+            } else {
+                transcript.finish_streaming_reply();
             }
         }
         "reasoning" => {
@@ -589,16 +855,21 @@ fn apply_item(transcript: &mut Transcript, item: &Value, done: bool) {
             }
         }
         "commandExecution" => {
+            let existing = transcript.existing_tool_row(&id).map(|(t, _)| t.clone());
             let command = item
                 .get("command")
                 .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned();
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned)
+                .or_else(|| existing.as_ref().map(|t| t.command.clone()))
+                .unwrap_or_default();
             let output = item
                 .get("aggregatedOutput")
                 .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned();
+                .filter(|s| !s.is_empty())
+                .map(tail)
+                .or_else(|| existing.as_ref().map(|t| t.output.clone()))
+                .unwrap_or_default();
             transcript.upsert_tool(
                 id,
                 ToolView {
@@ -613,16 +884,23 @@ fn apply_item(transcript: &mut Transcript, item: &Value, done: bool) {
             );
         }
         "fileChange" => {
+            let existing = transcript.existing_tool_row(&id).map(|(t, _)| t.clone());
             let paths = item
                 .get("changes")
                 .and_then(Value::as_array)
                 .and_then(|arr| arr.first())
                 .and_then(|c| c.get("path"))
                 .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned();
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned)
+                .or_else(|| existing.as_ref().map(|t| t.path.clone()))
+                .unwrap_or_default();
             let title = if paths.is_empty() {
-                "Edit".into()
+                existing
+                    .as_ref()
+                    .map(|t| t.title.clone())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| "Edit".into())
             } else {
                 PathBuf::from(&paths)
                     .file_name()
@@ -630,12 +908,35 @@ fn apply_item(transcript: &mut Transcript, item: &Value, done: bool) {
                     .unwrap_or("Edit")
                     .to_owned()
             };
+            let output = existing.map(|t| t.output).unwrap_or_default();
             transcript.upsert_tool(
                 id,
                 ToolView {
                     kind: "edit",
                     title,
                     path: paths,
+                    output,
+                    ..ToolView::default()
+                },
+                Vec::new(),
+                status,
+            );
+        }
+        "plan" => {
+            let existing = transcript.existing_tool_row(&id).map(|(t, _)| t.clone());
+            let output = item
+                .get("text")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(tail)
+                .or_else(|| existing.map(|t| t.output))
+                .unwrap_or_default();
+            transcript.upsert_tool(
+                id,
+                ToolView {
+                    kind: "tool",
+                    title: "Plan".into(),
+                    output,
                     ..ToolView::default()
                 },
                 Vec::new(),
@@ -684,5 +985,437 @@ fn apply_item(transcript: &mut Transcript, item: &Value, done: bool) {
             );
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn image_only_history_exposes_the_count_and_no_data_url() {
+        let mut transcript = Transcript::default();
+        restore_turns(
+            &mut transcript,
+            &[
+                json!({"items":[{"type":"userMessage","content":[{"type":"image","url":"data:image/png;base64,secret"}]}]}),
+            ],
+        );
+        let rows = serde_json::to_value(transcript.rows()).unwrap();
+        assert_eq!(rows[0]["images"], 1);
+        assert!(!rows.to_string().contains("secret"));
+    }
+
+    #[test]
+    fn resumed_turns_replace_the_previous_sandbox_even_after_full_access() {
+        for (mode, sandbox) in [
+            (Some("plan"), "readOnly"),
+            (Some("on-request"), "workspaceWrite"),
+            (None, "workspaceWrite"),
+            (Some("never"), "dangerFullAccess"),
+        ] {
+            let turn = turn_start_params("t", Prompt::text("hello"), None, mode, None);
+            assert_eq!(turn["sandboxPolicy"]["type"], sandbox);
+            assert_eq!(turn["approvalsReviewer"], "user");
+        }
+    }
+
+    #[test]
+    fn opening_history_cannot_resume_an_active_goal_with_write_access() {
+        assert_eq!(resume_params("t")["sandbox"], "read-only");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn losing_access_during_thread_resume_must_not_start_the_queued_turn() {
+        let driver = CodexDriver::default();
+        let script = r#"
+            read -r line
+            case "$line" in *thread/resume*) ;; *) exit 1;; esac
+            echo '{"id":1,"result":{}}'
+            read -r line
+            case "$line" in *turn/start*'"text":"desktop"'*) ;; *) exit 1;; esac
+            echo '{"id":2,"result":{"turn":{"id":"local"}}}'
+        "#;
+        let mut cmd = build_command(std::path::Path::new("/bin/sh"), &["-ec", script], None);
+        cmd.env_clear();
+        let (rpc, _incoming, child) = JsonRpcProcess::spawn(cmd, "fixture").unwrap();
+        *driver.state.client.lock() = Some(CodexConnection {
+            rpc,
+            child: Arc::new(AsyncMutex::new(Some(child))),
+        });
+        let hub = AgentHub::new();
+        let shared =
+            hub.get_or_create_session("codex:t", AgentKind::Codex, "/tmp".into(), String::new());
+        let grant = tokio_util::sync::CancellationToken::new();
+        let prompt = Prompt {
+            grant: &grant,
+            ..Prompt::text("phone")
+        };
+        let (result, ()) = tokio::join!(biased;
+            driver.send(&hub, "t", &shared, prompt, None, None, None),
+            async { grant.cancel() }
+        );
+        assert!(result.is_err());
+        assert!(shared.lock().transcript.rows().is_empty());
+        driver
+            .send(
+                &hub,
+                "t",
+                &shared,
+                Prompt::text("desktop"),
+                None,
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        assert_eq!(shared.lock().transcript.running(), Some("local"));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn official_model_menu_includes_models_after_the_first_page() {
+        let driver = CodexDriver::default();
+        let mut cmd = build_command(
+            std::path::Path::new("/bin/sh"),
+            &[
+                "-ec",
+                r#"
+            read -r line
+            echo '{"id":1,"result":{"data":[{"model":"one"}],"nextCursor":"next"}}'
+            read -r line
+            case "$line" in *model/list*'"cursor":"next"'*) ;; *) exit 1;; esac
+            echo '{"id":2,"result":{"data":[{"model":"two","displayName":"Second","supportedReasoningEfforts":[{"reasoningEffort":"xhigh"}],"defaultReasoningEffort":"xhigh"}],"nextCursor":null}}'
+        "#,
+            ],
+            None,
+        );
+        cmd.env_clear();
+        let (rpc, _incoming, child) = JsonRpcProcess::spawn(cmd, "fixture").unwrap();
+        *driver.state.client.lock() = Some(CodexConnection {
+            rpc,
+            child: Arc::new(AsyncMutex::new(Some(child))),
+        });
+        let models = driver.model_list().await.unwrap();
+        assert_eq!(models.len(), 2);
+        assert!(!models[0].native_effort);
+        assert!(models[1].native_effort);
+        assert_eq!(
+            serde_json::to_value(&models[1]).unwrap(),
+            json!({"id":"two","label":"Second","name":"two"})
+        );
+        assert_eq!(models[1].effort.usual.as_deref(), Some("xhigh"));
+    }
+
+    #[tokio::test]
+    async fn drafts_and_live_sessions_distinguish_an_empty_effort_menu_from_missing_capabilities() {
+        let missing = listed_model(&json!({"model":"missing"})).unwrap();
+        let limited = listed_model(&json!({
+            "model":"limited",
+            "supportedReasoningEfforts":[
+                {"reasoningEffort":"minimal"},
+                {"reasoningEffort":"xhigh"},
+                {"reasoningEffort":"custom"}
+            ],
+            "defaultReasoningEffort":"xhigh"
+        }))
+        .unwrap();
+        let without = listed_model(&json!({
+            "model":"without",
+            "supportedReasoningEfforts":[],
+            "defaultReasoningEffort":"medium"
+        }))
+        .unwrap();
+        let invalid = listed_model(&json!({
+            "model":"invalid-default",
+            "supportedReasoningEfforts":[{"reasoningEffort":"low"}],
+            "defaultReasoningEffort":"high"
+        }))
+        .unwrap();
+        assert_eq!(without.effort.usual, None);
+        assert_eq!(invalid.effort.usual, None);
+        let hub = AgentHub::new();
+        for session in [None, Some("codex:active")] {
+            let choices = hub
+                .effort_choices(AgentKind::Codex, session, Some(&limited))
+                .await;
+            assert_eq!(
+                choices,
+                vec![
+                    json!({"id":"minimal","label":"Minimal"}),
+                    json!({"id":"xhigh","label":"Extra High"}),
+                    json!({"id":"custom","label":"custom"})
+                ]
+            );
+            assert!(hub
+                .effort_choices(AgentKind::Codex, session, Some(&without))
+                .await
+                .is_empty());
+            assert_eq!(
+                hub.effort_choices(AgentKind::Codex, session, Some(&invalid))
+                    .await,
+                vec![json!({"id":"low","label":"Low"})]
+            );
+            let fallback = hub
+                .effort_choices(AgentKind::Codex, session, Some(&missing))
+                .await;
+            assert!(fallback
+                .iter()
+                .map(|item| item["id"].as_str().unwrap())
+                .eq(["low", "medium", "high", "xhigh"]));
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn stop_targets_the_running_turn_and_clears_it_on_disconnect() {
+        let driver = CodexDriver::default();
+        let mut cmd = build_command(
+            std::path::Path::new("/bin/sh"),
+            &[
+                "-ec",
+                r#"
+            read -r line
+            case "$line" in *turn/interrupt*'"threadId":"t"'*'"turnId":"turn-2"'*) ;; *) exit 1;; esac
+            echo '{"id":1,"result":{}}'
+        "#,
+            ],
+            None,
+        );
+        cmd.env_clear();
+        let (rpc, mut incoming, child) = JsonRpcProcess::spawn(cmd, "fixture").unwrap();
+        *driver.state.client.lock() = Some(CodexConnection {
+            rpc,
+            child: Arc::new(AsyncMutex::new(Some(child))),
+        });
+        driver
+            .state
+            .active_turns
+            .lock()
+            .insert("t".into(), "turn-2".into());
+        driver.stop("t").await.unwrap();
+        assert!(matches!(
+            incoming.recv().await,
+            Some(JsonRpcIncoming::Closed)
+        ));
+        driver.state.disconnected();
+        assert!(driver.state.active_turns.lock().is_empty());
+        assert!(driver.state.client.lock().is_none());
+    }
+
+    #[test]
+    fn interrupted_codex_turns_are_not_reported_as_completed_work() {
+        let state = Arc::new(CodexState::default());
+        let shared = AgentHub::new().get_or_create_session(
+            "codex:t",
+            AgentKind::Codex,
+            String::new(),
+            String::new(),
+        );
+        shared.lock().transcript.start_turn("turn".into());
+        state.sessions.lock().insert("t".into(), shared.clone());
+        handle_notification(
+            &state,
+            "turn/completed",
+            &json!({
+                "threadId":"t", "turn":{"id":"turn", "status":"interrupted"}
+            }),
+        );
+        assert_eq!(shared.lock().state_label(), "idle");
+        assert!(shared.lock().last_outcome.is_none());
+    }
+
+    #[test]
+    fn disconnected_codex_does_not_leave_a_turn_spinning() {
+        let state = CodexState::default();
+        let shared = AgentHub::new().get_or_create_session(
+            "codex:t",
+            AgentKind::Codex,
+            String::new(),
+            String::new(),
+        );
+        shared.lock().transcript.start_turn("turn".into());
+        state.sessions.lock().insert("t".into(), shared.clone());
+        state.disconnected();
+        let status = shared.lock().snapshot().status;
+        assert_eq!(status["running"], false);
+        assert!(status["error"].as_str().unwrap().contains("Codex"));
+    }
+
+    #[test]
+    fn codex_error_notification_finishes_turn_unless_retrying() {
+        let state = Arc::new(CodexState::default());
+        let shared = AgentHub::new().get_or_create_session(
+            "codex:err",
+            AgentKind::Codex,
+            String::new(),
+            String::new(),
+        );
+        shared.lock().transcript.start_turn("t1".into());
+        state.sessions.lock().insert("err".into(), shared.clone());
+        state.active_turns.lock().insert("err".into(), "t1".into());
+
+        handle_notification(
+            &state,
+            "error",
+            &json!({"threadId": "err", "error": {"message": "temporary"}, "willRetry": true}),
+        );
+        assert_eq!(
+            shared.lock().snapshot().status["running"],
+            true,
+            "retryable error must keep the turn running"
+        );
+
+        handle_notification(
+            &state,
+            "error",
+            &json!({"threadId": "err", "error": {"message": "quota exceeded"}, "willRetry": false}),
+        );
+        let status = shared.lock().snapshot().status;
+        assert_eq!(status["running"], false);
+        assert_eq!(status["error"], "quota exceeded");
+        assert!(!state.active_turns.lock().contains_key("err"));
+    }
+
+    #[test]
+    fn codex_preserves_streamed_outputs_consecutive_messages_and_plan_deltas() {
+        let state = Arc::new(CodexState::default());
+        let shared = AgentHub::new().get_or_create_session(
+            "codex:deltas",
+            AgentKind::Codex,
+            String::new(),
+            String::new(),
+        );
+        state
+            .sessions
+            .lock()
+            .insert("deltas".into(), shared.clone());
+
+        // 1. Command outputDelta preserved when item/completed omits aggregatedOutput.
+        handle_notification(
+            &state,
+            "item/started",
+            &json!({"threadId":"deltas","item":{"id":"cmd-1","type":"commandExecution","command":"cargo test"}}),
+        );
+        handle_notification(
+            &state,
+            "item/commandExecution/outputDelta",
+            &json!({"threadId":"deltas","itemId":"cmd-1","delta":"live stdout\n"}),
+        );
+        handle_notification(
+            &state,
+            "item/completed",
+            &json!({"threadId":"deltas","item":{"id":"cmd-1","type":"commandExecution","command":"cargo test"}}),
+        );
+
+        // 2. Consecutive agentMessage completions are never dropped.
+        handle_notification(
+            &state,
+            "item/completed",
+            &json!({"threadId":"deltas","item":{"id":"m1","type":"agentMessage","text":"First"}}),
+        );
+        handle_notification(
+            &state,
+            "item/completed",
+            &json!({"threadId":"deltas","item":{"id":"m2","type":"agentMessage","text":"Second"}}),
+        );
+
+        // 3. fileChange outputDelta streams into edit tool and survives completion.
+        handle_notification(
+            &state,
+            "item/started",
+            &json!({"threadId":"deltas","item":{"id":"fc-1","type":"fileChange","changes":[{"path":"src/main.rs"}]}}),
+        );
+        handle_notification(
+            &state,
+            "item/fileChange/outputDelta",
+            &json!({"threadId":"deltas","itemId":"fc-1","delta":"+fn edited() {}\n"}),
+        );
+        handle_notification(
+            &state,
+            "item/completed",
+            &json!({"threadId":"deltas","item":{"id":"fc-1","type":"fileChange","changes":[{"path":"src/main.rs"}]}}),
+        );
+
+        // 4. item/plan/delta and turn/plan/updated populate plan output and todos.
+        handle_notification(
+            &state,
+            "item/plan/delta",
+            &json!({"threadId":"deltas","itemId":"plan-1","delta":"1. Inspect\n2. Fix\n"}),
+        );
+        handle_notification(
+            &state,
+            "item/completed",
+            &json!({"threadId":"deltas","item":{"id":"plan-1","type":"plan"}}),
+        );
+        handle_notification(
+            &state,
+            "turn/plan/updated",
+            &json!({
+                "threadId":"deltas",
+                "turnId":"turn-1",
+                "plan":[
+                    {"step":"Inspect","status":"completed"},
+                    {"step":"Fix","status":"inProgress"}
+                ]
+            }),
+        );
+
+        let rows = shared.lock().snapshot().rows;
+        assert_eq!(rows.len(), 6);
+        assert_eq!(rows[0].tool().unwrap().output, "live stdout\n");
+        assert_eq!(rows[0].status(), None);
+        assert_eq!(rows[1].text(), "First");
+        assert_eq!(rows[2].text(), "Second");
+        assert_eq!(rows[3].tool().unwrap().output, "+fn edited() {}\n");
+        assert_eq!(rows[4].tool().unwrap().output, "1. Inspect\n2. Fix\n");
+        assert_eq!(rows[4].status(), None);
+        assert_eq!(rows[5].todos().len(), 2);
+        assert_eq!(rows[5].todos()[0].state, "completed");
+        assert_eq!(rows[5].todos()[1].state, "running");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn codex_send_bumps_notify_after_recording_turn_id() {
+        let driver = CodexDriver::default();
+        let script = r#"
+            read -r line
+            case "$line" in *thread/resume*) ;; *) exit 1;; esac
+            echo '{"id":1,"result":{}}'
+            read -r line
+            case "$line" in *turn/start*) ;; *) exit 1;; esac
+            sleep 0.15
+            echo '{"id":2,"result":{"turn":{"id":"turn-real"}}}'
+        "#;
+        let mut cmd = build_command(std::path::Path::new("/bin/sh"), &["-ec", script], None);
+        cmd.env_clear();
+        let (rpc, _incoming, child) = JsonRpcProcess::spawn(cmd, "fixture").unwrap();
+        *driver.state.client.lock() = Some(CodexConnection {
+            rpc,
+            child: Arc::new(AsyncMutex::new(Some(child))),
+        });
+        let hub = AgentHub::new();
+        let shared =
+            hub.get_or_create_session("codex:bump", AgentKind::Codex, "/tmp".into(), String::new());
+        let mut notify = shared.lock().notify.subscribe();
+        let send_fut = driver.send(&hub, "bump", &shared, Prompt::text("hi"), None, None, None);
+        let observer = async {
+            // Wait for the initial start_turn("") bump, then assert another bump arrives when turn-real lands.
+            loop {
+                notify.changed().await.unwrap();
+                if shared.lock().transcript.running() == Some("") {
+                    break;
+                }
+            }
+            tokio::time::timeout(std::time::Duration::from_secs(2), notify.changed())
+                .await
+                .expect("recording turn_id from turn/start must bump subscribers")
+                .unwrap();
+            assert_eq!(shared.lock().transcript.running(), Some("turn-real"));
+        };
+        let (send_res, ()) = tokio::join!(send_fut, observer);
+        send_res.unwrap();
     }
 }

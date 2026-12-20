@@ -308,6 +308,15 @@ export interface CommitSettingsView extends CommitSettings {
 }
 
 export interface WebTunnelStatus {
+  phase: "unbound" | "disabled" | "connecting" | "connected" | "retrying" | "rejected" | "failed";
+  attempt: number;
+  retry_at_ms: number | null;
+  reachability: {
+    status: "checking" | "reachable" | "unreachable";
+    cause: "not_linked" | "connector_not_running" | "connector_not_ready" | "dns_failed" | "timeout" |
+      "edge_unreachable" | "origin_unreachable" | "unexpected_response" | "unauthorized" | null;
+    checked_at_ms: number | null;
+  };
   server_url: string;
   email: string;
   machine_id: string;
@@ -324,6 +333,19 @@ export interface WebTunnelLoginResponse {
   status: RemoteStatus;
 }
 
+export interface RemoteHostRequest {
+  request_id: string;
+  code: string;
+  server_url: string;
+  email: string;
+  status: "pending" | "approved" | "linked" | "denied" | "cancelled" | "expired" | "failed";
+  expires_at_ms: number;
+}
+
+export interface RemoteHostRequestResponse {
+  request: RemoteHostRequest | null;
+}
+
 export type RemoteAgentId = "claude_code" | "codex" | "antigravity";
 
 export interface RemoteAgentAvailability {
@@ -336,17 +358,32 @@ export interface RemoteStatus {
   web_tunnel: WebTunnelStatus;
   cursor: boolean;
   agents: RemoteAgentAvailability[];
-  devices: { id: string; name: string; paired_at_ms: number }[];
+  devices: { id: string; name: string; paired_at_ms: number; online: boolean }[];
+  pairing: PendingPairing | null;
+  approvals: (PendingPairing & { name: string; code: string })[];
   error: string | null;
 }
 
-export interface PairingLink {
-  web: PairingQr | null;
+export interface PendingPairing {
+  id: string;
+  expires_at_ms: number;
 }
 
-export interface PairingQr {
-  link: string;
-  svg: string;
+export interface PairingLink extends PendingPairing {
+  web: { link: string; svg: string };
+}
+
+export interface RemoteEnvironments {
+  supported: boolean;
+  environments: { id: string; name: string; online: boolean; url: string; activity: RemoteActivity }[];
+}
+
+export interface RemoteActivity {
+  running: number;
+  waiting_for_approval: number;
+  waiting_for_input: number;
+  completed: number;
+  failed: number;
 }
 
 export type AgentId = "claude_code" | "codex" | "antigravity";
@@ -979,7 +1016,18 @@ export const api = {
   loginRemoteWebTunnel2fa: (input: { server_url: string; temp_token: string; totp_code: string }) =>
     request<WebTunnelLoginResponse>("/remote/web-tunnel/login-2fa", { method: "POST", body: JSON.stringify(input) }),
   logoutRemoteWebTunnel: () => request<RemoteStatus>("/remote/web-tunnel", { method: "DELETE" }),
+  retryRemoteWebTunnel: () => request<RemoteStatus>("/remote/web-tunnel/retry", { method: "POST" }),
+  remoteHostRequest: () => request<RemoteHostRequestResponse>("/remote/web-tunnel/host-request"),
+  createRemoteHostRequest: ({ server_url, email }: Pick<RemoteHostRequest, "server_url" | "email">) =>
+    request<RemoteHostRequestResponse>("/remote/web-tunnel/host-request", { method: "POST", body: JSON.stringify({ server_url, email }) }),
+  cancelRemoteHostRequest: (requestId: string) =>
+    request<RemoteHostRequestResponse>(`/remote/web-tunnel/host-request?request_id=${encodeURIComponent(requestId)}`, { method: "DELETE" }),
+  checkRemoteReachability: () => request<RemoteStatus>("/remote/web-tunnel/reachability", { method: "POST" }),
+  remoteEnvironments: () => request<RemoteEnvironments>("/remote/environments"),
   pairRemote: () => request<PairingLink>("/remote/pairing", { method: "POST" }),
+  revokeRemotePairing: (id: string) => request<RemoteStatus>(`/remote/pairing/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  decideRemoteApproval: (id: string, allow: boolean) =>
+    request<RemoteStatus>(`/remote/approvals/${encodeURIComponent(id)}`, { method: "POST", body: JSON.stringify({ allow }) }),
   removeRemoteDevice: (id: string) => request<void>(`/remote/devices/${encodeURIComponent(id)}`, { method: "DELETE" }),
   browserDevTools: () => request<{ connected: boolean }>("/browser-devtools"),
   call: (id: string) => request<CallDetail>(`/llm-calls/${encodeURIComponent(id)}`),

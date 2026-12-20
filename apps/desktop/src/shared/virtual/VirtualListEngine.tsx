@@ -13,6 +13,7 @@ import {
   type ScrollAreaState,
 } from "../scrollable/ScrollArea"
 import { RangeMap } from "./rangeMap"
+import { observeRowHeight } from "./observeRowHeight"
 import type {
   VirtualListApi,
   VirtualListProps,
@@ -106,14 +107,10 @@ function VirtualRow(props: VirtualRowProps) {
     const node = rowRef.current
     if (!node) return
 
-    measure(index, node)
-    const resizeObserver = new ResizeObserver(() => {
-      measure(index, node)
-    })
-    resizeObserver.observe(node)
+    const stopMeasuring = observeRowHeight(node, () => measure(index, node))
 
     return () => {
-      resizeObserver.disconnect()
+      stopMeasuring()
       measure(index, null)
     }
   }, [index, measure])

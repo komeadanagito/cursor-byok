@@ -1,5 +1,5 @@
 //! Builds one conversation, as the phone shows it, from Cursor's session events.
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -15,6 +15,8 @@ const MAX_OUTPUT_CHARS: usize = 4_000;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub(super) struct Row {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    images: Option<usize>,
     key: String,
     kind: &'static str,
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -111,11 +113,14 @@ pub(super) struct Transcript {
     pending: Vec<pb::AgentHostTurnAwaitingInput>,
     asked_items: Vec<AskedItem>,
     running: Option<String>,
+    settled_turns: VecDeque<String>,
     mode: Option<pb::AgentMode>,
     error: Option<String>,
-    /// Text still being written into the last row.
-    open: String,
+    streaming_reply: bool,
+    dirty_markdown: bool,
     next_key: usize,
+    #[cfg(test)]
+    pub(super) markdown_parses: usize,
 }
 
 impl Transcript {
@@ -153,9 +158,21 @@ impl Transcript {
                 .pending
                 .retain(|item| item.interaction_id != resolved.interaction_id),
             Event::TurnSettled(settled) => {
-                self.pending.retain(|item| item.turn_id != settled.turn_id);
-                if self.running.as_deref() == Some(settled.turn_id.as_str()) {
+                if settled.turn_id.is_empty() {
+                    self.pending.clear();
                     self.running = None;
+                } else {
+                    self.pending.retain(|item| item.turn_id != settled.turn_id);
+                    let duplicate = self.settled_turns.iter().any(|id| id == &settled.turn_id);
+                    if !duplicate {
+                        self.settled_turns.push_back(settled.turn_id.clone());
+                        if self.settled_turns.len() > 32 {
+                            self.settled_turns.pop_front();
+                        }
+                    }
+                    if !duplicate || self.running.as_deref() == Some(settled.turn_id.as_str()) {
+                        self.running = None;
+                    }
                 }
                 if settled.outcome() == pb::AgentHostTurnOutcome::Failed {
                     self.error = settled.detail;
@@ -171,7 +188,32 @@ impl Transcript {
     }
 
     /// A whole message from the person.
+    pub fn said_with_images(&mut self, text: &str, images: usize) {
+        self.said(text);
+        self.last().images = (images > 0).then_some(images);
+    }
+
+    /// Appends a replayed human message chunk to the current human row when adjacent.
+    pub fn push_human_chunk(&mut self, text: &str, images: usize) {
+        if text.is_empty() && images == 0 {
+            return;
+        }
+        if self.rows.last().is_some_and(|row| row.kind == "human") {
+            let row = self.last();
+            row.text.push_str(text);
+            if images > 0 {
+                row.images = Some(row.images.unwrap_or(0) + images);
+            }
+        } else {
+            self.close_segment();
+            let row = self.push("human");
+            row.text = text.into();
+            row.images = (images > 0).then_some(images);
+        }
+    }
+
     pub fn said(&mut self, text: &str) {
+        self.close_segment();
         self.push("human").text = text.into();
     }
 
@@ -184,8 +226,71 @@ impl Transcript {
     pub fn wrote(&mut self, text: &str) {
         let blocks = markdown::blocks(text);
         if !blocks.is_empty() {
-            self.push("assistant").blocks = blocks;
+            self.close_segment();
+            let row = self.push("assistant");
+            row.text = text.to_owned();
+            row.blocks = blocks;
         }
+    }
+
+    /// Finalizes a streamed assistant row in place, or appends a new assistant row if not streaming.
+    pub fn complete_text(&mut self, text: &str) {
+        let blocks = markdown::blocks(text);
+        if blocks.is_empty() {
+            return;
+        }
+        if self.streaming_reply && self.rows.last().is_some_and(|row| row.kind == "assistant") {
+            self.streaming_reply = false;
+            self.dirty_markdown = false;
+            let row = self.last();
+            row.text = text.to_owned();
+            row.blocks = blocks;
+            return;
+        }
+        self.close_segment();
+        let row = self.push("assistant");
+        row.text = text.to_owned();
+        row.blocks = blocks;
+    }
+
+    pub fn is_streaming_reply(&self) -> bool {
+        self.streaming_reply
+    }
+
+    pub fn last_key(&self) -> Option<&str> {
+        self.rows.last().map(|row| row.key.as_str())
+    }
+
+    pub fn finish_streaming_reply(&mut self) {
+        if self.streaming_reply {
+            self.flush_markdown();
+            self.streaming_reply = false;
+        }
+    }
+
+    pub fn update_assistant_by_key(&mut self, key: &str, text: &str) -> bool {
+        let Some(index) = self
+            .rows
+            .iter()
+            .rposition(|row| row.kind == "assistant" && row.key == key)
+        else {
+            return false;
+        };
+        let blocks = markdown::blocks(text);
+        if index + 1 == self.rows.len() {
+            self.streaming_reply = false;
+            self.dirty_markdown = false;
+        }
+        if !blocks.is_empty() {
+            let row = &mut self.rows[index];
+            row.text = text.to_owned();
+            row.blocks = blocks;
+        }
+        true
+    }
+
+    pub fn finish_replay(&mut self) {
+        self.close();
     }
 
     pub fn used(&mut self, tool: ToolView, todos: Vec<Todo>, status: Option<&'static str>) {
@@ -200,6 +305,23 @@ impl Transcript {
 
     pub fn rows(&self) -> &[Row] {
         &self.rows
+    }
+
+    /// Parses markdown once for the currently streaming assistant row when publishing.
+    pub fn flush_markdown(&mut self) {
+        if !self.dirty_markdown {
+            return;
+        }
+        self.dirty_markdown = false;
+        if let Some(row) = self.rows.last_mut() {
+            if row.kind == "assistant" {
+                #[cfg(test)]
+                {
+                    self.markdown_parses += 1;
+                }
+                row.blocks = markdown::blocks(&row.text);
+            }
+        }
     }
 
     pub fn running(&self) -> Option<&str> {
@@ -248,11 +370,12 @@ impl Transcript {
             return;
         }
         if self.last_kind() != Some("assistant") {
-            self.close();
+            self.close_segment();
             self.push("assistant");
         }
-        self.open.push_str(delta);
-        self.last().blocks = markdown::blocks(&self.open);
+        self.streaming_reply = true;
+        self.dirty_markdown = true;
+        self.last().text.push_str(delta);
     }
 
     pub fn push_thinking_delta(&mut self, delta: &str) {
@@ -260,7 +383,7 @@ impl Transcript {
             return;
         }
         if self.last_kind() != Some("thinking") {
-            self.close();
+            self.close_segment();
             self.push("thinking").status = Some("loading");
         }
         self.last().text.push_str(delta);
@@ -286,10 +409,12 @@ impl Transcript {
         let index = match self.tools.get(&id).filter(|_| !id.is_empty()) {
             Some(index) => *index,
             None => {
-                self.close();
+                self.close_segment();
                 self.push("tool");
                 let index = self.rows.len() - 1;
-                self.tools.insert(id, index);
+                if !id.is_empty() {
+                    self.tools.insert(id, index);
+                }
                 index
             }
         };
@@ -301,16 +426,97 @@ impl Transcript {
         row.tool = Some(tool);
     }
 
+    pub fn existing_tool_row(&self, id: &str) -> Option<(&ToolView, Option<&'static str>)> {
+        let &index = self.tools.get(id).filter(|_| !id.is_empty())?;
+        let row = self.rows.get(index)?;
+        Some((row.tool.as_ref()?, row.status))
+    }
+
+    /// Attaches tool output & final status while preserving the existing tool's kind/title/path/command.
+    pub fn complete_tool(&mut self, id: &str, output: String, status: Option<&'static str>) {
+        if let Some(&index) = self.tools.get(id).filter(|_| !id.is_empty()) {
+            let row = &mut self.rows[index];
+            row.status = status;
+            if let Some(tool) = &mut row.tool {
+                if !output.is_empty() {
+                    tool.output = output;
+                }
+            }
+            return;
+        }
+        self.upsert_tool(
+            id.to_owned(),
+            ToolView {
+                kind: "tool",
+                title: "Tool".into(),
+                output,
+                ..ToolView::default()
+            },
+            Vec::new(),
+            status,
+        );
+    }
+
     pub fn append_tool_output(&mut self, id: &str, delta: &str) {
         if delta.is_empty() {
             return;
         }
         if let Some(&index) = self.tools.get(id) {
-            if let Some(tool) = &mut self.rows[index].tool {
+            self.append_tool_output_at(index, delta);
+        }
+    }
+
+    fn append_tool_output_at(&mut self, index: usize, delta: &str) {
+        if delta.is_empty() {
+            return;
+        }
+        if let Some(tool) = self.rows.get_mut(index).and_then(|row| row.tool.as_mut()) {
+            tool.output.push_str(delta);
+            tool.output = tail(&tool.output);
+        }
+    }
+
+    fn append_active_shell_output(&mut self, delta: &str) {
+        if delta.is_empty() {
+            return;
+        }
+        if let Some(row) = self.rows.iter_mut().rev().find(|row| {
+            row.kind == "tool"
+                && row.status == Some("loading")
+                && row.tool.as_ref().is_some_and(|tool| tool.kind == "run")
+        }) {
+            if let Some(tool) = &mut row.tool {
                 tool.output.push_str(delta);
                 tool.output = tail(&tool.output);
             }
         }
+    }
+
+    fn find_tool_index(&self, call_id: &str, model_call_id: &str) -> Option<usize> {
+        if !call_id.is_empty() {
+            if let Some(&index) = self.tools.get(call_id) {
+                return Some(index);
+            }
+        }
+        if !model_call_id.is_empty() {
+            if let Some(&index) = self.tools.get(model_call_id) {
+                return Some(index);
+            }
+        }
+        None
+    }
+
+    fn register_tool_ids(&mut self, call_id: &str, model_call_id: &str, index: usize) {
+        if !call_id.is_empty() {
+            self.tools.insert(call_id.to_owned(), index);
+        }
+        if !model_call_id.is_empty() {
+            self.tools.insert(model_call_id.to_owned(), index);
+        }
+    }
+
+    pub fn has_approval(&self) -> bool {
+        self.asked_items.iter().any(|item| item.kind != "questions")
     }
 
     pub fn push_asked(&mut self, item: AskedItem) {
@@ -329,18 +535,10 @@ impl Transcript {
                     self.human(&user);
                 }
             }
-            Update::TextDelta(delta) => {
-                if self.last_kind() != Some("assistant") {
-                    self.close();
-                    self.push("assistant");
-                }
-                self.open.push_str(&delta.text);
-                let blocks = markdown::blocks(&self.open);
-                self.last().blocks = blocks;
-            }
+            Update::TextDelta(delta) => self.push_text_delta(&delta.text),
             Update::ThinkingDelta(delta) => {
                 if self.last_kind() != Some("thinking") {
-                    self.close();
+                    self.close_segment();
                     self.push("thinking").status = Some("loading");
                 }
                 self.last().text.push_str(&delta.text);
@@ -352,14 +550,157 @@ impl Transcript {
                     row.seconds = Some(seconds(done.thinking_duration_ms.max(0) as u32));
                 }
             }
+            Update::PartialToolCall(partial) => {
+                if let Some(call) = partial.tool_call {
+                    self.tool_with_aliases(
+                        partial.call_id,
+                        partial.model_call_id,
+                        call,
+                        false,
+                        true,
+                    );
+                } else if (!partial.call_id.is_empty() || !partial.model_call_id.is_empty())
+                    && self
+                        .find_tool_index(&partial.call_id, &partial.model_call_id)
+                        .is_none()
+                {
+                    self.close_segment();
+                    let row = self.push("tool");
+                    row.status = Some("loading");
+                    row.tool = Some(ToolView {
+                        kind: "tool",
+                        title: "Tool".into(),
+                        ..ToolView::default()
+                    });
+                    let index = self.rows.len() - 1;
+                    self.register_tool_ids(&partial.call_id, &partial.model_call_id, index);
+                }
+            }
+            Update::ToolCallDelta(delta_update) => {
+                let index =
+                    self.find_tool_index(&delta_update.call_id, &delta_update.model_call_id);
+                if let Some(delta) = delta_update.tool_call_delta.and_then(|d| d.delta) {
+                    self.apply_tool_call_delta(index, delta);
+                }
+            }
+            Update::ShellOutputDelta(shell_delta) => {
+                let chunk = shell_output_delta_chunk(&shell_delta);
+                if !chunk.is_empty() {
+                    self.append_active_shell_output(chunk);
+                }
+            }
+            Update::SummaryStarted(_) => {
+                self.close_segment();
+                let row = self.push("thinking");
+                row.status = Some("loading");
+                row.text = "Summarizing conversation…".into();
+            }
+            Update::Summary(summary) => {
+                if !summary.summary.is_empty() {
+                    if self.last_kind() == Some("thinking") {
+                        self.last().text = summary.summary;
+                    } else {
+                        self.close_segment();
+                        let row = self.push("thinking");
+                        row.status = Some("loading");
+                        row.text = summary.summary;
+                    }
+                }
+            }
+            Update::SummaryCompleted(done) => {
+                if self.last_kind() == Some("thinking") {
+                    let row = self.last();
+                    row.status = None;
+                    if let Some(msg) = done.hook_message.filter(|m| !m.trim().is_empty()) {
+                        if row.text.is_empty() || row.text == "Summarizing conversation…" {
+                            row.text = msg;
+                        }
+                    }
+                }
+            }
             Update::ToolCallStarted(started) => {
                 if let Some(call) = started.tool_call {
-                    self.tool(started.call_id, call, false);
+                    self.tool_with_aliases(
+                        started.call_id,
+                        started.model_call_id,
+                        call,
+                        false,
+                        false,
+                    );
                 }
             }
             Update::ToolCallCompleted(completed) => {
                 if let Some(call) = completed.tool_call {
-                    self.tool(completed.call_id, call, true);
+                    self.tool_with_aliases(
+                        completed.call_id,
+                        completed.model_call_id,
+                        call,
+                        true,
+                        false,
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn apply_tool_call_delta(&mut self, index: Option<usize>, delta: pb::tool_call_delta::Delta) {
+        use pb::tool_call_delta::Delta;
+        match delta {
+            Delta::ShellToolCallDelta(shell) => {
+                let chunk = match shell.delta {
+                    Some(pb::shell_tool_call_delta::Delta::Stdout(out)) => out.content,
+                    Some(pb::shell_tool_call_delta::Delta::Stderr(err)) => err.content,
+                    None => String::new(),
+                };
+                if !chunk.is_empty() {
+                    if let Some(index) = index {
+                        self.append_tool_output_at(index, &chunk);
+                    } else {
+                        self.append_active_shell_output(&chunk);
+                    }
+                }
+            }
+            Delta::EditToolCallDelta(edit) => {
+                if let Some(index) = index {
+                    self.append_tool_output_at(index, &edit.stream_content_delta);
+                }
+            }
+            Delta::TaskToolCallDelta(task) => {
+                let Some(index) = index else { return };
+                let Some(inner) = task.interaction_update.and_then(|u| u.message) else {
+                    return;
+                };
+                self.apply_task_nested_update(index, inner);
+            }
+            Delta::ReplaceEnvToolCallDelta(_) => {}
+        }
+    }
+
+    fn apply_task_nested_update(&mut self, index: usize, inner: Update) {
+        match inner {
+            Update::TextDelta(delta) => self.append_tool_output_at(index, &delta.text),
+            Update::ShellOutputDelta(shell_delta) => {
+                let chunk = shell_output_delta_chunk(&shell_delta);
+                self.append_tool_output_at(index, chunk);
+            }
+            Update::ToolCallDelta(nested) => {
+                if let Some(delta) = nested.tool_call_delta.and_then(|d| d.delta) {
+                    self.apply_tool_call_delta(Some(index), delta);
+                }
+            }
+            Update::ToolCallStarted(started) => {
+                if let Some(tool) = started.tool_call.and_then(|c| c.tool) {
+                    let sub = view(&tool);
+                    if !sub.title.is_empty() {
+                        if let Some(task_tool) =
+                            self.rows.get_mut(index).and_then(|row| row.tool.as_mut())
+                        {
+                            if task_tool.detail.is_empty() {
+                                task_tool.detail = sub.title;
+                            }
+                        }
+                    }
                 }
             }
             _ => {}
@@ -386,21 +727,35 @@ impl Transcript {
     }
 
     fn human(&mut self, user: &pb::UserMessage) {
-        self.close();
+        self.close_segment();
         if !user.text.trim().is_empty() {
             self.push("human").text = user.text.clone();
         }
     }
 
     fn tool(&mut self, id: String, call: pb::ToolCall, done: bool) {
+        self.tool_with_aliases(id, String::new(), call, done, false);
+    }
+
+    fn tool_with_aliases(
+        &mut self,
+        call_id: String,
+        model_call_id: String,
+        call: pb::ToolCall,
+        done: bool,
+        partial: bool,
+    ) {
         let Some(tool) = call.tool else { return };
-        let index = match self.tools.get(&id).filter(|_| !id.is_empty()) {
-            Some(index) => *index,
+        let index = match self.find_tool_index(&call_id, &model_call_id) {
+            Some(index) => {
+                self.register_tool_ids(&call_id, &model_call_id, index);
+                index
+            }
             None => {
-                self.close();
+                self.close_segment();
                 self.push("tool");
                 let index = self.rows.len() - 1;
-                self.tools.insert(id, index);
+                self.register_tool_ids(&call_id, &model_call_id, index);
                 index
             }
         };
@@ -415,14 +770,46 @@ impl Transcript {
         if let Tool::UpdateTodosToolCall(call) = &tool {
             row.todos = todos(call);
         }
-        row.tool = Some(view(&tool));
+        let mut next = view(&tool);
+        if let Some(prev) = row.tool.as_ref() {
+            if next.output.is_empty() && !prev.output.is_empty() {
+                next.output = prev.output.clone();
+            }
+            if partial {
+                if next.title.is_empty() || next.title == "Tool" {
+                    next.title = prev.title.clone();
+                }
+                if next.path.is_empty() {
+                    next.path = prev.path.clone();
+                }
+                if next.detail.is_empty() {
+                    next.detail = prev.detail.clone();
+                }
+                if next.command.is_empty() {
+                    next.command = prev.command.clone();
+                }
+            }
+        }
+        row.tool = Some(next);
     }
 
-    /// The last row is complete: what comes next starts its own.
-    fn close(&mut self) {
-        self.open.clear();
+    /// Ends the current streaming prose/thinking segment while keeping parallel tools running.
+    fn close_segment(&mut self) {
+        self.flush_markdown();
+        self.streaming_reply = false;
         if let Some(row) = self.rows.last_mut() {
             if row.kind == "thinking" {
+                row.status = None;
+            }
+        }
+    }
+
+    /// Closes the turn: flushes markdown and clears loading state on all open thinking and tool rows.
+    fn close(&mut self) {
+        self.flush_markdown();
+        self.streaming_reply = false;
+        for row in &mut self.rows {
+            if row.status == Some("loading") && matches!(row.kind, "thinking" | "tool") {
                 row.status = None;
             }
         }
@@ -431,6 +818,7 @@ impl Transcript {
     fn push(&mut self, kind: &'static str) -> &mut Row {
         self.next_key += 1;
         self.rows.push(Row {
+            images: None,
             key: self.next_key.to_string(),
             kind,
             text: String::new(),
@@ -451,10 +839,19 @@ impl Transcript {
     fn last_kind(&self) -> Option<&'static str> {
         let row = self.rows.last()?;
         match row.kind {
-            "assistant" if self.open.is_empty() => None,
+            "assistant" if !self.streaming_reply => None,
             "thinking" if row.status.is_none() => None,
             kind => Some(kind),
         }
+    }
+}
+
+fn shell_output_delta_chunk(delta: &pb::ShellOutputDeltaUpdate) -> &str {
+    use pb::shell_output_delta_update::Event as ShellEvent;
+    match delta.event.as_ref() {
+        Some(ShellEvent::Stdout(out)) => &out.data,
+        Some(ShellEvent::Stderr(err)) => &err.data,
+        _ => "",
     }
 }
 
@@ -771,8 +1168,22 @@ mod tests {
         }))
     }
 
-    fn shown(transcript: &Transcript) -> Value {
+    fn shown(transcript: &mut Transcript) -> Value {
+        transcript.flush_markdown();
         serde_json::to_value(transcript.rows()).unwrap()
+    }
+
+    #[test]
+    fn copying_a_reply_preserves_markdown_during_streaming_and_replay() {
+        let mut transcript = Transcript::default();
+        transcript.apply(says("**one"));
+        assert_eq!(shown(&mut transcript)[0]["text"], "**one");
+        transcript.apply(says("**"));
+        transcript.close();
+        transcript.wrote("`two`");
+        let rows = shown(&mut transcript);
+        assert_eq!(rows[0]["text"], "**one**");
+        assert_eq!(rows[1]["text"], "`two`");
     }
 
     #[test]
@@ -786,7 +1197,7 @@ mod tests {
         ] {
             transcript.apply(event);
         }
-        let rows = shown(&transcript);
+        let rows = shown(&mut transcript);
         assert_eq!(rows.as_array().unwrap().len(), 3);
         assert_eq!(rows[0]["blocks"][0]["runs"][0]["text"], "Hello");
         assert_eq!(rows[1]["status"], "loading");
@@ -818,7 +1229,7 @@ mod tests {
                 })),
             ),
         ));
-        let rows = shown(&transcript);
+        let rows = shown(&mut transcript);
         assert_eq!(rows.as_array().unwrap().len(), 2);
         assert_eq!(rows[0]["tool"]["output"], "a.txt");
         assert_eq!(rows[0].get("status"), None);
@@ -846,7 +1257,7 @@ mod tests {
             ..Default::default()
         }]);
         transcript.apply(says("again"));
-        let rows = shown(&transcript);
+        let rows = shown(&mut transcript);
         assert_eq!(rows[0]["text"], "hi");
         assert_eq!(rows[1]["blocks"][0]["runs"][0]["text"], "hello");
         assert_eq!(rows[2]["blocks"][0]["runs"][0]["text"], "again");
@@ -898,6 +1309,183 @@ mod tests {
         assert_eq!(
             transcript.status(),
             json!({"running": false, "error": "broke", "asked": []})
+        );
+    }
+
+    #[test]
+    fn cursor_live_deltas_stream_shell_edit_task_partial_and_summary_steps() {
+        let mut transcript = Transcript::default();
+
+        // 1. PartialToolCall creates a loading edit row immediately before ToolCallStarted.
+        transcript.apply(update(Update::PartialToolCall(pb::PartialToolCallUpdate {
+            call_id: "e1".into(),
+            model_call_id: "m1".into(),
+            tool_call: Some(pb::ToolCall {
+                tool: Some(Tool::EditToolCall(pb::EditToolCall {
+                    args: Some(pb::EditArgs {
+                        path: "src/lib.rs".into(),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                })),
+                ..Default::default()
+            }),
+            args_text_delta: String::new(),
+        })));
+        // 2. EditToolCallDelta streams content live into that same row.
+        transcript.apply(update(Update::ToolCallDelta(Box::new(
+            pb::ToolCallDeltaUpdate {
+                call_id: "e1".into(),
+                model_call_id: "m1".into(),
+                tool_call_delta: Some(Box::new(pb::ToolCallDelta {
+                    delta: Some(pb::tool_call_delta::Delta::EditToolCallDelta(
+                        pb::EditToolCallDelta {
+                            stream_content_delta: "pub fn live() {}\n".into(),
+                        },
+                    )),
+                })),
+            },
+        ))));
+
+        // 3. Running shell tool receives ShellOutputDelta (stdout + stderr) AND ShellToolCallDelta.
+        transcript.apply(runs("s1", shell("cargo test", None)));
+        transcript.apply(update(Update::ShellOutputDelta(
+            pb::ShellOutputDeltaUpdate {
+                event: Some(pb::shell_output_delta_update::Event::Stdout(
+                    pb::ShellStreamStdout {
+                        data: "running 2 tests\n".into(),
+                    },
+                )),
+            },
+        )));
+        transcript.apply(update(Update::ShellOutputDelta(
+            pb::ShellOutputDeltaUpdate {
+                event: Some(pb::shell_output_delta_update::Event::Stderr(
+                    pb::ShellStreamStderr {
+                        data: "warn: slow\n".into(),
+                    },
+                )),
+            },
+        )));
+        transcript.apply(update(Update::ToolCallDelta(Box::new(
+            pb::ToolCallDeltaUpdate {
+                call_id: "s1".into(),
+                model_call_id: String::new(),
+                tool_call_delta: Some(Box::new(pb::ToolCallDelta {
+                    delta: Some(pb::tool_call_delta::Delta::ShellToolCallDelta(
+                        pb::ShellToolCallDelta {
+                            delta: Some(pb::shell_tool_call_delta::Delta::Stdout(
+                                pb::ShellToolCallStdoutDelta {
+                                    content: "test result: ok\n".into(),
+                                },
+                            )),
+                        },
+                    )),
+                })),
+            },
+        ))));
+
+        // 4. TaskToolCallDelta streams nested subagent progress into the task tool row.
+        transcript.apply(runs(
+            "t1",
+            pb::ToolCall {
+                tool: Some(Tool::TaskToolCall(pb::TaskToolCall {
+                    args: Some(pb::TaskArgs {
+                        description: "Explore repo".into(),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                })),
+                ..Default::default()
+            },
+        ));
+        transcript.apply(update(Update::ToolCallDelta(Box::new(
+            pb::ToolCallDeltaUpdate {
+                call_id: "t1".into(),
+                model_call_id: String::new(),
+                tool_call_delta: Some(Box::new(pb::ToolCallDelta {
+                    delta: Some(pb::tool_call_delta::Delta::TaskToolCallDelta(Box::new(
+                        pb::TaskToolCallDelta {
+                            interaction_update: Some(Box::new(pb::InteractionUpdate {
+                                message: Some(Update::TextDelta(pb::TextDeltaUpdate {
+                                    text: "checked 3 files".into(),
+                                    ..Default::default()
+                                })),
+                            })),
+                        },
+                    ))),
+                })),
+            },
+        ))));
+
+        // 5. SummaryStarted shows a live thinking step; SummaryCompleted finishes it.
+        transcript.apply(update(Update::SummaryStarted(pb::SummaryStartedUpdate {})));
+        let live_rows = shown(&mut transcript);
+        assert_eq!(live_rows.as_array().unwrap().len(), 4);
+        assert_eq!(live_rows[0]["status"], "loading");
+        assert_eq!(live_rows[0]["tool"]["kind"], "edit");
+        assert_eq!(live_rows[0]["tool"]["path"], "src/lib.rs");
+        assert_eq!(live_rows[0]["tool"]["output"], "pub fn live() {}\n");
+        assert_eq!(
+            live_rows[1]["tool"]["output"],
+            "running 2 tests\nwarn: slow\ntest result: ok\n"
+        );
+        assert_eq!(live_rows[2]["tool"]["output"], "checked 3 files");
+        assert_eq!(live_rows[3]["kind"], "thinking");
+        assert_eq!(live_rows[3]["status"], "loading");
+
+        transcript.apply(update(Update::SummaryCompleted(
+            pb::SummaryCompletedUpdate { hook_message: None },
+        )));
+        let done_rows = shown(&mut transcript);
+        assert_eq!(done_rows[3].get("status"), None);
+    }
+
+    #[test]
+    fn turn_settled_clears_loading_on_all_open_tools_and_thinking_rows() {
+        let mut transcript = Transcript::default();
+        transcript.apply(Event::TurnStarted(pb::AgentHostTurnStarted {
+            turn_id: "t1".into(),
+        }));
+        transcript.apply(update(Update::ThinkingDelta(pb::ThinkingDeltaUpdate {
+            text: "analyzing".into(),
+            ..Default::default()
+        })));
+        transcript.apply(runs("a", shell("sleep 10", None)));
+        transcript.apply(runs("b", shell("sleep 20", None)));
+        transcript.apply(Event::TurnSettled(pb::AgentHostTurnSettled {
+            turn_id: String::new(),
+            outcome: pb::AgentHostTurnOutcome::Failed as i32,
+            detail: Some("interrupted".into()),
+        }));
+        assert_eq!(transcript.status()["running"], false);
+        assert_eq!(transcript.status()["error"], "interrupted");
+        for row in transcript.rows() {
+            assert_ne!(
+                row.status(),
+                Some("loading"),
+                "open row {} ({}) must not remain loading after TurnSettled",
+                row.key,
+                row.kind()
+            );
+        }
+    }
+
+    #[test]
+    fn text_deltas_defer_markdown_parsing_until_flush_or_close() {
+        let mut transcript = Transcript::default();
+        for _ in 0..100 {
+            transcript.push_text_delta("hello **world** ");
+        }
+        assert_eq!(
+            transcript.markdown_parses, 0,
+            "streaming tokens must not reparse markdown O(N^2) on every delta"
+        );
+        transcript.close();
+        assert_eq!(transcript.markdown_parses, 1);
+        assert_eq!(
+            transcript.rows()[0].blocks,
+            markdown::blocks(&"hello **world** ".repeat(100))
         );
     }
 }

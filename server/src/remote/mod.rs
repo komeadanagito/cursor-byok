@@ -1,14 +1,17 @@
-//! Lets paired browsers follow and steer Cursor's Agents Window and local CLI agents over the authenticated web tunnel.
+//! Shares one Agent workspace between the local desktop and independently authorized phones.
 mod access;
+mod activity;
 mod agents;
 mod checkpoint;
 mod desktop;
 mod git;
 mod handoff;
+mod images;
 mod kept;
 mod markdown;
 mod models;
 pub(crate) mod presence;
+mod project_files;
 mod relay;
 mod sessions;
 mod ssh;
@@ -30,18 +33,18 @@ use crate::{
     cursor::{conversation::UpstreamRetries, transport::MessageModes},
     local_app::account,
     plugin::PluginRegistry,
-    store::{RemoteIdentity, Store, WebTunnelSettings, PUBLIC_WEB_TUNNEL_URL},
+    store::{RemoteHostRequest, RemoteIdentity, Store, WebTunnelSettings, PUBLIC_WEB_TUNNEL_URL},
     Error, Result,
 };
 
 use access::Access;
-pub use access::PairedDevice;
+pub use access::{Approval, PairedDevice, Pairing};
 pub use agents::AgentAvailability;
 use models::Models;
 use relay::Relay;
 use sessions::Sessions;
 use ssh::SshChats;
-pub use tunnel::DeviceLoginResult;
+pub use tunnel::{Environments, Phase as WebTunnelPhase, Reachability};
 
 #[derive(Clone)]
 pub struct RemoteControl {
@@ -55,23 +58,56 @@ struct Inner {
     models: Models,
     store: Store,
     state: Mutex<State>,
+    host_submission: Mutex<()>,
 }
 
 #[derive(Default)]
 struct State {
+    workspace: Option<web::Workspace>,
+    closed: bool,
     active: Option<Active>,
-    /// Why browsers have no way in.
-    error: Option<String>,
+    // Network requests release this lock. Only the most recent account operation may commit.
+    binding_generation: u64,
+    polling_generation: Option<u64>,
+    challenge: Option<Challenge>,
+}
+
+struct Challenge {
+    handle: String,
+    server_url: String,
+    credential: Arc<Mutex<String>>,
+    expires: std::time::Instant,
+}
+
+pub enum DeviceLoginResult {
+    Bound,
+    Requires2fa {
+        temp_token: String,
+        user_email_masked: String,
+    },
 }
 
 struct Active {
     phones: web::Phones,
-    /// Where browsers find it, while the reverse tunnel is connected.
-    url: Option<String>,
     access: Arc<Access>,
     stop: CancellationToken,
-    /// Cancels only the web tunnel task (so re-binding restarts the tunnel without dropping remote control).
-    tunnel_stop: Option<CancellationToken>,
+    tunnel: Option<tunnel::Tunnel>,
+}
+
+impl Active {
+    fn web_url(&self) -> Option<&str> {
+        self.tunnel.as_ref()?.status.url.as_deref()
+    }
+}
+
+impl State {
+    async fn stop_phones(&mut self) {
+        if let Some(active) = &self.active {
+            active.access.close().await;
+            active.phones.discard_expired();
+            self.active = None;
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -82,6 +118,10 @@ pub struct WebTunnelStatus {
     pub bound: bool,
     pub connected: bool,
     pub url: Option<String>,
+    pub phase: WebTunnelPhase,
+    pub attempt: u32,
+    pub retry_at_ms: Option<i64>,
+    pub reachability: Reachability,
     pub public_url: &'static str,
 }
 
@@ -94,13 +134,16 @@ pub struct RemoteStatus {
     /// Availability of local CLI agents (Claude Code, Codex, Antigravity).
     pub agents: Vec<AgentAvailability>,
     pub devices: Vec<PairedDevice>,
+    pub approvals: Vec<Approval>,
+    pub pairing: Option<Pairing>,
     pub error: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
 pub struct PairingLink {
-    /// While the web tunnel is connected.
-    pub web: Option<Qr>,
+    #[serde(flatten)]
+    pub grant: Pairing,
+    pub web: Qr,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -142,11 +185,12 @@ impl RemoteControl {
         Self {
             inner: Arc::new(Inner {
                 sessions,
-                agents: agents::AgentHub::new(),
+                agents: agents::AgentHub::with_store(store.clone()),
                 relay,
                 models: Models::new(store.clone(), plugins),
                 store,
                 state: Mutex::default(),
+                host_submission: Mutex::default(),
             }),
         }
     }
@@ -159,27 +203,51 @@ impl RemoteControl {
     }
 
     pub async fn status(&self) -> Result<RemoteStatus> {
+        let state = self.inner.state.lock().await;
         let web_cfg = self.inner.store.web_tunnel_settings().await?;
         let cursor = self.inner.relay.connected().borrow().is_some();
-        let agents = self.inner.agents.availability();
-        let devices = self.inner.store.remote_devices().await?;
-        let state = self.inner.state.lock().await;
-        let url = state.active.as_ref().and_then(|active| active.url.clone());
+        let agents = self.inner.agents.availability().await;
+        let tunnel = state
+            .active
+            .as_ref()
+            .and_then(|active| active.tunnel.as_ref())
+            .map(|tunnel| tunnel.status.clone())
+            .unwrap_or_else(|| tunnel::Snapshot::inactive(web_cfg.is_bound()));
+        let access = match &state.active {
+            Some(active) => active.access.summary().await,
+            None => access::Summary {
+                devices: self
+                    .inner
+                    .store
+                    .remote_devices()
+                    .await?
+                    .into_iter()
+                    .map(Into::into)
+                    .collect(),
+                ..Default::default()
+            },
+        };
         Ok(RemoteStatus {
             enabled: state.active.is_some(),
             web_tunnel: WebTunnelStatus {
                 bound: web_cfg.is_bound(),
-                connected: url.is_some(),
-                server_url: web_cfg.server_url,
+                connected: tunnel.url.is_some(),
+                phase: tunnel.phase,
+                attempt: tunnel.attempt,
+                retry_at_ms: tunnel.retry_at_ms,
+                reachability: tunnel.reachability,
+                server_url: effective_server_url(&web_cfg.server_url).unwrap_or_default(),
                 email: web_cfg.email,
                 machine_id: web_cfg.machine_id,
-                url,
+                url: tunnel.url,
                 public_url: PUBLIC_WEB_TUNNEL_URL,
             },
             cursor,
             agents,
-            devices: devices.into_iter().map(Into::into).collect(),
-            error: state.error.clone(),
+            devices: access.devices,
+            pairing: access.pairing,
+            approvals: access.approvals,
+            error: tunnel.error.map(str::to_owned),
         })
     }
 
@@ -190,157 +258,200 @@ impl RemoteControl {
         email: String,
         password: String,
     ) -> Result<DeviceLoginResult> {
-        let server_url = effective_server_url(&server_url);
-        let client_key = self.inner.client_key().await?;
-        let name = computer_name();
-        let result = tunnel::login(&server_url, &email, &password, &client_key, &name).await?;
-        if let DeviceLoginResult::Bound {
-            machine_id,
-            token,
-            email,
-            ..
-        } = &result
-        {
-            self.inner
-                .save_and_start_web_tunnel(WebTunnelSettings {
-                    server_url,
-                    token: token.clone(),
-                    email: email.clone(),
-                    machine_id: machine_id.clone(),
-                })
-                .await?;
+        let server_url = effective_server_url(&server_url)?;
+        let (generation, key, previous) = {
+            let mut state = self.inner.state.lock().await;
+            let previous = self.inner.supersede_request(&mut state).await?;
+            state.challenge = None;
+            state.binding_generation += 1;
+            (
+                state.binding_generation,
+                self.inner.client_key().await?,
+                previous,
+            )
+        };
+        if let Some(request) = previous {
+            self.inner.withdraw(&request).await;
         }
-        Ok(result)
+        let result = tunnel::login(&server_url, &email, &password, &key, &computer_name()).await?;
+        self.inner
+            .save_and_start_web_tunnel(generation, server_url, result, None)
+            .await
     }
 
-    /// Completes 2FA login for the web tunnel relay and binds this computer.
     pub async fn web_tunnel_login_2fa(
         &self,
         server_url: String,
         temp_token: String,
         totp_code: String,
     ) -> Result<DeviceLoginResult> {
-        let server_url = effective_server_url(&server_url);
-        let client_key = self.inner.client_key().await?;
-        let name = computer_name();
-        let result =
-            tunnel::login_2fa(&server_url, &temp_token, &totp_code, &client_key, &name).await?;
-        if let DeviceLoginResult::Bound {
-            machine_id,
-            token,
-            email,
-            ..
-        } = &result
-        {
-            self.inner
-                .save_and_start_web_tunnel(WebTunnelSettings {
-                    server_url,
-                    token: token.clone(),
-                    email: email.clone(),
-                    machine_id: machine_id.clone(),
+        let server_url = effective_server_url(&server_url)?;
+        let (generation, key, credential) = {
+            let mut state = self.inner.state.lock().await;
+            // A second submit must not invalidate an in-flight verification. The permit
+            // is released on cancellation or a rejected code, so the same handle can retry.
+            let credential = state
+                .challenge
+                .as_ref()
+                .filter(|challenge| {
+                    challenge.handle == temp_token && challenge.server_url == server_url
+                        && challenge.expires > std::time::Instant::now()
                 })
-                .await?;
-        }
-        Ok(result)
+                .and_then(|challenge| challenge.credential.clone().try_lock_owned().ok())
+                .ok_or_else(|| Error::Config(
+                    "web tunnel verification challenge is missing, expired, busy or belongs to a different server".into()
+                ))?;
+            state.binding_generation += 1;
+            (
+                state.binding_generation,
+                self.inner.client_key().await?,
+                credential,
+            )
+        };
+        let result =
+            tunnel::login_2fa(&server_url, &credential, &totp_code, &key, &computer_name()).await?;
+        self.inner
+            .save_and_start_web_tunnel(generation, server_url, result, None)
+            .await
     }
 
-    /// Unbinds this computer from the web tunnel relay and disconnects any active tunnel.
     pub async fn web_tunnel_logout(&self) -> Result<()> {
-        let current = self.inner.store.web_tunnel_settings().await?;
+        let (current, previous) = {
+            let mut state = self.inner.state.lock().await;
+            let previous = self.inner.supersede_request(&mut state).await?;
+            state.binding_generation += 1;
+            state.challenge = None;
+            let current = self.inner.store.web_tunnel_settings().await?;
+            self.inner.clear_binding(&mut state, &current).await?;
+            (current, previous)
+        };
+        if let Some(request) = previous {
+            self.inner.withdraw(&request).await;
+        }
+        // Local sign-out must take effect even if the relay is unavailable.
         if current.is_bound() {
             tunnel::logout(&current.server_url, &current.token).await;
-        }
-        self.inner
-            .store
-            .set_web_tunnel_settings(&WebTunnelSettings {
-                server_url: if current.server_url.is_empty() {
-                    PUBLIC_WEB_TUNNEL_URL.into()
-                } else {
-                    current.server_url
-                },
-                token: String::new(),
-                email: String::new(),
-                machine_id: String::new(),
-            })
-            .await?;
-        let mut state = self.inner.state.lock().await;
-        state.error = None;
-        if let Some(active) = &mut state.active {
-            if let Some(tstop) = active.tunnel_stop.take() {
-                tstop.cancel();
-            }
-            active.url = None;
         }
         Ok(())
     }
 
+    pub async fn retry_web_tunnel(&self) -> Result<()> {
+        let mut state = self.inner.state.lock().await;
+        let active = state
+            .active
+            .as_mut()
+            .ok_or_else(|| Error::Config("remote control is off".into()))?;
+        let settings = self.inner.store.web_tunnel_settings().await?;
+        if !settings.is_bound() {
+            return Err(Error::Config(
+                "web tunnel retry requires a bound account".into(),
+            ));
+        }
+        active.tunnel = None;
+        active.access.clear_pending().await;
+        active.tunnel =
+            tunnel::Tunnel::start(&self.inner, settings, active.phones.clone(), &active.stop);
+        Ok(())
+    }
+
+    pub async fn check_web_tunnel(&self) -> Result<()> {
+        let checks = {
+            let state = self.inner.state.lock().await;
+            state
+                .active
+                .as_ref()
+                .and_then(|active| active.tunnel.as_ref())
+                .and_then(|tunnel| tunnel.status.checks.clone())
+        };
+        if let Some(checks) = checks {
+            let (done, wait) = tokio::sync::oneshot::channel();
+            // A replaced tunnel drops the probe. Its result is no longer relevant to the caller.
+            if checks.send(done).await.is_ok() {
+                let _ = wait.await;
+            }
+        }
+        Ok(())
+    }
+
+    pub async fn environments(&self) -> Result<Environments> {
+        let (generation, settings) = {
+            let state = self.inner.state.lock().await;
+            (
+                state.binding_generation,
+                self.inner.store.web_tunnel_settings().await?,
+            )
+        };
+        let result = tunnel::environments(&settings).await?;
+        let state = self.inner.state.lock().await;
+        if state.binding_generation != generation
+            || self.inner.store.web_tunnel_settings().await? != settings
+        {
+            return Err(Error::Config(
+                "web tunnel account changed during environment discovery".into(),
+            ));
+        }
+        Ok(result)
+    }
+
     /// Lets phones in again if they were when the app last ran.
     pub async fn restore(&self) -> Result<()> {
-        match self.inner.store.remote_enabled().await? {
-            true => self.enable().await,
-            false => Ok(()),
+        {
+            // A later disable must not be overwritten by a stale startup read.
+            let mut state = self.inner.state.lock().await;
+            state.closed = false;
+            if self.inner.store.remote_enabled().await? {
+                self.enable_phones(&mut state).await?;
+            }
         }
+        self.inner.resume_enrollment().await
     }
 
     pub async fn enable(&self) -> Result<()> {
         let mut state = self.inner.state.lock().await;
+        self.enable_phones(&mut state).await
+    }
+
+    async fn enable_phones(&self, state: &mut State) -> Result<()> {
+        if state.closed {
+            return Err(Error::Config("Agent workspace is shutting down".into()));
+        }
         if state.active.is_some() {
             return Ok(());
         }
-        state.error = None;
         let web_cfg = self.inner.store.web_tunnel_settings().await?;
         let stop = CancellationToken::new();
         let access = Access::open(self.inner.store.clone(), stop.clone()).await?;
         let access = Arc::new(access);
         self.inner.store.set_remote_enabled(true).await?;
-        let phones = web::Phones::new(
-            access.clone(),
-            self.inner.sessions.clone(),
-            self.inner.agents.clone(),
-            self.inner.models.clone(),
-        );
-        let tunnel_stop = if web_cfg.is_bound() {
-            let tstop = stop.child_token();
-            self.inner
-                .spawn_web_tunnel(web_cfg, phones.clone(), tstop.clone());
-            Some(tstop)
-        } else {
-            None
-        };
+        let phones = web::Phones::new(access.clone(), self.inner.workspace(state));
+        let tunnel = tunnel::Tunnel::start(&self.inner, web_cfg, phones.clone(), &stop);
         state.active = Some(Active {
-            phones: phones.clone(),
-            url: None,
+            phones,
             access,
-            stop: stop.clone(),
-            tunnel_stop,
-        });
-        drop(state);
-        tokio::spawn({
-            let (phones, agents, stop) = (phones.clone(), self.inner.agents.clone(), stop.clone());
-            async move {
-                tokio::select! {
-                    () = stop.cancelled() => {}
-                    () = phones.follow() => {}
-                    () = agents.follow() => {}
-                }
-            }
+            stop,
+            tunnel,
         });
         Ok(())
     }
 
     /// Phones stay paired, and come back once it is on again.
     pub async fn disable(&self) -> Result<()> {
-        self.close().await;
+        let mut state = self.inner.state.lock().await;
+        state.stop_phones().await;
         self.inner.store.set_remote_enabled(false).await
     }
 
     /// Until the app runs again.
     pub async fn close(&self) {
-        let mut state = self.inner.state.lock().await;
-        state.error = None;
-        if let Some(active) = state.active.take() {
-            active.stop.cancel();
+        {
+            let mut state = self.inner.state.lock().await;
+            state.closed = true;
+            if let Some(workspace) = state.workspace.take() {
+                workspace.stop.cancel();
+            }
+            state.stop_phones().await;
         }
+        self.inner.agents.shutdown().await;
     }
 
     pub async fn pairing_link(&self) -> Result<PairingLink> {
@@ -349,12 +460,38 @@ impl RemoteControl {
             .active
             .as_ref()
             .ok_or_else(|| Error::Config("remote control is off".into()))?;
-        let code = active.access.new_pairing_code();
-        // Browsers send the fragment to no server.
-        let web = active.url.as_ref().map(|url| format!("{url}/#{code}"));
+        let url = active
+            .web_url()
+            .ok_or_else(|| Error::Config("pairing requires a connected web tunnel".into()))?;
+        let issued = active.access.new_pairing_code().await;
+        // Browsers keep the pairing credential out of HTTP requests and server logs.
+        let web = Qr::new(format!("{url}/#{}", issued.code))?;
         Ok(PairingLink {
-            web: web.map(Qr::new).transpose()?,
+            grant: issued.pairing,
+            web,
         })
+    }
+
+    pub async fn revoke_pairing(&self, id: &str) -> Result<()> {
+        let state = self.inner.state.lock().await;
+        if let Some(active) = &state.active {
+            if active.access.revoke(id).await {
+                return Ok(());
+            }
+        }
+        Err(Error::Config(
+            "pairing link was used, expired or replaced".into(),
+        ))
+    }
+
+    pub async fn decide_approval(&self, id: &str, allow: bool) -> Result<()> {
+        let state = self.inner.state.lock().await;
+        if let Some(active) = &state.active {
+            if active.access.decide(id, allow).await {
+                return Ok(());
+            }
+        }
+        Err(Error::Config("device request is no longer pending".into()))
     }
 
     pub async fn remove_device(&self, id: &str) -> Result<()> {
@@ -375,8 +512,55 @@ impl RemoteControl {
 }
 
 impl Inner {
-    /// Stable per-computer key derived from RemoteIdentity so re-login rebinds the same machine_id.
-    async fn client_key(&self) -> Result<String> {
+    // T3 CloudLink.startManagedTunnelIfOriginConfirmed treats local service and
+    // network ingress as independent lifetimes. Only actual consumers start discovery.
+    fn workspace(&self, state: &mut State) -> web::Workspace {
+        state
+            .workspace
+            .get_or_insert_with(|| {
+                let workspace = web::Workspace::new(
+                    self.sessions.clone(),
+                    self.agents.clone(),
+                    self.models.clone(),
+                );
+                tokio::spawn(workspace.clone().follow());
+                workspace
+            })
+            .clone()
+    }
+
+    async fn clear_binding(&self, state: &mut State, current: &WebTunnelSettings) -> Result<()> {
+        let settings = WebTunnelSettings {
+            server_url: effective_server_url(&current.server_url)
+                .unwrap_or_else(|_| PUBLIC_WEB_TUNNEL_URL.into()),
+            ..Default::default()
+        };
+        self.persist_binding(state, &settings, None).await?;
+        if let Some(active) = &mut state.active {
+            active.tunnel = None;
+        }
+        Ok(())
+    }
+
+    async fn persist_binding(
+        &self,
+        state: &State,
+        settings: &WebTunnelSettings,
+        approved: Option<&RemoteHostRequest>,
+    ) -> Result<()> {
+        if let Some(active) = &state.active {
+            active.access.bind(settings, approved).await?;
+            active.phones.discard_expired();
+            Ok(())
+        } else {
+            self.store
+                .bind_web_tunnel(settings, approved)
+                .await
+                .map(|_| ())
+        }
+    }
+
+    async fn identity(&self) -> Result<RemoteIdentity> {
         let identity = match self.store.remote_identity().await? {
             Some(existing) => existing,
             None => {
@@ -388,75 +572,94 @@ impl Inner {
                 stored
             }
         };
-        Ok(hex::encode(Sha256::digest(identity.key)))
+        Ok(identity)
+    }
+
+    /// Reusing the host identity keeps a machine's ID stable across sign-in methods.
+    async fn client_key(&self) -> Result<String> {
+        Ok(hex::encode(Sha256::digest(self.identity().await?.key)))
     }
 
     async fn save_and_start_web_tunnel(
         self: &Arc<Self>,
-        settings: WebTunnelSettings,
-    ) -> Result<()> {
-        let settings = settings.trimmed();
-        self.store.set_web_tunnel_settings(&settings).await?;
+        generation: u64,
+        server_url: String,
+        result: tunnel::Login,
+        approval: Option<&RemoteHostRequest>,
+    ) -> Result<DeviceLoginResult> {
         let mut state = self.state.lock().await;
-        state.error = None;
-        if let Some(active) = &mut state.active {
-            if let Some(old) = active.tunnel_stop.take() {
-                old.cancel();
+        if generation != state.binding_generation {
+            // As in T3 CloudLink.unlink, local invalidation wins before remote cleanup.
+            if let tunnel::Login::Bound { token, .. } = result {
+                let binding = self.store.web_tunnel_settings().await?;
+                drop(state);
+                if binding.server_url != server_url || binding.token != token {
+                    tunnel::logout(&server_url, &token).await;
+                }
             }
-            active.url = None;
-            if settings.is_bound() {
-                let tstop = active.stop.child_token();
-                self.spawn_web_tunnel(settings, active.phones.clone(), tstop.clone());
-                active.tunnel_stop = Some(tstop);
+            return Err(Error::Config(
+                "web tunnel sign-in was superseded by a newer account action".into(),
+            ));
+        }
+        match result {
+            tunnel::Login::Requires2fa {
+                temp_token,
+                user_email_masked,
+            } => {
+                // Only an opaque local handle crosses the management boundary.
+                let handle = Uuid::new_v4().to_string();
+                state.challenge = Some(Challenge {
+                    server_url,
+                    handle: handle.clone(),
+                    credential: Arc::new(Mutex::new(temp_token)),
+                    expires: std::time::Instant::now() + std::time::Duration::from_secs(300),
+                });
+                Ok(DeviceLoginResult::Requires2fa {
+                    temp_token: handle,
+                    user_email_masked,
+                })
+            }
+            tunnel::Login::Bound {
+                machine_id,
+                token,
+                email,
+            } => {
+                let settings = WebTunnelSettings {
+                    server_url,
+                    machine_id,
+                    token,
+                    email,
+                }
+                .trimmed();
+                if let Err(error) = self.persist_binding(&state, &settings, approval).await {
+                    drop(state);
+                    if approval.is_some() {
+                        tunnel::logout(&settings.server_url, &settings.token).await;
+                    }
+                    return Err(error);
+                }
+                state.challenge = None;
+                state.binding_generation += 1;
+                if let Some(active) = &mut state.active {
+                    active.tunnel = None;
+                    active.tunnel =
+                        tunnel::Tunnel::start(self, settings, active.phones.clone(), &active.stop);
+                }
+                Ok(DeviceLoginResult::Bound)
             }
         }
-        Ok(())
-    }
-
-    fn spawn_web_tunnel(
-        self: &Arc<Self>,
-        cfg: WebTunnelSettings,
-        phones: web::Phones,
-        tstop: CancellationToken,
-    ) {
-        let inner = self.clone();
-        let name = computer_name();
-        tokio::spawn(async move {
-            let inner_cb = inner.clone();
-            let tstop_cb = tstop.clone();
-            tunnel::run(
-                cfg.server_url,
-                cfg.token,
-                name,
-                phones,
-                tstop,
-                move |url, err| {
-                    let inner = inner_cb.clone();
-                    let tstop = tstop_cb.clone();
-                    tokio::spawn(async move {
-                        let mut state = inner.state.lock().await;
-                        if tstop.is_cancelled() {
-                            return;
-                        }
-                        state.error = err;
-                        if let Some(active) = &mut state.active {
-                            active.url = url;
-                        }
-                    });
-                },
-            )
-            .await;
-        });
     }
 }
 
-fn effective_server_url(input: &str) -> String {
-    let trimmed = input.trim().trim_end_matches('/');
-    if trimmed.is_empty() {
-        PUBLIC_WEB_TUNNEL_URL.to_string()
+fn effective_server_url(input: &str) -> Result<String> {
+    let raw = if input.trim().is_empty() {
+        PUBLIC_WEB_TUNNEL_URL
     } else {
-        trimmed.to_string()
-    }
+        input
+    };
+    Ok(tunnel::validate_server_url(raw)?
+        .origin()
+        .ascii_serialization())
 }
 
 fn computer_name() -> String {
@@ -472,7 +675,7 @@ mod tests {
 
     use super::*;
 
-    async fn remote() -> RemoteControl {
+    pub(super) async fn remote() -> RemoteControl {
         let directory = tempfile::tempdir().unwrap().keep();
         let url = format!("sqlite://{}", directory.join("state.db").display());
         let store = Store::connect(&url).await.unwrap();
@@ -486,92 +689,30 @@ mod tests {
         RemoteControl::build(store, None, relay, sessions)
     }
 
-    #[tokio::test]
-    async fn desktop_follows_the_remote_lifecycle_without_pairing_a_phone() {
-        use futures_util::{SinkExt, StreamExt};
-        use tokio_tungstenite::{connect_async, tungstenite::client::IntoClientRequest};
-
-        let remote = remote().await;
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        let router = Router::new().nest("/agent", remote.desktop_router());
-        let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-        let connect = || {
-            let mut request = format!("ws://{address}/agent/ws")
-                .into_client_request()
-                .unwrap();
-            request
-                .headers_mut()
-                .insert("origin", format!("http://{address}").parse().unwrap());
-            connect_async(request)
-        };
-        assert!(connect().await.is_err());
-        for _ in 0..2 {
-            remote.enable().await.unwrap();
-            let (mut socket, _) = connect().await.unwrap();
-            let overview = socket.next().await.unwrap().unwrap().into_text().unwrap();
-            assert_eq!(
-                serde_json::from_str::<serde_json::Value>(&overview).unwrap()["type"],
-                "overview"
-            );
-            socket
-                .send(r#"{"draft":{"workspace":"/demo","agent":"codex"}}"#.into())
-                .await
-                .unwrap();
-            tokio::time::timeout(Duration::from_secs(5), async {
-                while let Some(frame) = socket.next().await {
-                    let frame = frame.unwrap();
-                    if frame.is_text() {
-                        let event: serde_json::Value =
-                            serde_json::from_str(frame.to_text().unwrap()).unwrap();
-                        if event["type"] == "chat" {
-                            assert_eq!(event["agent"], "codex");
-                            assert_eq!(event["draft"], "/demo");
-                            return;
-                        }
-                    }
-                }
-                panic!("connection ended before draft");
-            })
-            .await
-            .unwrap();
-            assert!(remote.status().await.unwrap().devices.is_empty());
-            remote.disable().await.unwrap();
-            tokio::time::timeout(Duration::from_secs(5), async {
-                while let Some(Ok(frame)) = socket.next().await {
-                    if frame.is_close() {
-                        break;
-                    }
-                }
-            })
-            .await
-            .unwrap();
-            assert!(connect().await.is_err());
-        }
-        server.abort();
-    }
-
     async fn start_mock_relay(close_after: Option<Duration>) -> String {
         let app = Router::new().route(
             "/tunnel/connect",
-            get(move |ws: WebSocketUpgrade| async move {
-                ws.on_upgrade(move |mut socket| async move {
-                    let ready = serde_json::json!({
-                        "type": "ready",
-                        "machine_id": "m-test",
-                        "url": "https://remote.example/m/m-test"
+            get(
+                move |ws: WebSocketUpgrade, headers: axum::http::HeaderMap| async move {
+                    let host = headers["host"].to_str().unwrap().to_owned();
+                    ws.on_upgrade(move |mut socket| async move {
+                        let ready = serde_json::json!({
+                            "type": "ready",
+                            "machine_id": "m-test",
+                            "url": format!("http://{host}/m/m-test")
+                        })
+                        .to_string();
+                        let _ = socket
+                            .send(axum::extract::ws::Message::Text(ready.into()))
+                            .await;
+                        if let Some(d) = close_after {
+                            tokio::time::sleep(d).await;
+                        } else {
+                            tokio::time::sleep(Duration::from_secs(30)).await;
+                        }
                     })
-                    .to_string();
-                    let _ = socket
-                        .send(axum::extract::ws::Message::Text(ready.into()))
-                        .await;
-                    if let Some(d) = close_after {
-                        tokio::time::sleep(d).await;
-                    } else {
-                        tokio::time::sleep(Duration::from_secs(30)).await;
-                    }
-                })
-            }),
+                },
+            ),
         );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -583,8 +724,8 @@ mod tests {
 
     async fn web_link(remote: &RemoteControl) -> Qr {
         for _ in 0..40 {
-            if let Some(web) = remote.pairing_link().await.unwrap().web {
-                return web;
+            if remote.status().await.unwrap().web_tunnel.connected {
+                return remote.pairing_link().await.unwrap().web;
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
@@ -598,19 +739,22 @@ mod tests {
         remote
             .inner
             .store
-            .set_web_tunnel_settings(&WebTunnelSettings {
-                server_url,
-                token: "tok".into(),
-                email: "user@example.com".into(),
-                machine_id: "m-test".into(),
-            })
+            .bind_web_tunnel(
+                &WebTunnelSettings {
+                    server_url: server_url.clone(),
+                    token: "tok".into(),
+                    email: "user@example.com".into(),
+                    machine_id: "m-test".into(),
+                },
+                None,
+            )
             .await
             .unwrap();
         assert!(!remote.status().await.unwrap().enabled);
         assert!(remote.pairing_link().await.is_err());
         remote.enable().await.unwrap();
         let web = web_link(&remote).await;
-        assert!(web.link.starts_with("https://remote.example/m/m-test/#"));
+        assert!(web.link.starts_with(&format!("{server_url}/m/m-test/#")));
         assert!(web.svg.contains("<svg"));
         let code = web.link.split('#').nth(1).unwrap().to_string();
         {
@@ -670,12 +814,15 @@ mod tests {
         remote
             .inner
             .store
-            .set_web_tunnel_settings(&WebTunnelSettings {
-                server_url,
-                token: "tok".into(),
-                email: "user@example.com".into(),
-                machine_id: "m-test".into(),
-            })
+            .bind_web_tunnel(
+                &WebTunnelSettings {
+                    server_url,
+                    token: "tok".into(),
+                    email: "user@example.com".into(),
+                    machine_id: "m-test".into(),
+                },
+                None,
+            )
             .await
             .unwrap();
         remote.enable().await.unwrap();
@@ -684,7 +831,8 @@ mod tests {
             let status = remote.status().await.unwrap();
             if status.error.is_some() {
                 assert!(status.enabled);
-                assert!(remote.pairing_link().await.unwrap().web.is_none());
+                assert!(remote.pairing_link().await.is_err());
+                assert!(status.pairing.is_none());
                 return;
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
@@ -698,5 +846,134 @@ mod tests {
         let status = remote.status().await.unwrap();
         let ids: Vec<&str> = status.agents.iter().map(|agent| agent.id).collect();
         assert_eq!(ids, vec!["claude_code", "codex", "antigravity"]);
+    }
+
+    #[tokio::test]
+    async fn desktop_agent_creates_projects_and_scratch_drafts_without_starting_a_bound_tunnel() {
+        use futures_util::{SinkExt, StreamExt};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio_tungstenite::tungstenite::{client::IntoClientRequest, Message};
+
+        let tunnel_hits = Arc::new(AtomicUsize::new(0));
+        let hits = tunnel_hits.clone();
+        let mock_relay = Router::new().route(
+            "/tunnel/connect",
+            get(move || {
+                let hits = hits.clone();
+                async move {
+                    hits.fetch_add(1, Ordering::SeqCst);
+                    axum::http::StatusCode::SERVICE_UNAVAILABLE
+                }
+            }),
+        );
+        let relay_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let relay_url = format!("http://{}", relay_listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let _ = axum::serve(relay_listener, mock_relay).await;
+        });
+
+        let remote = remote().await;
+        remote
+            .inner
+            .store
+            .bind_web_tunnel(
+                &WebTunnelSettings {
+                    server_url: relay_url,
+                    token: "bound-token".into(),
+                    email: "user@example.com".into(),
+                    machine_id: "m-disabled".into(),
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        let desktop_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let desktop_addr = desktop_listener.local_addr().unwrap();
+        let router = remote.desktop_router::<()>();
+        tokio::spawn(async move {
+            let _ = axum::serve(desktop_listener, router).await;
+        });
+
+        let mut request = format!("ws://{desktop_addr}/ws")
+            .into_client_request()
+            .unwrap();
+        request
+            .headers_mut()
+            .insert("origin", format!("http://{desktop_addr}").parse().unwrap());
+        let (mut socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+
+        let project = tempfile::tempdir().unwrap();
+        let project_path = project.path().to_string_lossy().into_owned();
+        let send_json = |value: serde_json::Value| Message::Text(value.to_string().into());
+        async fn read_until<S>(
+            socket: &mut S,
+            pred: fn(&serde_json::Value) -> bool,
+        ) -> serde_json::Value
+        where
+            S: StreamExt<
+                    Item = std::result::Result<Message, tokio_tungstenite::tungstenite::Error>,
+                > + Unpin,
+        {
+            tokio::time::timeout(Duration::from_secs(3), async {
+                while let Some(Ok(message)) = socket.next().await {
+                    let Message::Text(text) = message else {
+                        continue;
+                    };
+                    let frame: serde_json::Value = serde_json::from_str(&text).unwrap();
+                    if pred(&frame) {
+                        return frame;
+                    }
+                }
+                panic!("desktop websocket closed before expected frame");
+            })
+            .await
+            .unwrap()
+        }
+
+        read_until(&mut socket, |frame| frame["type"] == "overview").await;
+        socket
+            .send(send_json(
+                serde_json::json!({"command":{"type":"add_project","path":project_path}}),
+            ))
+            .await
+            .unwrap();
+        let added = read_until(&mut socket, |frame| frame["type"] == "done").await;
+        assert_eq!(
+            added["workspace"],
+            project.path().to_string_lossy().as_ref()
+        );
+
+        socket
+            .send(send_json(
+                serde_json::json!({"command":{"type":"start_scratch"}}),
+            ))
+            .await
+            .unwrap();
+        let scratch = read_until(&mut socket, |frame| frame["type"] == "done").await;
+        let scratch_path = scratch["workspace"].as_str().unwrap().to_owned();
+        assert!(std::path::Path::new(&scratch_path).is_dir());
+
+        socket
+            .send(send_json(
+                serde_json::json!({"draft":{"workspace":scratch_path,"agent":"codex"}}),
+            ))
+            .await
+            .unwrap();
+        let draft = read_until(&mut socket, |frame| frame["type"] == "chat").await;
+        assert_eq!(draft["agent"], "codex");
+        assert_eq!(draft["draft"], scratch_path);
+
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let status = remote.status().await.unwrap();
+        assert!(!status.enabled);
+        assert!(status.web_tunnel.bound);
+        assert!(!status.web_tunnel.connected);
+        assert_eq!(status.web_tunnel.phase, WebTunnelPhase::Disabled);
+        assert_eq!(
+            tunnel_hits.load(Ordering::SeqCst),
+            0,
+            "disabled phone remote must never dial the outbound relay tunnel"
+        );
+        remote.close().await;
     }
 }

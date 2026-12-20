@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+    <meta name="color-scheme" content="light dark">
+    <meta name="theme-color" id="theme-color" content="#ffffff">
+    <title>QueryOne Remote</title>
+    <link rel="icon" type="image/png" href="icon-256.png">
+    <link rel="apple-touch-icon" href="icon-256.png">
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="workspace.css">
+    <link rel="stylesheet" href="mobile-composer.css">
+    <link rel="stylesheet" href="picker.css">
+    <link rel="stylesheet" href="timeline.css">
+    <link rel="stylesheet" href="threadFind.css">
+    <link rel="stylesheet" href="queued.css">
+    <link rel="stylesheet" href="files.css">
+    <link rel="stylesheet" href="images.css">
+  </head>
+  <body data-view="gate" data-tab="home">
+    <div id="gate"></div>
+    <section id="home" class="page">
+      <header class="page-head">
+        <h1><button id="scope" type="button"><span class="scope-names"><span id="home-title"></span><small id="home-computer"></small></span></button></h1>
+        <div class="page-actions">
+          <button id="home-line" class="line" type="button"></button>
+          <button id="home-group" class="plain" type="button"></button>
+          <button id="home-new" class="plain" type="button"></button>
+        </div>
+      </header>
+      <div class="page-body">
+        <section id="home-waiting" hidden></section>
+        <div id="home-lists"></div>
+      </div>
+    </section>
+    <aside id="sidebar" class="page"></aside>
+    <button id="toggle-side" class="plain" type="button"></button>
+    <nav id="tabs"></nav>
+    <section id="chat" class="page pushed">
+      <header class="chat-head">
+        <div class="chat-lead">
+          <button id="back" class="plain" type="button"></button>
+          <nav class="breadcrumb" aria-label="Breadcrumb">
+            <button id="project-crumb" class="crumb-project" type="button" hidden><span id="title"></span></button>
+            <span id="crumb-sep" class="crumb-sep" aria-hidden="true" hidden>/</span>
+            <button id="chats" class="plain crumb-thread" type="button">
+              <span id="state" class="state" role="status"></span>
+              <span class="chat-names"><span id="name"></span></span>
+            </button>
+          </nav>
+        </div>
+        <div class="chat-actions">
+          <button id="handoff-btn" class="plain" type="button" hidden></button>
+          <button id="git-btn" class="plain git-btn" type="button" hidden></button>
+          <button id="line" class="line" type="button"></button>
+          <button id="new" class="plain" type="button"></button>
+        </div>
+      </header>
+      <main id="scroll">
+        <div class="column">
+          <div id="transcript"></div>
+          <div id="notice" hidden></div>
+        </div>
+      </main>
+      <footer id="dock" hidden>
+        <button id="latest" class="pill" type="button" hidden></button>
+        <div class="column">
+          <div id="queued" hidden></div>
+          <section id="asked" aria-live="polite" hidden></section>
+          <div id="panel" hidden></div>
+          <p id="read-only" hidden></p>
+          <div id="attachments" hidden></div>
+          <section id="suggestions" class="file-options" hidden></section>
+          <form id="composer" class="composer">
+            <div class="field">
+              <textarea rows="1" enterkeyhint="enter"></textarea>
+              <button type="submit"></button>
+            </div>
+            <div id="chips" class="chips"></div>
+          </form>
+        </div>
+      </footer>
+      <div id="statusbar" hidden>
+        <div id="status-left"></div>
+        <div id="status-right"></div>
+      </div>
+    </section>
+    <section id="settings" class="page">
+      <header class="page-head">
+        <div class="chat-lead"><button id="settings-back" class="plain" type="button"></button><h1 id="settings-title"></h1></div>
+      </header>
+      <div id="settings-body" class="page-body"></div>
+    </section>
+    <dialog id="sheet"></dialog>
+    <p id="toast" role="alert"></p>
+    <script type="module" src="app.js"></script>
+  </body>
+</html>

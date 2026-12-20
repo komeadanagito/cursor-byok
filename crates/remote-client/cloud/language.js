@@ -1,0 +1,62 @@
+//! Provides account and computer actions in the browser's preferred language.
+const zh = {
+  browsers:"已登录的浏览器", current:"当前浏览器", endBrowser:"退出此浏览器", ended:"已退出所选浏览器。",
+  browserHelp:"这里只管理 QueryOne 账号登录。退出浏览器会保留手机配对。要撤销配对，请在电脑的「手机遥控」中移除设备。",
+  browserConfirm:name => "退出「" + name + "」？", browserGone:"此浏览器已退出。",
+  browserBusy:"此浏览器正在验证，暂时无法退出。请稍后重试。",
+  browserTime:(start,end) => "登录于 " + start + "，" + end + " 过期",
+  requests:"电脑绑定申请", add:"允许绑定", reject:"拒绝", revoke:"撤回", wrongKey:"这台电脑的公钥与指纹不符，请拒绝申请。",
+  compare:"请核对电脑上显示的匹配码，一致后再允许绑定。", linking:"已批准，等待电脑连接。",
+  activity:{waiting_for_approval:"待批准",waiting_for_input:"待输入",running:"运行中",completed:"已完成",failed:"失败"},
+  signIn: "登录 QueryOne", email: "邮箱", password: "密码", continue: "继续", loading: "正在连接…",
+  signInHelp: "用电脑端绑定的账号登录，选择要连接的电脑。", otp: "两步验证", code:"6 位验证码",
+  otpHelp: email => "输入 " + email + " 的身份验证器验证码。", verify: "验证", back: "返回", cancel: "取消",
+  machines: "我的电脑", noMachines: "还没有绑定电脑", guide: "在电脑端打开「手机遥控」，开启后登录同一账号。",
+  open: "连接", online: "在线", offline: "离线", refresh: "刷新", logout: "退出登录",
+  unlink: "解绑", confirm: name => "解绑「" + name + "」？",
+  warning: "这台电脑的中继连接会立即断开，已配对的手机需重新授权。请输入账号密码确认。",
+  disconnected: "已解绑电脑", expired: "会话已过期，请重新登录。", retry: "重新连接",
+  errors: {0:"无法连接中继，请检查网络。",400:"请检查输入内容。",401:"账号、密码或验证码不正确。",403:"验证已失效，请重试。",404:"找不到这台电脑。",409:"绑定已变更，已刷新电脑列表。",410:"验证码已过期，请重新验证。",429:"请求过于频繁，请稍后再试。",502:"账号服务暂时不可用。"},
+};
+const en = {
+  browsers:"Signed-in browsers", current:"This browser", endBrowser:"Sign out browser", ended:"Browser signed out.",
+  browserHelp:"Signing out ends this QueryOne browser session. Phones stay paired. To revoke pairing, remove the device in Remote Control on the computer.",
+  browserConfirm:name => "Sign out “" + name + "”?", browserGone:"This browser has already signed out.",
+  browserBusy:"This browser is being verified. Try signing it out again later.",
+  browserTime:(start,end) => "Signed in " + start + " · Expires " + end,
+  requests:"Computer requests", add:"Add computer", reject:"Reject", revoke:"Withdraw", wrongKey:"The computer’s key does not match. Reject this request.",
+  compare:"Add this computer only if it shows the same code.", linking:"Approved. Waiting for the computer to connect.",
+  activity:{waiting_for_approval:"Approval needed",waiting_for_input:"Input needed",running:"Running",completed:"Completed",failed:"Failed"},
+  signIn: "Sign in to QueryOne", email: "Email", password: "Password", continue: "Continue", loading: "Connecting…",
+  signInHelp: "Use the account linked on your computer to choose a device.", otp: "Two-step verification", code: "6-digit code",
+  otpHelp: email => "Enter the authenticator code for " + email + ".", verify: "Verify", back: "Back", cancel: "Cancel",
+  machines: "My computers", noMachines: "No linked computers", guide: "Open Remote Control on your computer, enable it and sign in with this account.",
+  open: "Connect", online: "Online", offline: "Offline", refresh: "Refresh", logout: "Sign out",
+  unlink: "Unlink", confirm: name => "Unlink “" + name + "”?",
+  warning: "This ends the computer’s relay connection. Paired phones will need approval again. Confirm with your account password.",
+  disconnected: "Computer unlinked", expired: "Your session expired. Sign in again.", retry: "Reconnect",
+  errors: {0:"Unable to reach the relay. Check your network.",400:"Check the details and try again.",401:"Invalid account, password or code.",403:"Verification expired. Try again.",404:"Computer not found.",409:"The link changed. The list has been refreshed.",410:"Code expired. Verify again.",429:"Too many attempts. Try again later.",502:"Account service unavailable."},
+};
+const pt = {
+  browsers:"Navegadores conectados", current:"Este navegador", endBrowser:"Encerrar sessão", ended:"Sessão encerrada.",
+  browserHelp:"Sair encerra a sessão da conta QueryOne e mantém os celulares pareados. Para desfazer o pareamento, remova o dispositivo em Controle remoto no computador.",
+  browserConfirm:name => "Encerrar a sessão de “" + name + "”?", browserGone:"A sessão deste navegador já foi encerrada.",
+  browserBusy:"Este navegador está em verificação. Tente encerrar a sessão mais tarde.",
+  browserTime:(start,end) => "Entrada " + start + " · Expira em " + end,
+  requests:"Solicitações de vínculo", add:"Adicionar", reject:"Recusar", revoke:"Revogar", wrongKey:"A chave do computador não corresponde. Recuse a solicitação.",
+  compare:"Adicione o computador somente se ele mostrar o mesmo código.", linking:"Aprovado. Aguardando o computador se conectar.",
+  activity:{waiting_for_approval:"Aprovação pendente",waiting_for_input:"Resposta pendente",running:"Em execução",completed:"Concluído",failed:"Falha"},
+  signIn: "Entrar no QueryOne", email: "E-mail", password: "Senha", continue: "Continuar", loading: "Conectando…",
+  signInHelp: "Use a conta vinculada no computador para escolher um dispositivo.", otp: "Verificação em duas etapas", code: "Código de 6 dígitos",
+  otpHelp: email => "Digite o código do autenticador de " + email + ".", verify: "Verificar", back: "Voltar", cancel: "Cancelar",
+  machines: "Meus computadores", noMachines: "Nenhum computador vinculado", guide: "Abra o Controle remoto no computador, ative-o e entre com esta mesma conta.",
+  open: "Conectar", online: "Online", offline: "Offline", refresh: "Atualizar", logout: "Sair",
+  unlink: "Desvincular", confirm: name => "Desvincular “" + name + "”?",
+  warning: "Isso encerra a conexão do computador ao relay. Os celulares pareados precisarão de uma nova autorização. Confirme com a senha da conta.",
+  disconnected: "Computador desvinculado", expired: "Sua sessão expirou. Entre de novo.", retry: "Reconectar",
+  errors: {0:"Não foi possível acessar o relay. Confira a conexão.",400:"Confira os dados.",401:"Conta, senha ou código inválido.",403:"A verificação expirou. Tente de novo.",404:"Computador não encontrado.",409:"O vínculo mudou. A lista foi atualizada.",410:"O código expirou. Verifique novamente.",429:"Muitas tentativas. Tente mais tarde.",502:"Serviço de contas indisponível."},
+};
+
+const language = navigator.language.toLowerCase();
+document.documentElement.lang = language.startsWith("zh") ? "zh-CN" : language.startsWith("pt") ? "pt-BR" : "en";
+export const copy = { "zh-CN":zh, "pt-BR":pt, en }[document.documentElement.lang];

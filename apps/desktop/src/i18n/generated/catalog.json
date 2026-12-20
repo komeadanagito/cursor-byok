@@ -143,6 +143,30 @@
         }
       ]
     },
+    "03179184aa79f785": {
+      "source": "请保持电脑联网，绑定完成后会自动刷新。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 168,
+          "column": 49
+        }
+      ]
+    },
+    "033de063a5c5f75b": {
+      "source": "正在查找其他电脑…",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/CloudEnvironments.tsx",
+          "line": 77,
+          "column": 15
+        }
+      ]
+    },
     "036b1e54ff04d031": {
       "source": "最新版本 v{latest} 已发布。应用不会自动下载安装包，请按需手动更新。",
       "kind": "template",
@@ -349,6 +373,18 @@
         }
       ]
     },
+    "0759032719bfdf71": {
+      "source": "登录已失效",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 27,
+          "column": 29
+        }
+      ]
+    },
     "076832c1b2de22c3": {
       "source": "缓存写入：{tokens}",
       "kind": "template",
@@ -409,6 +445,18 @@
         }
       ]
     },
+    "08c8bded6aa087ab": {
+      "source": "中继响应异常，请检查服务器地址",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 41,
+          "column": 40
+        }
+      ]
+    },
     "092b520558eff5f2": {
       "source": "未测试",
       "kind": "text",
@@ -451,14 +499,31 @@
       "placeholders": [],
       "refs": [
         {
+          "file": "features/remote/AgentPage.tsx",
+          "line": 34,
+          "column": 63
+        },
+        {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 213,
-          "column": 30
+          "line": 96,
+          "column": 25
         },
         {
           "file": "shell/AppLayout.tsx",
           "line": 107,
           "column": 45
+        }
+      ]
+    },
+    "0aaff4821cc7d1f1": {
+      "source": "发送申请后，在另一台已登录的设备上批准这台电脑。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 170,
+          "column": 43
         }
       ]
     },
@@ -471,6 +536,18 @@
           "file": "features/agents/AgentProviderPage.tsx",
           "line": 1072,
           "column": 16
+        }
+      ]
+    },
+    "0aef78f2531a1ca4": {
+      "source": "暂时无法获取电脑列表",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/CloudEnvironments.tsx",
+          "line": 76,
+          "column": 37
         }
       ]
     },
@@ -680,13 +757,13 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 127,
-          "column": 22
+          "line": 54,
+          "column": 20
         },
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 129,
-          "column": 26
+          "line": 59,
+          "column": 24
         }
       ]
     },
@@ -721,6 +798,18 @@
           "file": "features/calls/CallDetailsPage.tsx",
           "line": 39,
           "column": 41
+        }
+      ]
+    },
+    "0eea688ad2b89334": {
+      "source": "绑定申请已取消",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/HostRequestPanel.tsx",
+          "line": 20,
+          "column": 30
         }
       ]
     },
@@ -843,6 +932,30 @@
           "file": "features/models/ModelWorkspace.tsx",
           "line": 400,
           "column": 207
+        }
+      ]
+    },
+    "136de7a8c46fc803": {
+      "source": "拒绝",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/AuthorizedClients.tsx",
+          "line": 48,
+          "column": 119
+        }
+      ]
+    },
+    "139bd6e107c8b8a8": {
+      "source": "请在手机上登录同一账号后扫码。链接只能使用一次，持有者可直接操作这台电脑上的代理，请勿转发。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/AuthorizedClients.tsx",
+          "line": 25,
+          "column": 11
         }
       ]
     },
@@ -988,6 +1101,11 @@
           "file": "features/plugins/WorkspaceSearchEntry.tsx",
           "line": 75,
           "column": 74
+        },
+        {
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 117,
+          "column": 91
         }
       ]
     },
@@ -1132,6 +1250,20 @@
           "file": "shell/WindowControls.tsx",
           "line": 38,
           "column": 49
+        }
+      ]
+    },
+    "1817cc598cdbb4d0": {
+      "source": "已尝试 {count} 次",
+      "kind": "template",
+      "placeholders": [
+        "count"
+      ],
+      "refs": [
+        {
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 102,
+          "column": 12
         }
       ]
     },
@@ -1291,9 +1423,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/remote/RemoteControlPage.tsx",
-          "line": 353,
-          "column": 31
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 188,
+          "column": 27
         }
       ]
     },
@@ -1318,6 +1450,18 @@
           "file": "features/settings/StorageSettingsCard.tsx",
           "line": 196,
           "column": 63
+        }
+      ]
+    },
+    "1bc83aff5c763eda": {
+      "source": "无法解析中继域名，请检查服务器地址和 DNS",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 37,
+          "column": 31
         }
       ]
     },
@@ -1419,6 +1563,18 @@
           "file": "features/calls/tokenParts.ts",
           "line": 18,
           "column": 25
+        }
+      ]
+    },
+    "1e047f37e14f09d4": {
+      "source": "等待批准",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/HostRequestPanel.tsx",
+          "line": 16,
+          "column": 28
         }
       ]
     },
@@ -1579,8 +1735,8 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 119,
-          "column": 14
+          "line": 93,
+          "column": 10
         }
       ]
     },
@@ -1617,6 +1773,18 @@
           "file": "features/settings/AgentWindowSettingsCard.tsx",
           "line": 160,
           "column": 19
+        }
+      ]
+    },
+    "2359544cdc505bd1": {
+      "source": "解绑会断开中继连接并撤销所有设备的配对。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 113,
+          "column": 8
         }
       ]
     },
@@ -1686,6 +1854,18 @@
           "file": "features/settings/StorageSettingsCard.tsx",
           "line": 354,
           "column": 28
+        }
+      ]
+    },
+    "2455e3b5508b6e75": {
+      "source": "绑定申请被拒绝",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/HostRequestPanel.tsx",
+          "line": 19,
+          "column": 27
         }
       ]
     },
@@ -1792,6 +1972,20 @@
         }
       ]
     },
+    "2736f5f3bc524856": {
+      "source": "待批准 {count}",
+      "kind": "template",
+      "placeholders": [
+        "count"
+      ],
+      "refs": [
+        {
+          "file": "features/remote/CloudEnvironments.tsx",
+          "line": 101,
+          "column": 41
+        }
+      ]
+    },
     "274201752ea675cd": {
       "source": "模型角色",
       "kind": "text",
@@ -1813,6 +2007,30 @@
           "file": "features/calls/CallList.tsx",
           "line": 130,
           "column": 99
+        }
+      ]
+    },
+    "288eb6c389acb40b": {
+      "source": "其他窗口已更改申请，请刷新页面查看。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/HostRequestPanel.tsx",
+          "line": 31,
+          "column": 33
+        }
+      ]
+    },
+    "28f341052ac682de": {
+      "source": "检查手机能否通过中继访问这台电脑",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 91,
+          "column": 23
         }
       ]
     },
@@ -1877,6 +2095,18 @@
           "file": "features/agents/AntigravityPage.tsx",
           "line": 449,
           "column": 30
+        }
+      ]
+    },
+    "29cffa0c4e1c80db": {
+      "source": "绑定申请已过期",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/HostRequestPanel.tsx",
+          "line": 21,
+          "column": 28
         }
       ]
     },
@@ -2022,9 +2252,9 @@
           "column": 70
         },
         {
-          "file": "features/remote/RemoteControlPage.tsx",
-          "line": 203,
-          "column": 22
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 208,
+          "column": 70
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
@@ -2132,9 +2362,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/remote/RemoteControlPage.tsx",
-          "line": 368,
-          "column": 30
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 193,
+          "column": 58
         }
       ]
     },
@@ -2222,9 +2452,9 @@
       ],
       "refs": [
         {
-          "file": "features/remote/RemoteControlPage.tsx",
-          "line": 292,
-          "column": 23
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 71,
+          "column": 17
         }
       ]
     },
@@ -2422,6 +2652,18 @@
         }
       ]
     },
+    "316e34e3d04e31f6": {
+      "source": "剪贴板不可用，请手动复制",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/AccessLink.tsx",
+          "line": 39,
+          "column": 8
+        }
+      ]
+    },
     "31a9f5e75b069b51": {
       "source": "装好扩展就会自动连接，不用配对。Grok Build 会自己打开网页，或把你已打开的网页放进蓝色「Grok Build」标签组；拖出标签组就收回了。",
       "kind": "text",
@@ -2480,6 +2722,18 @@
         }
       ]
     },
+    "33fa28b1a434c366": {
+      "source": "电脑绑定失败",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/HostRequestPanel.tsx",
+          "line": 22,
+          "column": 27
+        }
+      ]
+    },
     "346ff60e6c7c5181": {
       "source": "读取中…",
       "kind": "text",
@@ -2504,6 +2758,32 @@
           "file": "features/settings/SettingsPage.tsx",
           "line": 301,
           "column": 27
+        }
+      ]
+    },
+    "348b87ed3f288def": {
+      "source": "重新申请",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/HostRequestPanel.tsx",
+          "line": 79,
+          "column": 81
+        }
+      ]
+    },
+    "34c2a56fe1e76dad": {
+      "source": "批准 {name}",
+      "kind": "template",
+      "placeholders": [
+        "name"
+      ],
+      "refs": [
+        {
+          "file": "features/remote/AuthorizedClients.tsx",
+          "line": 49,
+          "column": 95
         }
       ]
     },
@@ -2681,6 +2961,18 @@
         }
       ]
     },
+    "37e7210495b86302": {
+      "source": "暂时无法获取绑定申请",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/HostRequestPanel.tsx",
+          "line": 32,
+          "column": 30
+        }
+      ]
+    },
     "3812c90189662a1e": {
       "source": "调用 {calls} 条 · 对话 {conversations} 个",
       "kind": "template",
@@ -2831,6 +3123,18 @@
         }
       ]
     },
+    "3a948261cf7c12ba": {
+      "source": "正在连接中继",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 24,
+          "column": 31
+        }
+      ]
+    },
     "3b67824289b5fa1e": {
       "source": "已隐藏 Dock 栏图标",
       "kind": "text",
@@ -2849,9 +3153,14 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/remote/RemoteControlPage.tsx",
-          "line": 295,
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 75,
           "column": 66
+        },
+        {
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 111,
+          "column": 69
         }
       ]
     },
@@ -2946,6 +3255,11 @@
           "column": 46
         },
         {
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 117,
+          "column": 54
+        },
+        {
           "file": "features/settings/BrowserDevToolsCard.tsx",
           "line": 49,
           "column": 97
@@ -2970,9 +3284,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/remote/RemoteControlPage.tsx",
-          "line": 163,
-          "column": 18
+          "file": "features/remote/AuthorizedClients.tsx",
+          "line": 21,
+          "column": 32
         }
       ]
     },
@@ -2996,9 +3310,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/remote/RemoteControlPage.tsx",
-          "line": 380,
-          "column": 23
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 215,
+          "column": 21
         }
       ]
     },
@@ -3086,6 +3400,20 @@
           "file": "features/plugins/PluginManagementPage.tsx",
           "line": 134,
           "column": 68
+        }
+      ]
+    },
+    "415439fc4a7d119e": {
+      "source": "拒绝 {name}",
+      "kind": "template",
+      "placeholders": [
+        "name"
+      ],
+      "refs": [
+        {
+          "file": "features/remote/AuthorizedClients.tsx",
+          "line": 48,
+          "column": 78
         }
       ]
     },
@@ -3277,6 +3605,18 @@
         }
       ]
     },
+    "45620a827beb3221": {
+      "source": "无法连接中继",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 43,
+          "column": 23
+        }
+      ]
+    },
     "45fd61abff66d784": {
       "source": "已切换为 Glass 兼容模式，重启 Grok Build 后生效",
       "kind": "text",
@@ -3338,6 +3678,18 @@
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
           "line": 150,
           "column": 17
+        }
+      ]
+    },
+    "48221642de54d737": {
+      "source": "请核对设备上显示的验证码，一致后再批准。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/AuthorizedClients.tsx",
+          "line": 45,
+          "column": 15
         }
       ]
     },
@@ -3414,6 +3766,11 @@
           "column": 32
         },
         {
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 86,
+          "column": 112
+        },
+        {
           "file": "features/settings/BrowserDevToolsCard.tsx",
           "line": 49,
           "column": 62
@@ -3437,6 +3794,18 @@
           "file": "features/settings/VisionSettingsCard.tsx",
           "line": 66,
           "column": 68
+        }
+      ]
+    },
+    "494db7e8a0c306ea": {
+      "source": "隧道连接失败",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 28,
+          "column": 27
         }
       ]
     },
@@ -3757,6 +4126,18 @@
         }
       ]
     },
+    "4e971775baca047e": {
+      "source": "刷新电脑列表",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/CloudEnvironments.tsx",
+          "line": 89,
+          "column": 35
+        }
+      ]
+    },
     "4eafa9e925b30bcd": {
       "source": "自定义",
       "kind": "text",
@@ -3786,6 +4167,20 @@
           "file": "features/settings/TabSettingsCard.tsx",
           "line": 60,
           "column": 41
+        }
+      ]
+    },
+    "4f0e8cff6086c289": {
+      "source": "其他电脑 · {count}",
+      "kind": "template",
+      "placeholders": [
+        "count"
+      ],
+      "refs": [
+        {
+          "file": "features/remote/CloudEnvironments.tsx",
+          "line": 79,
+          "column": 25
         }
       ]
     },
@@ -3824,6 +4219,18 @@
           "file": "features/models/ZedSettingsPage.tsx",
           "line": 26,
           "column": 30
+        }
+      ]
+    },
+    "51cc4857a1bd2419": {
+      "source": "登录后可用手机扫码配对，或从其他设备申请访问。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 171,
+          "column": 11
         }
       ]
     },
@@ -3949,18 +4356,6 @@
         }
       ]
     },
-    "547ac878fe80c33f": {
-      "source": "配对的手机可以在这台电脑上通过 Grok Build、Claude Code、Codex、Antigravity 运行命令。QueryOne-Byok 接管 Grok Build 期间，Grok Build 自带的远程控制一直由 QueryOne-Byok 应答。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/remote/RemoteControlPage.tsx",
-          "line": 208,
-          "column": 10
-        }
-      ]
-    },
     "54b30dc467d16cb2": {
       "source": "可选，用于区分不同 CLI 参数预设",
       "kind": "text",
@@ -4035,6 +4430,18 @@
           "file": "features/agents/AgentProviderPage.tsx",
           "line": 1406,
           "column": 30
+        }
+      ]
+    },
+    "555b239a83e44c4b": {
+      "source": "此链接只能在创建时查看。重新配对会使原链接失效。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/AuthorizedClients.tsx",
+          "line": 26,
+          "column": 11
         }
       ]
     },
@@ -4113,6 +4520,18 @@
         }
       ]
     },
+    "57138a54c484a928": {
+      "source": "更换账号或中继服务器会撤销所有设备的配对。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 173,
+          "column": 57
+        }
+      ]
+    },
     "571683aa536f1c6f": {
       "source": "通过 SSH RemoteForward 将远端 127.0.0.1:{remote} 映射至本机代理 127.0.0.1:{local}。",
       "kind": "template",
@@ -4134,9 +4553,14 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/remote/RemoteControlPage.tsx",
-          "line": 347,
-          "column": 18
+          "file": "features/remote/AgentPage.tsx",
+          "line": 35,
+          "column": 52
+        },
+        {
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 184,
+          "column": 89
         }
       ]
     },
@@ -4183,6 +4607,18 @@
           "file": "features/agents/AgentProviderPage.tsx",
           "line": 692,
           "column": 17
+        }
+      ]
+    },
+    "579b559fa80f3b25": {
+      "source": "申请绑定",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 213,
+          "column": 33
         }
       ]
     },
@@ -4266,6 +4702,18 @@
         }
       ]
     },
+    "5a581d65ade0d66c": {
+      "source": "无法访问中继，请检查网络和服务器状态",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 39,
+          "column": 37
+        }
+      ]
+    },
     "5a7c0ec262d15ccf": {
       "source": "清理全部统计与缓存",
       "kind": "text",
@@ -4333,8 +4781,8 @@
         },
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 277,
-          "column": 29
+          "line": 117,
+          "column": 43
         },
         {
           "file": "features/settings/BrowserDevToolsCard.tsx",
@@ -4373,9 +4821,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/remote/RemoteControlPage.tsx",
-          "line": 331,
-          "column": 31
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 179,
+          "column": 27
         }
       ]
     },
@@ -4412,6 +4860,18 @@
           "file": "features/calls/CallDetails.tsx",
           "line": 42,
           "column": 6
+        }
+      ]
+    },
+    "5e851fb5732345c0": {
+      "source": "中继无法连接这台电脑，请重新连接隧道",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 40,
+          "column": 39
         }
       ]
     },
@@ -4553,9 +5013,14 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/remote/RemoteControlPage.tsx",
-          "line": 191,
-          "column": 96
+          "file": "features/remote/AuthorizedClients.tsx",
+          "line": 68,
+          "column": 115
+        },
+        {
+          "file": "features/remote/AuthorizedClients.tsx",
+          "line": 69,
+          "column": 109
         },
         {
           "file": "features/settings/AgentWindowSettingsCard.tsx",
@@ -4613,6 +5078,18 @@
           "file": "features/calls/CallDetails.tsx",
           "line": 40,
           "column": 6
+        }
+      ]
+    },
+    "62b72265c96e5e34": {
+      "source": "正在重试",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/AccessLink.tsx",
+          "line": 53,
+          "column": 66
         }
       ]
     },
@@ -4686,28 +5163,9 @@
           "column": 30
         },
         {
-          "file": "features/remote/RemoteControlPage.tsx",
-          "line": 305,
-          "column": 36
-        },
-        {
           "file": "features/settings/AgentWindowSettingsCard.tsx",
           "line": 307,
           "column": 24
-        }
-      ]
-    },
-    "63f0674f35ece617": {
-      "source": "浏览器隧道未连接：{error}",
-      "kind": "template",
-      "placeholders": [
-        "error"
-      ],
-      "refs": [
-        {
-          "file": "features/remote/RemoteControlPage.tsx",
-          "line": 156,
-          "column": 14
         }
       ]
     },
@@ -4732,7 +5190,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 934,
+          "line": 971,
           "column": 43
         }
       ]
@@ -4842,6 +5300,18 @@
         }
       ]
     },
+    "6730528dac875a04": {
+      "source": "电脑已绑定",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/HostRequestPanel.tsx",
+          "line": 18,
+          "column": 27
+        }
+      ]
+    },
     "67b5ca9b62f36c21": {
       "source": "这不是 cursor-byok 的迁移文件",
       "kind": "text",
@@ -4888,6 +5358,18 @@
         }
       ]
     },
+    "681e6d641e3bc41c": {
+      "source": "取消申请",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/HostRequestPanel.tsx",
+          "line": 75,
+          "column": 69
+        }
+      ]
+    },
     "685e1b05195b9214": {
       "source": "{calls} 条调用汇总与数据库索引",
       "kind": "template",
@@ -4911,6 +5393,18 @@
           "file": "features/models/ModelWorkspace.tsx",
           "line": 366,
           "column": 136
+        }
+      ]
+    },
+    "68c4705d044ed563": {
+      "source": "隧道尚未就绪",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 36,
+          "column": 40
         }
       ]
     },
@@ -5283,6 +5777,18 @@
         }
       ]
     },
+    "77c30e62fbac3631": {
+      "source": "立即重试",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 107,
+          "column": 50
+        }
+      ]
+    },
     "77c9e582e85583af": {
       "source": "测试失败",
       "kind": "text",
@@ -5362,7 +5868,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 929,
+          "line": 966,
           "column": 43
         }
       ]
@@ -5448,6 +5954,23 @@
           "file": "features/calls/ModelPricesCard.tsx",
           "line": 136,
           "column": 62
+        }
+      ]
+    },
+    "7bc96f0ded6264ed": {
+      "source": "密码登录",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/HostRequestPanel.tsx",
+          "line": 78,
+          "column": 64
+        },
+        {
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 210,
+          "column": 31
         }
       ]
     },
@@ -5582,9 +6105,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/remote/RemoteControlPage.tsx",
-          "line": 344,
-          "column": 25
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 185,
+          "column": 91
         }
       ]
     },
@@ -5597,6 +6120,11 @@
           "file": "features/models/CursorGates.tsx",
           "line": 21,
           "column": 121
+        },
+        {
+          "file": "features/remote/CloudEnvironments.tsx",
+          "line": 89,
+          "column": 23
         }
       ]
     },
@@ -5626,6 +6154,18 @@
           "file": "features/settings/SettingsPage.tsx",
           "line": 207,
           "column": 16
+        }
+      ]
+    },
+    "802a407c774302aa": {
+      "source": "刷新状态",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/HostRequestPanel.tsx",
+          "line": 77,
+          "column": 87
         }
       ]
     },
@@ -5673,6 +6213,18 @@
         }
       ]
     },
+    "80a9ecc10555d168": {
+      "source": "在另一台设备上用同一账号登录中继，核对电脑名称和匹配码后批准。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 169,
+          "column": 48
+        }
+      ]
+    },
     "811a3b22a5a7f2d5": {
       "source": "无法连接本地管理服务",
       "kind": "text",
@@ -5680,7 +6232,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 861,
+          "line": 898,
           "column": 21
         }
       ]
@@ -5720,6 +6272,20 @@
           "file": "features/models/CursorSettingsPage.tsx",
           "line": 87,
           "column": 17
+        }
+      ]
+    },
+    "82ba5a4669c49a0d": {
+      "source": "待输入 {count}",
+      "kind": "template",
+      "placeholders": [
+        "count"
+      ],
+      "refs": [
+        {
+          "file": "features/remote/CloudEnvironments.tsx",
+          "line": 102,
+          "column": 38
         }
       ]
     },
@@ -5828,6 +6394,20 @@
         }
       ]
     },
+    "8555ef1c221f505f": {
+      "source": "{name} 请求访问",
+      "kind": "template",
+      "placeholders": [
+        "name"
+      ],
+      "refs": [
+        {
+          "file": "features/remote/AuthorizedClients.tsx",
+          "line": 41,
+          "column": 18
+        }
+      ]
+    },
     "857d282a0213d785": {
       "source": "外部 API",
       "kind": "text",
@@ -5837,18 +6417,6 @@
           "file": "features/settings/ExternalApiSettingsCard.tsx",
           "line": 40,
           "column": 29
-        }
-      ]
-    },
-    "85bbcbbd6b4d2fdd": {
-      "source": "Grok Build 已连接",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/remote/RemoteControlPage.tsx",
-          "line": 142,
-          "column": 31
         }
       ]
     },
@@ -5885,6 +6453,32 @@
           "file": "features/models/AcpProvider.tsx",
           "line": 124,
           "column": 37
+        }
+      ]
+    },
+    "86a5d8a6659a5bad": {
+      "source": "连接 {name}",
+      "kind": "template",
+      "placeholders": [
+        "name"
+      ],
+      "refs": [
+        {
+          "file": "features/remote/CloudEnvironments.tsx",
+          "line": 134,
+          "column": 94
+        }
+      ]
+    },
+    "86de1fc6ded944e0": {
+      "source": "请先绑定中继账号",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 34,
+          "column": 31
         }
       ]
     },
@@ -5967,6 +6561,18 @@
         }
       ]
     },
+    "887ff0295abb07c5": {
+      "source": "解绑中继账号？",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 111,
+          "column": 41
+        }
+      ]
+    },
     "8911e4f1407d58cb": {
       "source": "正在下载插件运行时",
       "kind": "text",
@@ -6015,6 +6621,18 @@
         }
       ]
     },
+    "89c5da3608beb53f": {
+      "source": "请开启手机遥控",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 35,
+          "column": 42
+        }
+      ]
+    },
     "8a3fe548e8a24b3f": {
       "source": "编辑本地配置",
       "kind": "text",
@@ -6043,6 +6661,20 @@
           "file": "features/agents/AgentProviderPage.tsx",
           "line": 886,
           "column": 36
+        }
+      ]
+    },
+    "8a73a4332e20f1a2": {
+      "source": "移除 {name}",
+      "kind": "template",
+      "placeholders": [
+        "name"
+      ],
+      "refs": [
+        {
+          "file": "features/remote/AuthorizedClients.tsx",
+          "line": 68,
+          "column": 75
         }
       ]
     },
@@ -6133,6 +6765,18 @@
         }
       ]
     },
+    "8c97e97b96975525": {
+      "source": "申请中…",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 213,
+          "column": 21
+        }
+      ]
+    },
     "8cbcf741e727dbf7": {
       "source": "模型配置",
       "kind": "text",
@@ -6142,6 +6786,18 @@
           "file": "shell/AppLayout.tsx",
           "line": 100,
           "column": 29
+        }
+      ]
+    },
+    "8cbe697b157364a5": {
+      "source": "批准",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/AuthorizedClients.tsx",
+          "line": 49,
+          "column": 136
         }
       ]
     },
@@ -6164,8 +6820,22 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 204,
-          "column": 23
+          "line": 97,
+          "column": 87
+        }
+      ]
+    },
+    "8df5ef448c50df26": {
+      "source": "已完成 {count}",
+      "kind": "template",
+      "placeholders": [
+        "count"
+      ],
+      "refs": [
+        {
+          "file": "features/remote/CloudEnvironments.tsx",
+          "line": 105,
+          "column": 30
         }
       ]
     },
@@ -6250,9 +6920,9 @@
           "column": 19
         },
         {
-          "file": "features/remote/RemoteControlPage.tsx",
-          "line": 305,
-          "column": 25
+          "file": "features/remote/AccessLink.tsx",
+          "line": 36,
+          "column": 17
         }
       ]
     },
@@ -6262,9 +6932,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/remote/RemoteControlPage.tsx",
-          "line": 278,
-          "column": 9
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 23,
+          "column": 29
         }
       ]
     },
@@ -6351,6 +7021,20 @@
           "file": "shell/AppLayout.tsx",
           "line": 193,
           "column": 50
+        }
+      ]
+    },
+    "93435ce26bf80206": {
+      "source": "{seconds} 秒后重试",
+      "kind": "template",
+      "placeholders": [
+        "seconds"
+      ],
+      "refs": [
+        {
+          "file": "features/remote/AccessLink.tsx",
+          "line": 53,
+          "column": 31
         }
       ]
     },
@@ -6458,6 +7142,18 @@
         }
       ]
     },
+    "952c312ff3092c43": {
+      "source": "未收到两步验证凭据，请重新登录",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/remoteAccess.ts",
+          "line": 26,
+          "column": 45
+        }
+      ]
+    },
     "954ec984cd4f49d1": {
       "source": "正在同步…",
       "kind": "text",
@@ -6491,6 +7187,18 @@
           "file": "features/settings/StorageSettingsCard.tsx",
           "line": 295,
           "column": 28
+        }
+      ]
+    },
+    "957244cdb9f232ab": {
+      "source": "重新登录",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 109,
+          "column": 107
         }
       ]
     },
@@ -6600,6 +7308,30 @@
           "file": "features/agents/AgentProviderPage.tsx",
           "line": 982,
           "column": 33
+        }
+      ]
+    },
+    "9786a6e673ef679d": {
+      "source": "中继拒绝了访问，请重新登录",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 42,
+          "column": 33
+        }
+      ]
+    },
+    "97dcbeba97eb97c2": {
+      "source": "关闭后会断开手机并清空手机待发送的消息。已配对设备和本机 Agent 会话会保留。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 56,
+          "column": 15
         }
       ]
     },
@@ -6807,6 +7539,30 @@
         }
       ]
     },
+    "9d8fe94c603a319f": {
+      "source": "已批准，正在绑定",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/HostRequestPanel.tsx",
+          "line": 17,
+          "column": 29
+        }
+      ]
+    },
+    "9d9986310bc1a7f1": {
+      "source": "本机可直接进入 Agent。开启遥控后，已配对的手机也能访问工作区。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 57,
+          "column": 15
+        }
+      ]
+    },
     "9db205c6055bacc4": {
       "source": "插件运行时初始化失败",
       "kind": "text",
@@ -6900,18 +7656,6 @@
         }
       ]
     },
-    "9ef43df775cf0141": {
-      "source": "遥控已关闭",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/remote/RemoteControlPage.tsx",
-          "line": 134,
-          "column": 37
-        }
-      ]
-    },
     "9ef7da883941091c": {
       "source": "账号已保存，但同步模型失败：{error}",
       "kind": "template",
@@ -6948,6 +7692,18 @@
         }
       ]
     },
+    "9fada042cf88e991": {
+      "source": "检查连接",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 96,
+          "column": 61
+        }
+      ]
+    },
     "9fb48101d237ff96": {
       "source": "近一周",
       "kind": "text",
@@ -6957,6 +7713,20 @@
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
           "line": 37,
           "column": 29
+        }
+      ]
+    },
+    "9fe710f2f79e8af4": {
+      "source": "失败 {count}",
+      "kind": "template",
+      "placeholders": [
+        "count"
+      ],
+      "refs": [
+        {
+          "file": "features/remote/CloudEnvironments.tsx",
+          "line": 103,
+          "column": 27
         }
       ]
     },
@@ -7034,6 +7804,18 @@
         }
       ]
     },
+    "a158f46684137940": {
+      "source": "撤销链接",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/AuthorizedClients.tsx",
+          "line": 29,
+          "column": 105
+        }
+      ]
+    },
     "a1a42cd9b16e2162": {
       "source": "应用设置",
       "kind": "text",
@@ -7060,6 +7842,30 @@
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
           "line": 155,
           "column": 16
+        }
+      ]
+    },
+    "a1c3101493e07d1d": {
+      "source": "配对的手机可以通过 Grok Build、Claude Code、Codex 和 Antigravity 在本机运行命令。接管 Grok Build 期间，由 QueryOne-Byok 处理它自带的远程控制请求。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 99,
+          "column": 8
+        }
+      ]
+    },
+    "a2c6c0e29294f728": {
+      "source": "配对链接已创建",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/AuthorizedClients.tsx",
+          "line": 21,
+          "column": 44
         }
       ]
     },
@@ -7242,6 +8048,18 @@
         }
       ]
     },
+    "a5574109f0208e89": {
+      "source": "连接",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/CloudEnvironments.tsx",
+          "line": 135,
+          "column": 29
+        }
+      ]
+    },
     "a5fb6189a8ad011d": {
       "source": "打开教程",
       "kind": "text",
@@ -7260,9 +8078,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/remote/RemoteControlPage.tsx",
-          "line": 364,
-          "column": 31
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 192,
+          "column": 45
         },
         {
           "file": "features/settings/ProxySettingsCard.tsx",
@@ -7302,6 +8120,18 @@
         }
       ]
     },
+    "a671ea0594fe86a0": {
+      "source": "取消失败，请重试",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/HostRequestPanel.tsx",
+          "line": 30,
+          "column": 29
+        }
+      ]
+    },
     "a693d69af48bfe48": {
       "source": "保存并测试",
       "kind": "text",
@@ -7320,9 +8150,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/remote/RemoteControlPage.tsx",
-          "line": 108,
-          "column": 7
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 25,
+          "column": 30
         }
       ]
     },
@@ -7414,9 +8244,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/remote/RemoteControlPage.tsx",
-          "line": 277,
-          "column": 40
+          "file": "features/remote/CloudEnvironments.tsx",
+          "line": 135,
+          "column": 18
         }
       ]
     },
@@ -7439,7 +8269,7 @@
       "refs": [
         {
           "file": "features/remote/AgentPage.tsx",
-          "line": 21,
+          "line": 23,
           "column": 27
         }
       ]
@@ -7495,6 +8325,18 @@
         }
       ]
     },
+    "aa23f14917eb6022": {
+      "source": "复制访问地址",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 83,
+          "column": 48
+        }
+      ]
+    },
     "aa7beeb2f9ba6f59": {
       "source": "关闭接管 Grok Build",
       "kind": "text",
@@ -7516,6 +8358,32 @@
           "file": "features/settings/MigrationSettingsCard.tsx",
           "line": 27,
           "column": 15
+        }
+      ]
+    },
+    "ab27f80d046f3d7f": {
+      "source": "已就绪",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 117,
+          "column": 80
+        }
+      ]
+    },
+    "ab775a79894ae1c2": {
+      "source": "{time} 后过期",
+      "kind": "template",
+      "placeholders": [
+        "time"
+      ],
+      "refs": [
+        {
+          "file": "features/remote/AccessLink.tsx",
+          "line": 55,
+          "column": 10
         }
       ]
     },
@@ -7615,6 +8483,18 @@
           "file": "features/calls/CallList.tsx",
           "line": 120,
           "column": 74
+        }
+      ]
+    },
+    "ad022b407f8d1dab": {
+      "source": "还没有已配对的手机",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 78,
+          "column": 42
         }
       ]
     },
@@ -7762,11 +8642,6 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/remote/RemoteControlPage.tsx",
-          "line": 164,
-          "column": 74
-        },
-        {
           "file": "features/settings/AgentWindowSettingsCard.tsx",
           "line": 310,
           "column": 24
@@ -7843,6 +8718,20 @@
         }
       ]
     },
+    "b152b7fe93f49699": {
+      "source": "上次检查 {time}",
+      "kind": "template",
+      "placeholders": [
+        "time"
+      ],
+      "refs": [
+        {
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 93,
+          "column": 12
+        }
+      ]
+    },
     "b1968db970026087": {
       "source": "基础地址",
       "kind": "text",
@@ -7852,6 +8741,20 @@
           "file": "features/settings/ExternalApiSettingsCard.tsx",
           "line": 57,
           "column": 18
+        }
+      ]
+    },
+    "b1b2a0e3412e12f6": {
+      "source": "运行中 {count}",
+      "kind": "template",
+      "placeholders": [
+        "count"
+      ],
+      "refs": [
+        {
+          "file": "features/remote/CloudEnvironments.tsx",
+          "line": 104,
+          "column": 28
         }
       ]
     },
@@ -7901,20 +8804,6 @@
         }
       ]
     },
-    "b27f2c328460b609": {
-      "source": "{agent} 已就绪",
-      "kind": "template",
-      "placeholders": [
-        "agent"
-      ],
-      "refs": [
-        {
-          "file": "features/remote/RemoteControlPage.tsx",
-          "line": 149,
-          "column": 36
-        }
-      ]
-    },
     "b2df9652ccb0bab2": {
       "source": "删除供应商？",
       "kind": "text",
@@ -7948,6 +8837,20 @@
           "file": "features/settings/SettingsPage.tsx",
           "line": 220,
           "column": 16
+        }
+      ]
+    },
+    "b3af120ca88bef69": {
+      "source": "移除 {name}？",
+      "kind": "template",
+      "placeholders": [
+        "name"
+      ],
+      "refs": [
+        {
+          "file": "features/remote/AuthorizedClients.tsx",
+          "line": 69,
+          "column": 43
         }
       ]
     },
@@ -8031,9 +8934,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/remote/RemoteControlPage.tsx",
-          "line": 300,
-          "column": 50
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 80,
+          "column": 17
         }
       ]
     },
@@ -8080,6 +8983,18 @@
         }
       ]
     },
+    "b85ff4947638e22f": {
+      "source": "请输入 HTTPS 根地址，本机回环地址也可使用 HTTP",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 204,
+          "column": 69
+        }
+      ]
+    },
     "b86967982067d295": {
       "source": "（估算）",
       "kind": "text",
@@ -8098,6 +9013,16 @@
       "placeholders": [],
       "refs": [
         {
+          "file": "features/remote/HostRequestPanel.tsx",
+          "line": 35,
+          "column": 64
+        },
+        {
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 42,
+          "column": 70
+        },
+        {
           "file": "shared/ui/ErrorBoundary.tsx",
           "line": 47,
           "column": 16
@@ -8113,6 +9038,23 @@
           "file": "features/models/CursorSettingsPage.tsx",
           "line": 89,
           "column": 109
+        }
+      ]
+    },
+    "b9086662b1df1f20": {
+      "source": "在线",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/AuthorizedClients.tsx",
+          "line": 64,
+          "column": 104
+        },
+        {
+          "file": "features/remote/CloudEnvironments.tsx",
+          "line": 127,
+          "column": 29
         }
       ]
     },
@@ -8271,6 +9213,18 @@
         }
       ]
     },
+    "bd95aa5c629cde0f": {
+      "source": "复制中继地址",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/HostRequestPanel.tsx",
+          "line": 76,
+          "column": 60
+        }
+      ]
+    },
     "bda74b5674b6a57d": {
       "source": "初始化插件",
       "kind": "text",
@@ -8280,6 +9234,23 @@
           "file": "features/plugins/PluginManagementPage.tsx",
           "line": 134,
           "column": 83
+        }
+      ]
+    },
+    "be1b4f3c6c1cda1e": {
+      "source": "离线",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/AuthorizedClients.tsx",
+          "line": 64,
+          "column": 114
+        },
+        {
+          "file": "features/remote/CloudEnvironments.tsx",
+          "line": 127,
+          "column": 39
         }
       ]
     },
@@ -8455,18 +9426,6 @@
         }
       ]
     },
-    "c48387e0a36033d1": {
-      "source": "遥控已开启",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/remote/RemoteControlPage.tsx",
-          "line": 134,
-          "column": 24
-        }
-      ]
-    },
     "c538617a9cdedd08": {
       "source": "已复制手动配置命令",
       "kind": "text",
@@ -8476,6 +9435,18 @@
           "file": "features/settings/AgentWindowSettingsCard.tsx",
           "line": 138,
           "column": 15
+        }
+      ]
+    },
+    "c545db6774b0f4b6": {
+      "source": "暂时无法申请绑定，请稍后重试或使用密码登录。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/HostRequestPanel.tsx",
+          "line": 33,
+          "column": 11
         }
       ]
     },
@@ -8502,18 +9473,6 @@
           "file": "features/plugins/PluginManagementPage.tsx",
           "line": 122,
           "column": 11
-        }
-      ]
-    },
-    "c5651c9c9f1ecae0": {
-      "source": "Grok Build 未连接",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/remote/RemoteControlPage.tsx",
-          "line": 142,
-          "column": 53
         }
       ]
     },
@@ -8572,8 +9531,8 @@
       "refs": [
         {
           "file": "features/remote/AgentPage.tsx",
-          "line": 31,
-          "column": 66
+          "line": 37,
+          "column": 61
         }
       ]
     },
@@ -8797,18 +9756,6 @@
         }
       ]
     },
-    "cb93cb537742391e": {
-      "source": "还没有已配对的手机。开启手机遥控后点击右上角「配对手机」扫码即可添加。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/remote/RemoteControlPage.tsx",
-          "line": 181,
-          "column": 22
-        }
-      ]
-    },
     "cb99f0138b032687": {
       "source": "初始化将下载并安装插件运行时。",
       "kind": "text",
@@ -8833,15 +9780,29 @@
         }
       ]
     },
+    "cbeecc05b80d8da6": {
+      "source": "配对于 {time}",
+      "kind": "template",
+      "placeholders": [
+        "time"
+      ],
+      "refs": [
+        {
+          "file": "features/remote/AuthorizedClients.tsx",
+          "line": 66,
+          "column": 15
+        }
+      ]
+    },
     "cc7f57df4c18fdc1": {
       "source": "验证并绑定",
       "kind": "text",
       "placeholders": [],
       "refs": [
         {
-          "file": "features/remote/RemoteControlPage.tsx",
-          "line": 344,
-          "column": 37
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 185,
+          "column": 103
         }
       ]
     },
@@ -8854,6 +9815,18 @@
           "file": "features/plugins/WorkspaceSearchEntry.tsx",
           "line": 40,
           "column": 46
+        }
+      ]
+    },
+    "cf95a32784875867": {
+      "source": "复制配对链接",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/AuthorizedClients.tsx",
+          "line": 28,
+          "column": 69
         }
       ]
     },
@@ -8997,8 +9970,8 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 115,
-          "column": 12
+          "line": 91,
+          "column": 71
         }
       ]
     },
@@ -9258,8 +10231,20 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 201,
-          "column": 16
+          "line": 97,
+          "column": 45
+        }
+      ]
+    },
+    "d65980eb8b475dbd": {
+      "source": "免密码绑定",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 210,
+          "column": 43
         }
       ]
     },
@@ -9284,6 +10269,18 @@
           "file": "features/models/CursorModelEditor.tsx",
           "line": 172,
           "column": 137
+        }
+      ]
+    },
+    "d6fddd4f5e3a5b8f": {
+      "source": "此中继未提供电脑列表",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/CloudEnvironments.tsx",
+          "line": 78,
+          "column": 25
         }
       ]
     },
@@ -9453,6 +10450,18 @@
         }
       ]
     },
+    "da0bfef256bc82e4": {
+      "source": "连接正常",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 90,
+          "column": 67
+        }
+      ]
+    },
     "da2bc5a0bd582d04": {
       "source": "本机网关，无需 API Key；自动发现并每 10 分钟同步模型目录",
       "kind": "text",
@@ -9576,6 +10585,18 @@
         }
       ]
     },
+    "dc13a12765640db8": {
+      "source": "匹配码",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/HostRequestPanel.tsx",
+          "line": 65,
+          "column": 17
+        }
+      ]
+    },
     "dc71485f8ee9d471": {
       "source": "点击",
       "kind": "text",
@@ -9590,6 +10611,23 @@
           "file": "features/models/DeltaGuideModal.tsx",
           "line": 197,
           "column": 18
+        }
+      ]
+    },
+    "dcccc3378c1fb512": {
+      "source": "中继服务器",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 197,
+          "column": 21
+        },
+        {
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 198,
+          "column": 45
         }
       ]
     },
@@ -9618,6 +10656,18 @@
           "file": "features/calls/CallList.tsx",
           "line": 90,
           "column": 7
+        }
+      ]
+    },
+    "dda206707b809157": {
+      "source": "连接已中断",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 26,
+          "column": 29
         }
       ]
     },
@@ -9802,6 +10852,18 @@
         }
       ]
     },
+    "e0351ba25410c831": {
+      "source": "切换账号",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 74,
+          "column": 91
+        }
+      ]
+    },
     "e049096ab5614581": {
       "source": "该插件不需要添加资源",
       "kind": "text",
@@ -9873,6 +10935,18 @@
           "file": "features/home/charts/ContributionCalendarChart.tsx",
           "line": 252,
           "column": 50
+        }
+      ]
+    },
+    "e164d734217cde15": {
+      "source": "连接超时，请检查网络后重试",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 38,
+          "column": 28
         }
       ]
     },
@@ -9976,20 +11050,6 @@
           "file": "shell/AppLayout.tsx",
           "line": 99,
           "column": 44
-        }
-      ]
-    },
-    "e2d1bbc78f4c4e4d": {
-      "source": "{agent} 未安装",
-      "kind": "template",
-      "placeholders": [
-        "agent"
-      ],
-      "refs": [
-        {
-          "file": "features/remote/RemoteControlPage.tsx",
-          "line": 149,
-          "column": 72
         }
       ]
     },
@@ -10386,8 +11446,8 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 177,
-          "column": 26
+          "line": 77,
+          "column": 18
         }
       ]
     },
@@ -10517,15 +11577,27 @@
         }
       ]
     },
+    "f10f69d240b24106": {
+      "source": "此设备会立即断开，再次访问时需要扫码或重新申请批准。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/AuthorizedClients.tsx",
+          "line": 71,
+          "column": 8
+        }
+      ]
+    },
     "f137b045786a685c": {
       "source": "登录并绑定",
       "kind": "text",
       "placeholders": [],
       "refs": [
         {
-          "file": "features/remote/RemoteControlPage.tsx",
-          "line": 380,
-          "column": 35
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 215,
+          "column": 33
         }
       ]
     },
@@ -10647,18 +11719,6 @@
         }
       ]
     },
-    "f6ab588521af0a74": {
-      "source": "用手机相机扫码并在浏览器登录同一 QueryOne 账号。10 分钟内有效，只能配对一台手机；拿到它的人可以操作你这台电脑上的代理，不要转发。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/remote/RemoteControlPage.tsx",
-          "line": 169,
-          "column": 21
-        }
-      ]
-    },
     "f6dc1b1641600dd0": {
       "source": "正在导入…",
       "kind": "text",
@@ -10676,26 +11736,14 @@
         }
       ]
     },
-    "f70c0007f30ff739": {
-      "source": "已绑定",
+    "f6f63d58f5d5afc3": {
+      "source": "此账号还没有其他电脑",
       "kind": "text",
       "placeholders": [],
       "refs": [
         {
-          "file": "features/remote/RemoteControlPage.tsx",
-          "line": 106,
-          "column": 7
-        }
-      ]
-    },
-    "f7177ee0a994e45c": {
-      "source": "隧道连接中",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/remote/RemoteControlPage.tsx",
-          "line": 109,
+          "file": "features/remote/CloudEnvironments.tsx",
+          "line": 80,
           "column": 7
         }
       ]
@@ -10785,9 +11833,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/remote/RemoteControlPage.tsx",
-          "line": 324,
-          "column": 16
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 167,
+          "column": 26
         }
       ]
     },
@@ -11058,9 +12106,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/remote/RemoteControlPage.tsx",
-          "line": 104,
-          "column": 7
+          "file": "features/remote/WebTunnel.tsx",
+          "line": 22,
+          "column": 28
         }
       ]
     },
@@ -11082,9 +12130,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/remote/RemoteControlPage.tsx",
-          "line": 393,
-          "column": 76
+          "file": "features/remote/AuthorizedClients.tsx",
+          "line": 18,
+          "column": 119
         }
       ]
     },
@@ -11237,6 +12285,20 @@
         }
       ]
     },
+    "fef37b299d36a132": {
+      "source": "{time} 过期",
+      "kind": "template",
+      "placeholders": [
+        "time"
+      ],
+      "refs": [
+        {
+          "file": "features/remote/HostRequestPanel.tsx",
+          "line": 68,
+          "column": 15
+        }
+      ]
+    },
     "ff509c9ba052a21c": {
       "source": "保存中…",
       "kind": "text",
@@ -11305,18 +12367,6 @@
           "file": "features/settings/SettingsPage.tsx",
           "line": 270,
           "column": 58
-        }
-      ]
-    },
-    "fff1d31c9bb4f863": {
-      "source": "访问地址已复制",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/remote/RemoteControlPage.tsx",
-          "line": 268,
-          "column": 15
         }
       ]
     }

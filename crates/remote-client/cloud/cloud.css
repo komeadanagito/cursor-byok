@@ -1,0 +1,199 @@
+/* Connect uses the same QueryOne neutral surfaces and focus rings as the paired workspace. */
+.connect {
+  background: var(--canvas);
+  overflow-y: auto;
+  font-variant-numeric: tabular-nums;
+  font-size: 15px;
+  -webkit-text-size-adjust: 100%;
+  display: flex;
+  flex-direction: column;
+}
+#cloud {
+  display: grid;
+  gap: 22px;
+  width: min(100%, 460px);
+  padding: max(28px, env(safe-area-inset-top)) 22px max(28px, env(safe-area-inset-bottom));
+  margin: auto;
+}
+.connect .q-wordmark { font-size: 38px; justify-self: center; }
+.connect .q-wordmark span { font-size: 13px; border-color: var(--line-strong); background: var(--surface); padding: 4px 10px; }
+.connect :is(p,small) { color: var(--muted); font-weight: normal; line-height: 1.55; overflow-wrap: anywhere; }
+.connect h1 { font-size: 23px; color: var(--title); letter-spacing: -.025em; line-height: 1.3; overflow-wrap: anywhere; }
+.connect button, .connect a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  text-decoration: none;
+  min-height: 44px;
+  padding: 0 16px;
+  font-weight: 520;
+  line-height: 1.1;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  transition: transform .2s var(--spring), border-color .16s, background .16s;
+}
+.connect button:hover { background: var(--hover); }
+.connect .primary { background: var(--button); color: var(--button-text); border-color: var(--button-line); }
+.connect .primary:hover { background: var(--button-hover); }
+.connect button.remove { background: var(--fail); color: #fff; border-color: transparent; }
+.connect :is(button,a):active { transform: scale(.96); }
+.connect button:disabled, .connect [aria-busy="true"] button { opacity: .6; pointer-events: none; }
+.auth-card, .computer, .empty-computers {
+  padding: 26px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  border-radius: 24px;
+  box-shadow: 0 10px 36px -26px #18233838;
+}
+.auth-card { display: grid; gap: 14px; }
+.connect form { display: grid; gap: 16px; }
+.connect form > p { margin-top: -7px; }
+.connect label { display: grid; gap: 6px; font-size: 14px; font-weight: 550; color: var(--text); }
+.connect input {
+  font: inherit;
+  font-size: 16px;
+  font-weight: 400;
+  min-width: 0;
+  width: 100%;
+  height: 50px;
+  border-radius: 14px;
+  padding: 0 14px;
+  color: var(--title);
+  background: var(--wash);
+  outline: 0;
+  border: 1px solid transparent;
+  transition: border-color .16s, box-shadow .16s;
+}
+.connect input:focus { border-color: var(--bubble-focus); box-shadow: 0 0 0 3px var(--focus-ring); }
+.connect input.otp { text-align: center; letter-spacing: .38em; font: 600 21px var(--mono); }
+.submit-row { display: flex; gap: 10px; margin-top: 4px; }
+.submit-row button { flex: 1; min-height: 48px; }
+.connect .host { display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 13px; }
+.connect :is(.field-error, .account-message[data-tone="error"]) { color: var(--fail); }
+.connect #cloud.directory { width: min(100%,760px); margin-top: max(0px, min(5dvh, 54px)); }
+.directory header, .directory-head, .computer, .device-actions { display: flex; gap: 12px; align-items: center; }
+.directory header { justify-content: space-between; }
+.directory .q-wordmark { font-size: 30px; }
+.directory-head { margin: 15px 0 0; }
+.identity { display: grid; gap: 4px; min-width: 0; flex: 1; }
+.computer-list { display: grid; gap: 12px; min-width: 0; }
+.computer { min-width: 0; padding: 18px; gap: 16px; }
+.computer strong { font-weight: 600; color: var(--title); font-size: 16px; overflow-wrap: anywhere; }
+.computer [data-online] { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.computer [data-online]::before {
+  content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--faint);
+}
+.computer [data-online="true"]::before { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb,var(--ok) 12%,transparent); }
+.device-icon, .empty-computers > .icon { color: var(--muted); border-radius: 16px; padding: 13px; background: var(--wash); }
+.device-icon .icon { width: 24px; height: 24px; display: block; }
+.empty-computers { display: grid; gap: 10px; padding-block: 45px; text-align: center; justify-items: center; }
+.empty-computers .icon { width: 52px; height: 52px; }
+.device-actions { gap: 6px; }
+.device-actions [data-action="unlink"] { background: transparent; border-color: transparent; color: var(--muted); }
+.device-actions [data-action="unlink"]:hover { color: var(--fail); }
+#confirm { margin: auto; width: min(418px, calc(100% - 26px)); padding: 24px; border-radius: 24px; }
+@media (max-width: 560px) {
+  #cloud { gap: 18px; padding-inline: 14px; }
+  .auth-card, #confirm { padding: 20px; }
+  .directory .q-wordmark { font-size: 25px; }
+  .directory .q-wordmark span { font-size: 12px; margin-left: 7px; padding: 3px 8px; }
+  .directory .computer { flex-wrap: wrap; gap: 12px; padding: 14px; }
+  .device-actions { width: 100%; justify-content: flex-end; }
+  .device-actions .primary { flex: 1; }
+  #confirm { margin: auto auto max(12px, env(safe-area-inset-bottom)); }
+  .connect button, .connect a { padding-inline: 12px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .connect :is(.auth-card, .computer, .empty-computers, form) { animation: enter .28s var(--spring); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  #confirm { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+.host-requests { display: grid; gap: 14px; }
+.host-request {
+  display: grid;
+  gap: 7px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 22px;
+  padding: 18px;
+}
+.host-request strong { display: flex; align-items: center; gap: 8px; color: var(--title); overflow-wrap: anywhere; }
+.host-request code { color: var(--title); font: 620 25px var(--mono); letter-spacing: .085em; }
+.host-request [role="alert"] { color: var(--fail); }
+.agent-counts { display: flex; flex-wrap: wrap; gap: 5px; }
+.agent-counts small { padding: 3px 7px; background: var(--wash); border-radius: 8px; }
+.agent-counts [data-phase^="waiting"] { color: var(--caution); }
+.agent-counts [data-phase="failed"] { color: var(--fail); }
+.directory header button { flex-shrink: 0; white-space: nowrap; }
+@media (max-width: 560px) {
+  .computer:not(:has(a)) .device-actions { width: auto; }
+}
+@media (max-width: 359px) {
+  .directory .q-wordmark { font-size: 22px; }
+  .directory .q-wordmark span { margin-left: 5px; }
+  .directory header { gap: 4px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .host-request { animation: enter .26s var(--spring); }
+}
+
+.browser-sessions {
+  min-width: 0;
+  padding: 0 18px;
+  border: 1px solid var(--line-strong);
+  border-radius: 19px;
+  background: var(--surface);
+}
+.browser-sessions summary, .browser-sessions li, .this-browser {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.browser-sessions summary {
+  cursor: pointer;
+  min-height: 56px;
+  scroll-margin-top: 16px;
+  list-style: none;
+  color: var(--muted);
+}
+.browser-sessions summary::-webkit-details-marker { display: none; }
+.browser-sessions strong {
+  font-weight: 570;
+  color: var(--title);
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+.browser-sessions summary strong { flex: 1; }
+.browser-sessions .browser-count {
+  border-radius: 30px;
+  padding: 1px 9px;
+  font-size: 13px;
+  background: var(--wash);
+}
+.browser-sessions[open] .icon-down { transform: rotate(180deg); }
+.browser-sessions > p { font-size: 14px; padding-bottom: 14px; }
+.browser-sessions li { border-top: 1px solid var(--line); padding: 14px 0; }
+.browser-sessions .this-browser {
+  gap: 5px;
+  color: var(--muted);
+  font-size: 13px;
+  flex-shrink: 0;
+}
+.browser-sessions button { font-size: 14px; flex-shrink: 0; }
+.browser-sessions button:hover { color: var(--fail); }
+.browser-confirm { display: grid; gap: 12px; }
+@media (max-width: 560px) {
+  .browser-sessions { padding-inline: 14px; }
+  .browser-sessions summary { gap: 8px; }
+  .browser-sessions li { flex-wrap: wrap; gap: 9px; }
+  .browser-sessions li .identity { flex-basis: 100%; }
+  .browser-sessions li button { margin-inline-start: auto; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .browser-sessions .icon-down { transition: transform .18s var(--spring); }
+  .browser-sessions[open] ul { animation: enter .2s var(--spring); }
+}
