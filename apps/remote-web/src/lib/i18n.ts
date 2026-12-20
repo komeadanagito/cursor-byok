@@ -93,6 +93,7 @@ export function getCopy(locale: Locale) {
       loadingMenu: zh ? "加载选项中…" : "Loading options…",
       noOptions: zh ? "暂无可选项" : "No options available",
       searchModels: zh ? "搜索模型…" : "Filter models…",
+      chooseModel: zh ? "选择模型" : "Select model",
       attachImages: zh ? "添加图片" : "Attach images",
       dropImages: zh ? "松开以添加图片" : "Drop images to attach",
       mentionFile: zh ? "引用项目文件 (@)" : "Mention project file (@)",

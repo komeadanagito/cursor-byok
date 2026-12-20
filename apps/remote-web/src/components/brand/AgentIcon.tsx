@@ -287,7 +287,7 @@ export function AgentIcon({
       <span
         title="Codex"
         className={cn(
-          "inline-flex size-4 shrink-0 items-center justify-center text-foreground/90",
+          "inline-flex size-4 shrink-0 items-center justify-center text-current",
           className,
         )}
       >

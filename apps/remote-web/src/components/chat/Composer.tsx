@@ -669,21 +669,19 @@ export function Composer() {
                   <AtSignIcon className="size-3.5" />
                 </Button>
 
-                {chat?.model ? (
-                  <MenuPicker
-                    kind="model"
-                    currentLabel={chat.model}
-                    icon={
-                      <ModelBrandIcon
-                        names={[chat.modelName, chat.model]}
-                        fallbackAgent={activeAgent}
-                        className="size-3.5"
-                      />
-                    }
-                    searchable
-                    disabled={!online}
-                  />
-                ) : null}
+                <MenuPicker
+                  kind="model"
+                  currentLabel={chat?.model || copy.composer.chooseModel}
+                  icon={
+                    <ModelBrandIcon
+                      names={[chat?.modelName, chat?.model]}
+                      fallbackAgent={activeAgent}
+                      className="size-3.5"
+                    />
+                  }
+                  searchable
+                  disabled={!online}
+                />
 
                 {chat?.mode ? (
                   <MenuPicker

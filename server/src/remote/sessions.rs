@@ -322,7 +322,7 @@ impl Sessions {
             if connection.is_some() {
                 tokio::select! {
                     result = self.watch(report) => if let Err(error) = result {
-                        tracing::debug!(%error, "Cursor session watch ended");
+                        tracing::warn!(%error, "Cursor session watch ended");
                     },
                     _ = connected.changed() => {}
                 }
@@ -375,7 +375,10 @@ impl Sessions {
                     }
                 }
                 _ = refresh.tick() => {
-                    open.workspaces = self.workspaces().await?;
+                    match self.workspaces().await {
+                        Ok(workspaces) => open.workspaces = workspaces,
+                        Err(error) => tracing::warn!(%error, "cannot list Cursor workspaces"),
+                    }
                     match self.ssh.list().await {
                         Ok(chats) => open.ssh = chats,
                         // Those of this computer are still worth showing.

@@ -98,10 +98,7 @@ export function DraftHero() {
                     : "border-border bg-card text-foreground hover:bg-accent",
                 )}
               >
-                <AgentIcon
-                  agent={agentId}
-                  className={cn(active && "bg-white/20 text-current")}
-                />
+                <AgentIcon agent={agentId} className={cn(active && "text-current")} />
                 <span>{copy.agents[agentId] ?? agentId}</span>
               </button>
             );
