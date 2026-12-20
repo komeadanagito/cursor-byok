@@ -135,7 +135,7 @@ export function HandoffDialog() {
                           : "border-border bg-card text-foreground hover:bg-accent",
                       )}
                     >
-                      <AgentIcon agent={id} className={cn(active && "bg-white/20 text-current")} />
+                      <AgentIcon agent={id} className={cn(active && "text-current")} />
                       <span>{copy.agents[id] ?? id}</span>
                     </button>
                   );
