@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 #[cfg(any(target_os = "windows", test))]
@@ -9,7 +10,6 @@ use std::path::Path;
 use std::{
     fs::{self, OpenOptions},
     io::Write,
-    path::PathBuf,
     process::Command,
 };
 
