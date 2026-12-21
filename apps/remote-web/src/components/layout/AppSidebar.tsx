@@ -27,6 +27,7 @@ import { getCopy } from "~/lib/i18n";
 import type { ChatSummary, WorkspaceSummary } from "~/lib/protocol";
 import { cn, formatRelativeTime, isMacPlatform, workspaceTitle } from "~/lib/utils";
 import { isDesktopEmbed, isRelayMount, pickDesktopProjectFolder } from "~/transport/link";
+import { useMobileStore } from "~/transport/mobileStore";
 import { useRemoteStore, type GroupBy } from "~/transport/store";
 
 interface FlatThread {
@@ -175,6 +176,9 @@ function SidebarContent({ onCollapse }: { onCollapse?: () => void }) {
   const setAddProjectOpen = useRemoteStore((s) => s.setAddProjectOpen);
   const setSettingsOpen = useRemoteStore((s) => s.setSettingsOpen);
   const setTheme = useRemoteStore((s) => s.setTheme);
+  const disconnect = useRemoteStore((s) => s.disconnect);
+  const mobileMode = useMobileStore((s) => s.mobileMode);
+  const leaveWorkspace = useMobileStore((s) => s.leaveWorkspace);
 
   const copy = getCopy(locale);
   const workspaces = overview?.workspaces ?? [];
@@ -491,8 +495,17 @@ function SidebarContent({ onCollapse }: { onCollapse?: () => void }) {
       </div>
 
       {/* Quiet Sidebar Footer */}
-      <div className="shrink-0 border-t border-sidebar-border/80 px-2.5 py-2">
-        {relayMounted ? (
+      <div className="shrink-0 border-t border-sidebar-border/80 px-2.5 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+        {mobileMode ? (
+          <button
+            type="button"
+            onClick={() => leaveWorkspace(disconnect)}
+            className="mb-1.5 flex w-full cursor-pointer items-center gap-1.5 rounded-[10px] px-2 py-1 text-left text-xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-foreground"
+          >
+            <ArrowLeftIcon className="size-3.5" />
+            <span>{copy.allMachines}</span>
+          </button>
+        ) : relayMounted ? (
           <a
             href="/"
             className="mb-1.5 flex items-center gap-1.5 rounded-[10px] px-2 py-1 text-xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-foreground"

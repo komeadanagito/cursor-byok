@@ -6,12 +6,12 @@ import {CloudAccount, environmentRows} from '../../../crates/remote-client/cloud
 const origin = 'https://relay.example';
 const machine = {id:'abc', name:'Studio',online:true,url:origin+'/m/abc'};
 const browser = (key, age, current=false) => ({
-  id:key.repeat(32), name:'Safari · iOS', current,
-  issued_at_ms:Date.now() - age, expires_at_ms:Date.now() + 900000 - age,
+  id:key.repeat(32), name:'Safari · iOS', kind:'browser', platform:'web', current,
+  issued_at_ms:Date.now() - age,
 });
 const here = browser('a', 120000, true);
 const other = browser('b', 90000);
-const anonymous = {devices:[],csrf_token:'anonymous',expires_at_ms:Date.now()+900000,user:null,environments:[]};
+const anonymous = {devices:[],csrf_token:'anonymous',user:null,environments:[]};
 const signedIn = {...anonymous,user:{email:'tester@example.com'},csrf_token:'authenticated',environments:[machine],devices:[here,other]};
 const challenge = {requires_2fa:true,temp_token:'short-secret',user_email_masked:'t***@example.com'};
 const response = (status, body) => new Response(body ? JSON.stringify(body) : null,{status});
@@ -148,13 +148,12 @@ test('a signed-in user approves exactly one verified host fingerprint and can re
   assert.equal(calls[3].url,'/v1/client/host-requests/hr_bad/reject');
 });
 
-test('browser sessions put this browser first, then newest first and omit expired or unaddressable entries', async () => {
+test('browser sessions put this browser first, then newest first and omit unaddressable entries', async () => {
   const { browserSessions } = await import('../../../crates/remote-client/cloud/session.js');
   const newest = browser('c',1000);
-  const raw = [other,{...other,id:'../../devices'},newest,here,browser('d',910000),other];
-  assert.deepEqual(browserSessions(raw,Date.now()), [here,newest,other]);
+  const raw = [other,{...other,id:'../../devices'},newest,here,{...other,id:'d'.repeat(32),issued_at_ms:NaN},other];
+  assert.deepEqual(browserSessions(raw), [here,newest,other]);
   assert.equal(raw[0],other);
-  assert.deepEqual(browserSessions([other],other.expires_at_ms),[]);
 });
 
 test('signing out another browser keeps this login, CSRF token, active computers and pairing unchanged', async () => {
@@ -281,13 +280,9 @@ test('signing out in a sibling tab drops stale browsers and approvals even when 
   await assert.rejects(account.logoutDevice(other.id),{status:401});
 });
 
-test('a session that already expired before delivery cannot rearm the directory after reconnecting', async () => {
-  const {queue,account,calls} = setup();
-  queue.push(response(200,signedIn),response(200,{...signedIn,expires_at_ms:Date.now()}),response(200,anonymous));
+test('a session response missing devices or csrf_token is rejected as malformed', async () => {
+  const {queue,account} = setup();
+  queue.push(response(200,signedIn),response(200,{...signedIn,csrf_token:''}));
   await account.refresh();
-  await assert.rejects(account.refresh(),{status:401});
-  assert.equal(account.session,null);
-  assert.equal(calls.length,2);
-  await account.refresh();
-  assert.deepEqual(account.session,anonymous);
+  await assert.rejects(account.refresh(),{status:502});
 });

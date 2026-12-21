@@ -4,7 +4,7 @@ import { copy } from "./language.js";
 import { browserSessions } from "./session.js";
 
 const format = new Intl.DateTimeFormat(document.documentElement.lang, {dateStyle:"short",timeStyle:"medium"});
-const time = device => copy.browserTime(format.format(device.issued_at_ms), format.format(device.expires_at_ms));
+const time = device => copy.browserTime(format.format(device.issued_at_ms));
 
 export function browserDirectory(onEnd) {
   const count = h("span", {class:"browser-count"});

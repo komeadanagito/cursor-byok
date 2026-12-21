@@ -3,6 +3,8 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
+const mobileBuild = process.env.VITE_MOBILE === "1";
+
 export default defineConfig({
   base: "./",
   plugins: [react(), tailwindcss()],
@@ -12,7 +14,10 @@ export default defineConfig({
     },
   },
   build: {
-    outDir: path.resolve(import.meta.dirname, "../../crates/remote-client/app"),
+    outDir: path.resolve(
+      import.meta.dirname,
+      mobileBuild ? "dist-mobile" : "../../crates/remote-client/app",
+    ),
     emptyOutDir: true,
     sourcemap: false,
     target: "es2022",

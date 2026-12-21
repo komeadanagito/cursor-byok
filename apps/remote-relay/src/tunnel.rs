@@ -27,7 +27,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::{
-    activity::{Activity, Counts},
+    agent_activity::{aggregate::Counts, AgentActivity, TunnelActivity},
     bearer,
     environments::Hash,
     identity::valid_name,
@@ -42,10 +42,18 @@ const HEARTBEAT: Duration = Duration::from_secs(20);
 const MAX_STREAMS: usize = 64;
 const BROWSER_CHANNEL_CAPACITY: usize = 256;
 
+struct PublisherBinding {
+    env_id: String,
+    account: Hash,
+    machine_name: String,
+    publisher: AgentActivity,
+}
+
 pub(crate) struct Tunnel {
     pub(crate) stop: CancellationToken,
     revoked: AtomicBool,
-    activity: Mutex<Activity>,
+    activity: Mutex<TunnelActivity>,
+    binding: Mutex<Option<PublisherBinding>>,
     send: mpsc::Sender<Out>,
     requests: Mutex<HashMap<String, oneshot::Sender<HttpReply>>>,
     browsers: Mutex<HashMap<String, mpsc::Sender<String>>>,
@@ -113,7 +121,7 @@ impl Tunnel {
     }
 
     fn browser_close(&self, busy: bool) -> Message {
-        // A browser must forget its grant only after an explicit, committed removal.
+        // A client must forget its grant only after an explicit, committed removal.
         // A host handover or a lost transport still permits the same phone to reconnect.
         let (code, reason) = if self.revoked.load(Ordering::Acquire) {
             (4403, "environment unlinked")
@@ -185,7 +193,18 @@ impl Tunnel {
 
     fn receive(&self, frame: Incoming) {
         match frame {
-            Incoming::AgentActivity { rows } => self.activity.lock().update(rows),
+            Incoming::AgentActivity { rows } => {
+                if let Some(valid_rows) = self.activity.lock().update(rows) {
+                    if let Some(binding) = self.binding.lock().as_ref() {
+                        binding.publisher.enqueue_tunnel_update(
+                            binding.env_id.clone(),
+                            binding.account,
+                            binding.machine_name.clone(),
+                            valid_rows,
+                        );
+                    }
+                }
+            }
             Incoming::HttpRes { id, reply } => {
                 if let Some(pending) = self.requests.lock().remove(&id) {
                     let _ = pending.send(reply);
@@ -307,6 +326,7 @@ async fn run(app: App, token: Hash, name: Option<String>, mut socket: WebSocket)
         stop: CancellationToken::new(),
         revoked: AtomicBool::new(false),
         activity: Mutex::default(),
+        binding: Mutex::new(None),
         send,
         requests: Mutex::default(),
         browsers: Mutex::default(),
@@ -318,7 +338,7 @@ async fn run(app: App, token: Hash, name: Option<String>, mut socket: WebSocket)
         .await
         .attach(token, name.as_deref(), tunnel.clone())
         .await;
-    let Ok(id) = attached else {
+    let Ok((id, account, machine_name)) = attached else {
         let removed = app
             .directory
             .lock()
@@ -336,6 +356,12 @@ async fn run(app: App, token: Hash, name: Option<String>, mut socket: WebSocket)
         .await;
         return;
     };
+    *tunnel.binding.lock() = Some(PublisherBinding {
+        env_id: id.clone(),
+        account,
+        machine_name,
+        publisher: app.agent_activity.clone(),
+    });
     let ready = Out::Ready {
         agent_activity: true,
         machine_id: id.clone(),
@@ -347,14 +373,22 @@ async fn run(app: App, token: Hash, name: Option<String>, mut socket: WebSocket)
         }
     }
     tunnel.stop.cancel();
-    let mut registry = app.directory.lock().await;
-    // T3 allocation generations: a stale close cannot clear a replacement's live entry.
-    if registry
-        .live
-        .get(&id)
-        .is_some_and(|current| Arc::ptr_eq(current, &tunnel))
-    {
-        registry.live.remove(&id);
+    let cleared = {
+        let mut registry = app.directory.lock().await;
+        // T3 allocation generations: a stale close cannot clear a replacement's live entry.
+        if registry
+            .live
+            .get(&id)
+            .is_some_and(|current| Arc::ptr_eq(current, &tunnel))
+        {
+            registry.live.remove(&id);
+            true
+        } else {
+            false
+        }
+    };
+    if cleared {
+        app.agent_activity.clear_environment(&id, account).await;
     }
 }
 
@@ -369,6 +403,7 @@ mod tests {
             stop: CancellationToken::new(),
             revoked: AtomicBool::new(false),
             activity: Mutex::default(),
+            binding: Mutex::new(None),
             send,
             requests: Mutex::default(),
             browsers: Mutex::default(),

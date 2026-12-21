@@ -1,5 +1,5 @@
-//! Manages a browser user's active logins and reauthenticates the owner before unlinking a host.
-mod devices;
+//! Manages browser account logins and reauthenticates the owner before unlinking a host.
+pub(crate) mod devices;
 mod requests;
 mod session;
 
@@ -25,24 +25,24 @@ use crate::{
     App, Reject,
 };
 
-use session::Session;
-pub(crate) use session::Sessions;
+pub(crate) use session::{Session, Sessions};
 
-const BUSY: Reject = Reject(
+pub(crate) const BUSY: Reject = Reject(
     StatusCode::CONFLICT,
-    "browser session changed or verification in progress",
+    "session changed or verification in progress",
 );
-const GONE: Reject = Reject(
+pub(crate) const GONE: Reject = Reject(
     StatusCode::GONE,
     "verification challenge is missing, expired or for a different action",
 );
-const INVALID: Reject = Reject(StatusCode::BAD_REQUEST, "invalid account request fields");
+pub(crate) const INVALID: Reject =
+    Reject(StatusCode::BAD_REQUEST, "invalid account request fields");
 
-struct Pending {
-    alias: Hash,
-    token: String,
-    expires: Instant,
-    target: Option<Binding>,
+pub(crate) struct Pending {
+    pub alias: Hash,
+    pub token: String,
+    pub expires: Instant,
+    pub target: Option<Binding>,
 }
 
 #[derive(Deserialize)]
@@ -90,12 +90,11 @@ async fn describe(
         (Value::Null, Vec::new())
     };
     // Discovery can wait on a database operation. Recheck ownership before returning it.
-    let devices = app.sessions.devices(session)?;
+    let devices = app.sessions.devices(session).await?;
     let body = Json(json!({
         "user": user,
         "devices": devices,
         "environments": environments,
-        "expires_at_ms": session.expires_at_ms,
         "csrf_token": session.csrf,
     }));
     Ok(match cookie {
@@ -110,10 +109,10 @@ async fn current(
     headers: HeaderMap,
 ) -> Result<Response, Reject> {
     app.limits.check(peer.ip(), Action::Session)?;
-    if let Some(session) = app.sessions.get(&headers) {
+    if let Some(session) = app.sessions.get(&headers).await {
         return describe(&app, &session, None).await;
     }
-    let (session, cookie) = app.sessions.issue(None, None, &headers)?;
+    let (session, cookie) = app.sessions.issue_browser(None, None, &headers).await?;
     describe(&app, &session, Some(cookie)).await
 }
 
@@ -124,7 +123,7 @@ async fn finish(
     target: Option<Binding>,
     headers: &HeaderMap,
 ) -> Result<Response, Reject> {
-    app.sessions.ensure_current(session)?;
+    app.sessions.ensure_current(session).await?;
     if let Some(target) = target {
         if !session
             .user
@@ -135,11 +134,23 @@ async fn finish(
         }
         // An aborted browser request must not leave a removed host serving existing sockets.
         let relay = app.clone();
-        tokio::spawn(async move { relay.directory.lock().await.unlink(target).await })
-            .await
-            .map_err(|_| Reject(StatusCode::INTERNAL_SERVER_ERROR, "unlink task failed"))??;
+        let unlinked_id = target.id.clone();
+        let account = user.account;
+        tokio::spawn(async move {
+            relay.directory.lock().await.unlink(target).await?;
+            relay
+                .agent_activity
+                .clear_environment(&unlinked_id, account)
+                .await;
+            Ok::<_, Reject>(())
+        })
+        .await
+        .map_err(|_| Reject(StatusCode::INTERNAL_SERVER_ERROR, "unlink task failed"))??;
     }
-    let (next, cookie) = app.sessions.issue(Some(session), Some(user), headers)?;
+    let (next, cookie) = app
+        .sessions
+        .issue_browser(Some(session), Some(user), headers)
+        .await?;
     describe(app, &next, Some(cookie)).await
 }
 
@@ -150,9 +161,9 @@ async fn password(
     path: Option<Path<String>>,
     body: Result<Json<PasswordInput>, JsonRejection>,
 ) -> Result<Response, Reject> {
-    let session = app.sessions.authorize(&headers)?;
+    let session = app.sessions.authorize(&headers).await?;
     let mut pending = session.pending.try_lock().map_err(|_| BUSY)?;
-    app.sessions.ensure_current(&session)?;
+    app.sessions.ensure_current(&session).await?;
     app.limits.check(peer.ip(), Action::Login)?;
     let Json(input) = body.map_err(|_| INVALID)?;
     // The target comes from the owner's catalog, never from user IDs or emails in the request.
@@ -173,7 +184,7 @@ async fn password(
     match app.identity.password(proof).await? {
         Verification::Complete(user) => finish(&app, &session, user, target, &headers).await,
         Verification::Pending { token, hint } => {
-            app.sessions.ensure_current(&session)?;
+            app.sessions.ensure_current(&session).await?;
             let alias = secret();
             *pending = Some(Pending {
                 alias: digest(&alias),
@@ -199,9 +210,9 @@ async fn second_factor(
     path: Option<Path<String>>,
     body: Result<Json<Otp>, JsonRejection>,
 ) -> Result<Response, Reject> {
-    let session = app.sessions.authorize(&headers)?;
+    let session = app.sessions.authorize(&headers).await?;
     let mut pending = session.pending.try_lock().map_err(|_| BUSY)?;
-    app.sessions.ensure_current(&session)?;
+    app.sessions.ensure_current(&session).await?;
     app.limits.check(peer.ip(), Action::SecondFactor)?;
     let Json(input) = body.map_err(|_| INVALID)?;
     let challenge = pending.as_ref().ok_or(GONE)?;
@@ -221,8 +232,8 @@ async fn second_factor(
 }
 
 async fn logout(State(app): State<App>, headers: HeaderMap) -> Result<Response, Reject> {
-    let session = app.sessions.authorize(&headers)?;
+    let session = app.sessions.authorize(&headers).await?;
     let _mutation = session.pending.try_lock().map_err(|_| BUSY)?;
-    let cookie = app.sessions.logout(&session)?;
+    let cookie = app.sessions.logout(&session).await?;
     Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie)]).into_response())
 }

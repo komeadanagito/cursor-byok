@@ -1,0 +1,10 @@
+<!-- Monochrome QueryOne Q status-bar notification mark. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M11.6,3C6.85,3 3,6.85 3,11.6C3,16.35 6.85,20.2 11.6,20.2C13.5,20.2 15.26,19.58 16.69,18.53L19.15,21L21,19.15L18.53,16.69C19.58,15.26 20.2,13.5 20.2,11.6C20.2,6.85 16.35,3 11.6,3ZM11.6,17.4C8.4,17.4 5.8,14.8 5.8,11.6C5.8,8.4 8.4,5.8 11.6,5.8C14.8,5.8 17.4,8.4 17.4,11.6C17.4,14.8 14.8,17.4 11.6,17.4Z" />
+</vector>

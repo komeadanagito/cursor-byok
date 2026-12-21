@@ -250,17 +250,6 @@ function drawDirectory() {
   clearTimeout(expiry);
   drawComputers();
   browsers.draw(session.devices);
-  // A disconnected browser must stop offering expired sessions even if polling has stopped.
-  const now = Date.now();
-  const next = session.devices.reduce((time, device) =>
-    device.expires_at_ms > now ? Math.min(device.expires_at_ms, time) : time, session.expires_at_ms);
-  expiry = setTimeout(() => {
-    if (account.session !== session) return;
-    if (Date.now() < session.expires_at_ms) return drawDirectory();
-    account.forget();
-    render(copy.expired,true);
-    if (navigator.onLine) void load({message:copy.expired});
-  }, Math.max(0,next - now));
 }
 
 async function load({message="",background=false,hosts=true}={}) {

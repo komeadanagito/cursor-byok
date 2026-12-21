@@ -108,6 +108,32 @@ impl Overview {
             })
     }
 
+    pub(super) fn activity_entries(
+        &self,
+    ) -> impl Iterator<
+        Item = (
+            &str,
+            Option<&str>,
+            Option<&str>,
+            pb::AgentHostSessionStatus,
+            i64,
+        ),
+    > + '_ {
+        self.open
+            .iter()
+            .flat_map(|open| open.sessions.values())
+            .filter(|session| session.parent.is_none())
+            .map(|session| {
+                (
+                    session.session_id.as_str(),
+                    workspace_path(session.workspace.as_ref()),
+                    session.title.as_deref(),
+                    session.status(),
+                    updated_ms(session),
+                )
+            })
+    }
+
     pub fn has_workspace(&self, path: &str) -> bool {
         let open = self.open.as_ref();
         open.is_some_and(|open| open.workspaces.iter().any(|known| known == path))

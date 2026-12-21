@@ -1,4 +1,4 @@
-//! Projects anonymous live-agent phases for a single negotiated relay connection.
+//! Projects live-agent activity rows (Cursor, Claude Code, Codex, Antigravity) to the relay.
 use std::{cmp::Reverse, time::Duration};
 
 use tokio::time::Instant;
@@ -24,8 +24,10 @@ impl Publisher {
     pub(super) fn sample(&mut self, phones: &Phones) -> Option<Vec<Row>> {
         let cursor: Vec<_> = phones
             .overview()
-            .activity()
-            .filter_map(|(_, status, time)| Row::cursor(status, time))
+            .activity_entries()
+            .filter_map(|(id, workspace, title, status, time)| {
+                Row::cursor_detailed(id, workspace, title, status, time)
+            })
             .collect();
         let agents = phones
             .agents()

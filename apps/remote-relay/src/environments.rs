@@ -9,8 +9,8 @@ use axum::{
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use sqlx::{
-    sqlite::{SqliteConnectOptions, SqliteJournalMode},
-    Connection, SqliteConnection,
+    sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions},
+    Connection, SqliteConnection, SqlitePool,
 };
 use uuid::Uuid;
 
@@ -44,11 +44,12 @@ pub(crate) struct Directory {
 }
 
 impl Directory {
-    pub(crate) async fn open(directory: &Path) -> Result<Self, SetupError> {
+    pub(crate) async fn open(directory: &Path) -> Result<(Self, SqlitePool), SetupError> {
         tokio::fs::create_dir_all(directory).await?;
         let options = SqliteConnectOptions::new()
             .filename(directory.join("relay.sqlite3"))
             .create_if_missing(true)
+            .foreign_keys(true)
             .journal_mode(SqliteJournalMode::Wal)
             .busy_timeout(Duration::from_secs(5));
         let mut db = SqliteConnection::connect_with(&options).await?;
@@ -62,10 +63,17 @@ impl Directory {
         .execute(&mut db)
         .await?;
         crate::host_requests::prune(&mut db).await?;
-        Ok(Self {
-            db,
-            live: HashMap::new(),
-        })
+        let pool = SqlitePoolOptions::new()
+            .max_connections(4)
+            .connect_with(options)
+            .await?;
+        Ok((
+            Self {
+                db,
+                live: HashMap::new(),
+            },
+            pool,
+        ))
     }
 
     fn disconnect(&mut self, id: &str) {
@@ -159,12 +167,26 @@ impl Directory {
         .await?)
     }
 
+    pub(crate) async fn owner_of(&mut self, id: &str) -> Result<Option<(Hash, String)>, Reject> {
+        let row: Option<(Vec<u8>, String)> = sqlx::query_as(
+            "SELECT account_hash, COALESCE(name, id) FROM environments WHERE id=? AND revoked_at IS NULL",
+        )
+        .bind(id)
+        .fetch_optional(&mut self.db)
+        .await?;
+        Ok(row.and_then(|(bytes, name)| {
+            <[u8; 32]>::try_from(bytes.as_slice())
+                .ok()
+                .map(|account| (account, name))
+        }))
+    }
+
     pub(crate) async fn attach(
         &mut self,
         token: Hash,
         name: Option<&str>,
         tunnel: Arc<Tunnel>,
-    ) -> Result<String, Reject> {
+    ) -> Result<(String, Hash, String), Reject> {
         let id = self.identify(token).await?;
         if let Some(name) = name {
             sqlx::query("UPDATE environments SET name=? WHERE id=? AND name<>?")
@@ -174,9 +196,10 @@ impl Directory {
                 .execute(&mut self.db)
                 .await?;
         }
+        let (account, resolved_name) = self.owner_of(&id).await?.ok_or(Reject::UNAUTHORIZED)?;
         self.disconnect(&id);
         self.live.insert(id.clone(), tunnel);
-        Ok(id)
+        Ok((id, account, resolved_name))
     }
 
     pub(crate) async fn discover(

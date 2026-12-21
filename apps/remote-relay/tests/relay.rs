@@ -8,6 +8,7 @@ mod cases {
     mod enrollment;
     mod gateway;
     mod host;
+    mod mobile;
     mod offline;
     mod process;
 }

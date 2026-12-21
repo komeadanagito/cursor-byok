@@ -1,7 +1,17 @@
-//! Regression tests for relay-safe URL resolution and browser identity across `/m/<id>` and `/preview`.
+//! Regression tests for relay-safe URL resolution, mobile target routing, QR parsing, and deep links.
 import { describe, expect, it } from "vitest";
 
-import { baseHref, browserId, isRelayMount, KEEPALIVE_REQUEST, resolveUrl } from "./link";
+import { normalizeRelayUrl, parsePairingQrLink } from "./cloud";
+import {
+  baseHref,
+  browserId,
+  isRelayMount,
+  KEEPALIVE_REQUEST,
+  resolveUrl,
+  WS_CLOSE_UNLINKED,
+  type ConnectionTarget,
+} from "./link";
+import { parseDeepLink } from "./runtime";
 
 describe("relay URL resolution", () => {
   it("resolves API and WS paths beneath machine and preview mounts even without a trailing slash", () => {
@@ -13,6 +23,24 @@ describe("relay URL resolution", () => {
     );
     expect(resolveUrl("ws", { href: "https://remote.queryone.casa/preview" })).toBe(
       "https://remote.queryone.casa/preview/ws",
+    );
+  });
+
+  it("resolves mobile app target paths under /mobile/m/<id>/ independent of window.location", () => {
+    const target: ConnectionTarget = {
+      mode: "mobile",
+      relayUrl: "https://relay.example.com/",
+      machineId: "0123456789abcdef0123456789abcdef",
+    };
+    const fakeLoc = { href: "https://app.queryone.local/", host: "app.queryone.local", pathname: "/" };
+    expect(resolveUrl("api/pair", fakeLoc, target)).toBe(
+      "https://relay.example.com/mobile/m/0123456789abcdef0123456789abcdef/api/pair",
+    );
+    expect(resolveUrl("ws", fakeLoc, target)).toBe(
+      "https://relay.example.com/mobile/m/0123456789abcdef0123456789abcdef/ws",
+    );
+    expect(browserId(fakeLoc, target)).toBe(
+      "relay.example.com/m/0123456789abcdef0123456789abcdef",
     );
   });
 
@@ -32,7 +60,45 @@ describe("relay URL resolution", () => {
     expect(isRelayMount({ pathname: "/" })).toBe(false);
   });
 
-  it("uses the server-supported overview probe for keepalive instead of ping", () => {
+  it("uses the server-supported overview probe and 4403 unlink close code", () => {
     expect(KEEPALIVE_REQUEST).toBe("overview");
+    expect(WS_CLOSE_UNLINKED).toBe(4403);
+  });
+});
+
+describe("mobile relay URL, QR link, and deep link parsing", () => {
+  it("accepts only HTTPS origins or loopback HTTP origins for relayUrl", () => {
+    expect(normalizeRelayUrl("https://Remote.QueryOne.Casa/")).toBe("https://remote.queryone.casa");
+    expect(normalizeRelayUrl("http://127.0.0.1:8090")).toBe("http://127.0.0.1:8090");
+    expect(normalizeRelayUrl("http://evil.example")).toBeNull();
+    expect(normalizeRelayUrl("https://relay.example/subpath")).toBeNull();
+  });
+
+  it("extracts relay origin, 32-hex machineId, and optional fragment code from QR links", () => {
+    const id = "abcdef0123456789abcdef0123456789";
+    expect(parsePairingQrLink(`https://remote.queryone.casa/m/${id}/#secret123`)).toEqual({
+      relayUrl: "https://remote.queryone.casa",
+      machineId: id,
+      code: "secret123",
+    });
+    expect(parsePairingQrLink(`https://remote.queryone.casa/m/${id}`)).toEqual({
+      relayUrl: "https://remote.queryone.casa",
+      machineId: id,
+      code: undefined,
+    });
+    expect(parsePairingQrLink("https://remote.queryone.casa/m/not-32-hex/#abc")).toBeNull();
+  });
+
+  it("parses queryone:// notification deep links to machine and session", () => {
+    const id = "abcdef0123456789abcdef0123456789";
+    expect(parseDeepLink(`queryone://m/${id}/s/thread%2042`)).toEqual({
+      machineId: id,
+      sessionId: "thread 42",
+    });
+    expect(parseDeepLink(`/m/${id}`)).toEqual({
+      machineId: id,
+      sessionId: undefined,
+    });
+    expect(parseDeepLink("https://other.example/")).toBeNull();
   });
 });

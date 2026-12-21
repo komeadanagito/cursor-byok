@@ -1,4 +1,4 @@
-//! Serves the built-in web client and forwards only approved mobile operations.
+//! Serves the built-in web client and forwards approved browser and mobile app operations.
 use axum::{
     extract::{
         ws::{CloseFrame, Message},
@@ -25,10 +25,14 @@ pub(crate) fn routes() -> Router<App> {
         .route("/m/{id}", get(root))
         .route("/m/{id}/", get(index))
         .route("/m/{id}/{*path}", get(asset))
-        .route("/m/{id}/api/pair", post(pair))
+        .route("/m/{id}/api/pair", post(browser_pair))
         .route("/m/{id}/api/file", get(file))
-        .route("/m/{id}/ws", get(socket))
+        .route("/m/{id}/ws", get(browser_socket))
         .route(&format!("/m/{{id}}{HEALTH_PATH}"), get(probe))
+        // Cookie-free mobile app forwarding routes (protected by Bearer/QR secret, not browser Origin).
+        .route("/mobile/m/{id}/api/pair", post(mobile_pair))
+        .route("/mobile/m/{id}/api/file", get(file))
+        .route("/mobile/m/{id}/ws", get(mobile_socket))
 }
 
 fn valid_id(id: &str) -> Result<(), Reject> {
@@ -115,7 +119,7 @@ async fn probe(
     Ok(Json(json!({"id":id})))
 }
 
-async fn pair(
+async fn browser_pair(
     State(app): State<App>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     Path(id): Path<String>,
@@ -125,6 +129,37 @@ async fn pair(
     if !headers.contains_key(header::ORIGIN) {
         return Err(Reject::FORBIDDEN);
     }
+    forward_pair(app, peer, id, body).await
+}
+
+async fn mobile_pair(
+    State(app): State<App>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Result<(StatusCode, Json<Value>), Reject> {
+    // Requesting desktop approval without a scanned QR secret requires an authenticated owner session.
+    let needs_account = matches!(body.get("code"), Some(Value::String(code)) if code.trim().is_empty())
+        && body.get("claim").is_none();
+    if needs_account {
+        valid_id(&id)?;
+        let session = app.sessions.authorize_mobile(&headers).await?;
+        let user = session.user.as_ref().ok_or(Reject::UNAUTHORIZED)?;
+        let owner = app.directory.lock().await.owner_of(&id).await?;
+        if owner.map(|(acct, _)| acct) != Some(user.account) {
+            return Err(Reject(StatusCode::NOT_FOUND, "environment link not found"));
+        }
+    }
+    forward_pair(app, peer, id, body).await
+}
+
+async fn forward_pair(
+    app: App,
+    peer: SocketAddr,
+    id: String,
+    body: Value,
+) -> Result<(StatusCode, Json<Value>), Reject> {
     let tunnel = live(&app, &id).await?;
     let invalid = Reject(
         StatusCode::BAD_REQUEST,
@@ -213,7 +248,7 @@ async fn file(
         .into_response())
 }
 
-async fn socket(
+async fn browser_socket(
     State(app): State<App>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     Path(id): Path<String>,
@@ -223,6 +258,24 @@ async fn socket(
     if !headers.contains_key(header::ORIGIN) {
         return Err(Reject::FORBIDDEN);
     }
+    open_socket(app, peer, id, upgrade).await
+}
+
+async fn mobile_socket(
+    State(app): State<App>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    Path(id): Path<String>,
+    upgrade: WebSocketUpgrade,
+) -> Result<Response, Reject> {
+    open_socket(app, peer, id, upgrade).await
+}
+
+async fn open_socket(
+    app: App,
+    peer: SocketAddr,
+    id: String,
+    upgrade: WebSocketUpgrade,
+) -> Result<Response, Reject> {
     valid_id(&id)?;
     let upgrade = upgrade.max_message_size(256 * 1024);
     let mut registry = app.directory.lock().await;
@@ -232,7 +285,7 @@ async fn socket(
     }
 
     // Unknown IDs share one budget per peer. Never authorize, read a token or open a host
-    // stream here. Browsers only receive the terminal code for a committed revocation.
+    // stream here. Clients only receive the terminal code for a committed revocation.
     app.limits.check(peer.ip(), Action::OfflineBrowser)?;
     if !registry.browser_revoked(&id).await? {
         return Err(Reject::OFFLINE);

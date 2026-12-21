@@ -40,13 +40,12 @@ impl Browser {
     pub async fn issued(response: Response) -> Self {
         assert_eq!(response.status(), 200);
         let raw = response.headers()["set-cookie"].to_str().unwrap();
-        for flag in ["HttpOnly", "SameSite=Strict", "Path=/", "Max-Age=900"] {
+        for flag in ["HttpOnly", "SameSite=Strict", "Path=/", "Max-Age="] {
             assert!(raw.contains(flag));
         }
         let cookie = raw.split(';').next().unwrap().to_owned();
         let data = body(response, 200).await;
         assert!(!data.to_string().contains(cookie.split_once('=').unwrap().1));
-        assert!(data["expires_at_ms"].as_i64().unwrap() > 0);
         let csrf = data["csrf_token"].as_str().unwrap().to_owned();
         assert!(csrf.len() >= 32);
         Self { cookie, csrf, data }

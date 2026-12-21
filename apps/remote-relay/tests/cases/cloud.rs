@@ -281,7 +281,7 @@ async fn offline_host_can_distinguish_owner_removal_from_ordinary_auth_failure_a
         "environments/{}/unlink",
         bound["machine_id"].as_str().unwrap()
     );
-    owner
+    let owner = owner
         .success(&relay, &path, json!({"password":"queryone-password"}))
         .await;
     drop(relay);
@@ -299,5 +299,9 @@ async fn offline_host_can_distinguish_owner_removal_from_ordinary_auth_failure_a
     assert_ne!(renewed["machine_id"], bound["machine_id"]);
     let _host = relay.host(&renewed).await;
     rejected_handshake(&relay, bound["token"].as_str().unwrap(), true).await;
-    assert!(owner.refresh(&relay).await["user"].is_null());
+    // Authenticated browser sessions now persist across relay restarts without 15-minute expiry.
+    assert_eq!(
+        owner.refresh(&relay).await["user"],
+        json!({"email":"verified-1@example.org"})
+    );
 }

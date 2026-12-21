@@ -7,14 +7,18 @@ import { Spinner } from "~/components/ui/primitives";
 import { getCopy } from "~/lib/i18n";
 import { cn } from "~/lib/utils";
 import { isRelayMount } from "~/transport/link";
+import { useMobileStore } from "~/transport/mobileStore";
 import { useRemoteStore } from "~/transport/store";
 
 export function GateScreen() {
   const gate = useRemoteStore((s) => s.gate);
   const approvalTicket = useRemoteStore((s) => s.approvalTicket);
   const locale = useRemoteStore((s) => s.locale);
-  const boot = useRemoteStore((s) => s.boot);
+  const reconnect = useRemoteStore((s) => s.reconnect);
+  const disconnect = useRemoteStore((s) => s.disconnect);
   const cancelApproval = useRemoteStore((s) => s.cancelApproval);
+  const mobileMode = useMobileStore((s) => s.mobileMode);
+  const leaveWorkspace = useMobileStore((s) => s.leaveWorkspace);
   const copy = getCopy(locale);
   const relayMounted = isRelayMount();
 
@@ -55,7 +59,16 @@ export function GateScreen() {
               <Button variant="secondary" size="pill" onClick={() => void cancelApproval()}>
                 <span>{copy.gate.cancelRequest}</span>
               </Button>
-              {relayMounted ? (
+              {mobileMode ? (
+                <Button
+                  variant="outline"
+                  size="pill"
+                  onClick={() => leaveWorkspace(disconnect)}
+                >
+                  <ArrowLeftIcon className="size-3.5" />
+                  <span>{copy.gate.backDashboard}</span>
+                </Button>
+              ) : relayMounted ? (
                 <a
                   href="/"
                   className="q-capsule inline-flex h-8 items-center gap-1.5 px-3.5 text-xs font-medium text-foreground"
@@ -72,11 +85,20 @@ export function GateScreen() {
 
             {gate !== "connecting" ? (
               <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
-                <Button size="pill" onClick={() => void boot()}>
+                <Button size="pill" onClick={() => reconnect()}>
                   <RefreshCwIcon className="size-3.5" />
                   <span>{copy.gate.retry}</span>
                 </Button>
-                {relayMounted ? (
+                {mobileMode ? (
+                  <Button
+                    variant="outline"
+                    size="pill"
+                    onClick={() => leaveWorkspace(disconnect)}
+                  >
+                    <ArrowLeftIcon className="size-3.5" />
+                    <span>{copy.gate.backDashboard}</span>
+                  </Button>
+                ) : relayMounted ? (
                   <a
                     href="/"
                     className="q-capsule inline-flex h-8 items-center gap-1.5 px-3.5 text-xs font-medium text-foreground"

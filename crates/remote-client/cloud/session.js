@@ -23,10 +23,10 @@ export function environmentRows(environments, origin) {
 }
 
 // ConnectionsSettings.logic.ts sorts this client first and the others by sign-in time.
-export function browserSessions(sessions, now) {
+export function browserSessions(sessions) {
   const seen = new Set();
   return sessions
-    .filter(session => /^[0-9a-f]{32}$/.test(session.id) && session.expires_at_ms > now)
+    .filter(session => /^[0-9a-f]{32}$/.test(session.id) && Number.isFinite(session.issued_at_ms))
     .map((session) => ({ session, time: session.issued_at_ms }))
     .sort(
       (left, right) =>
@@ -111,7 +111,7 @@ export class CloudAccount {
     const session = this.session;
     if (!session?.user) throw failure(401);
     if (!session.csrf_token) throw failure(403);
-    const device = browserSessions(session.devices, Date.now()).find(entry => entry.id === id);
+    const device = browserSessions(session.devices).find(entry => entry.id === id);
     if (!device) throw failure(404);
     if (device.current || this.#challenge || this.#ending) throw failure(409);
     this.#reading = null;
@@ -211,12 +211,7 @@ export class CloudAccount {
       this.#challenge = {path:path.replace(/\/2fa$/,""), target, token:payload.temp_token, masked:payload.user_email_masked, expires:Date.now()+300000};
       return;
     }
-    if (!payload?.csrf_token || !Array.isArray(payload.environments) || !Array.isArray(payload.devices) || !Number.isFinite(payload.expires_at_ms)) throw failure(502);
-    // A late response or an ahead-of-server clock would otherwise schedule a zero-delay reload.
-    if (payload.expires_at_ms <= Date.now()) {
-      this.forget();
-      throw failure(401);
-    }
+    if (!payload?.csrf_token || !Array.isArray(payload.environments) || !Array.isArray(payload.devices)) throw failure(502);
     if (this.session?.csrf_token !== payload.csrf_token || body) {
       this.#challenge = null;
       this.#hostPoll = null;

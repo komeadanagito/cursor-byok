@@ -1,0 +1,20 @@
+{
+  "name": "@queryone/mobile",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:web": "VITE_MOBILE=1 npm --prefix ../remote-web run build",
+    "sync:android": "node scripts/sync-android.mjs",
+    "test:android": "cd android && ./gradlew testDebugUnitTest",
+    "build:apk": "npm run sync:android && cd android && ./gradlew assembleDebug"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.4.3",
+    "@capacitor/core": "^7.4.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.4.3",
+    "typescript": "^5.8.2"
+  }
+}

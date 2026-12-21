@@ -30,7 +30,9 @@ import {
   pollApproval,
   RemoteLink,
   type ApprovalTicket,
+  type ConnectionTarget,
 } from "~/transport/link";
+import { setThreadOnScreen } from "~/transport/runtime";
 
 export type GroupBy = "project" | "status" | "date";
 export type GateState = "connecting" | "ready" | "waiting" | "denied" | "limited" | "expired" | "unpaired";
@@ -127,6 +129,8 @@ function readGroupBy(): GroupBy {
 }
 
 let activeLink: RemoteLink | null = null;
+let activeTarget: ConnectionTarget = { mode: "window" };
+let pendingInitialSessionId: string | null = null;
 let approvalTimer: number | null = null;
 let approvalSeq = 0;
 let toastSeq = 0;
@@ -138,6 +142,24 @@ function clearApprovalPoll() {
   if (approvalTimer !== null) {
     window.clearTimeout(approvalTimer);
     approvalTimer = null;
+  }
+}
+
+export function activeConnectionTarget(): ConnectionTarget {
+  return activeTarget;
+}
+
+export function activeDeviceToken(): string | null {
+  return activeLink?.token || null;
+}
+
+function reportActiveThread(place: ActivePlace | null) {
+  if (activeTarget.mode !== "mobile") return;
+  if (place?.kind === "session") {
+    const encoded = encodeURIComponent(place.session);
+    setThreadOnScreen(`/m/${activeTarget.machineId}/s/${encoded}`);
+  } else {
+    setThreadOnScreen(null);
   }
 }
 
@@ -191,7 +213,8 @@ interface RemoteStoreState {
   toasts: ToastNotice[];
 
   // Lifecycle & actions
-  boot: () => Promise<void>;
+  boot: (target?: ConnectionTarget, preferredSessionId?: string) => Promise<void>;
+  disconnect: () => void;
   cancelApproval: () => Promise<void>;
   reconnect: () => void;
   unpair: () => void;
@@ -402,11 +425,25 @@ export const useRemoteStore = create<RemoteStoreState>((set, get) => {
       });
     },
 
-    boot: async () => {
+    boot: async (target = { mode: "window" }, preferredSessionId) => {
       clearApprovalPoll();
       activeLink?.destroy();
       activeLink = null;
-      set({ gate: "connecting", approvalTicket: null, online: false, slow: false });
+      activeTarget = target;
+      pendingInitialSessionId = preferredSessionId ?? null;
+      setThreadOnScreen(null);
+      threadCache.clear();
+      set({
+        gate: "connecting",
+        approvalTicket: null,
+        online: false,
+        slow: false,
+        overview: null,
+        place: null,
+        chat: null,
+        rows: [],
+        loadingThread: false,
+      });
 
       const flushPendingChats = () => {
         chatFlushRaf = null;
@@ -509,57 +546,74 @@ export const useRemoteStore = create<RemoteStoreState>((set, get) => {
         }
         pendingChatPayloads = [];
         set({ approvalTicket: null });
-        const link = new RemoteLink(id, token, {
-          onOpen: () => {
-            set({ gate: "ready", online: true, slow: false });
-            tellActivePlace();
-          },
-          onClose: () => {
-            set({ online: false, slow: false });
-          },
-          onSlow: (slow) => set({ slow }),
-          onUnpaired: () => {
-            threadCache.clear();
-            set({
-              gate: "unpaired",
-              online: false,
-              overview: null,
-              place: null,
-              chat: null,
-              rows: [],
-              loadingThread: false,
-            });
-          },
-          onMessage: (raw) => {
-            const type = String(raw.type ?? "");
-            if (type === "computer") {
-              set({ computerName: String(raw.name ?? "") });
-              return;
-            }
-            if (type === "overview") {
-              const overview = raw as unknown as OverviewPayload;
-              const prevPlace = get().place;
-              set({ overview, gate: "ready" });
-              // Auto-select the first available thread on initial load (matches T3 Code desktop feel)
-              if (!prevPlace && overview.workspaces.length > 0) {
-                const firstChat = overview.workspaces.flatMap((w) => w.chats)[0];
-                if (firstChat) {
-                  get().selectSession(firstChat.id);
-                }
+        const link = new RemoteLink(
+          id,
+          token,
+          {
+            onOpen: () => {
+              set({ gate: "ready", online: true, slow: false });
+              tellActivePlace();
+            },
+            onClose: () => {
+              set({ online: false, slow: false });
+            },
+            onSlow: (slow) => set({ slow }),
+            onUnpaired: () => {
+              threadCache.clear();
+              setThreadOnScreen(null);
+              set({
+                gate: "unpaired",
+                online: false,
+                overview: null,
+                place: null,
+                chat: null,
+                rows: [],
+                loadingThread: false,
+              });
+            },
+            onMessage: (raw) => {
+              const type = String(raw.type ?? "");
+              if (type === "computer") {
+                set({ computerName: String(raw.name ?? "") });
+                return;
               }
-              return;
-            }
-            if (type === "chat") {
-              enqueueChat(raw as unknown as ChatPayload);
-            }
+              if (type === "overview") {
+                const overview = raw as unknown as OverviewPayload;
+                const prevPlace = get().place;
+                set({ overview, gate: "ready" });
+                if (pendingInitialSessionId) {
+                  const wanted = pendingInitialSessionId;
+                  const exists = overview.workspaces.some((w) =>
+                    w.chats.some((c) => c.id === wanted),
+                  );
+                  if (exists) {
+                    pendingInitialSessionId = null;
+                    get().selectSession(wanted);
+                    return;
+                  }
+                }
+                // Auto-select the first available thread on initial load (matches T3 Code desktop feel)
+                if (!prevPlace && overview.workspaces.length > 0) {
+                  const firstChat = overview.workspaces.flatMap((w) => w.chats)[0];
+                  if (firstChat) {
+                    get().selectSession(firstChat.id);
+                  }
+                }
+                return;
+              }
+              if (type === "chat") {
+                enqueueChat(raw as unknown as ChatPayload);
+              }
+            },
           },
-        });
+          target,
+        );
 
         activeLink = link;
         link.connect();
       };
 
-      const result = await pairBrowser();
+      const result = await pairBrowser(target);
       if (result.status === "paired") {
         connectWithToken(result.id, result.token);
         return;
@@ -570,7 +624,7 @@ export const useRemoteStore = create<RemoteStoreState>((set, get) => {
         const scheduleNext = (id: string, ticket: ApprovalTicket) => {
           approvalTimer = window.setTimeout(async () => {
             if (seq !== approvalSeq) return;
-            const polled = await pollApproval(id, ticket);
+            const polled = await pollApproval(id, ticket, target);
             if (seq !== approvalSeq) return;
             if (polled.status === "paired") {
               connectWithToken(polled.id, polled.token);
@@ -589,10 +643,32 @@ export const useRemoteStore = create<RemoteStoreState>((set, get) => {
       set({ gate: result.status, approvalTicket: null });
     },
 
+    disconnect: () => {
+      clearApprovalPoll();
+      activeLink?.destroy();
+      activeLink = null;
+      pendingInitialSessionId = null;
+      setThreadOnScreen(null);
+      threadCache.clear();
+      set({
+        gate: "connecting",
+        approvalTicket: null,
+        online: false,
+        slow: false,
+        overview: null,
+        place: null,
+        chat: null,
+        rows: [],
+        loadingThread: false,
+        diffPanelOpen: false,
+        mobileSidebarOpen: false,
+      });
+    },
+
     cancelApproval: async () => {
       const ticket = get().approvalTicket;
       clearApprovalPoll();
-      await cancelPendingApproval(browserId(), ticket);
+      await cancelPendingApproval(browserId(window.location, activeTarget), ticket, activeTarget);
       set({ gate: "unpaired", approvalTicket: null });
     },
 
@@ -600,7 +676,7 @@ export const useRemoteStore = create<RemoteStoreState>((set, get) => {
       if (activeLink) {
         activeLink.connect();
       } else {
-        void get().boot();
+        void get().boot(activeTarget);
       }
     },
 
@@ -654,6 +730,7 @@ export const useRemoteStore = create<RemoteStoreState>((set, get) => {
         gitDiffText: "",
         mobileSidebarOpen: false,
       });
+      reportActiveThread(nextPlace);
       tellActivePlace();
       if (get().diffPanelOpen) {
         void get().refreshGit();
@@ -694,6 +771,7 @@ export const useRemoteStore = create<RemoteStoreState>((set, get) => {
         gitDiffText: "",
         mobileSidebarOpen: false,
       });
+      reportActiveThread(nextPlace);
       tellActivePlace();
     },
 

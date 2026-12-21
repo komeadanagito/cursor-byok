@@ -65,12 +65,11 @@ async fn only_verified_sessions_of_the_same_account_are_listed_and_no_credential
     assert_eq!(second.data["devices"][0]["current"], true);
     assert_eq!(other.data["devices"].as_array().unwrap().len(), 1);
     for (row, browser) in rows.iter().zip([&first, &second]) {
-        assert_eq!(row.as_object().unwrap().len(), 5);
-        assert_eq!(row["expires_at_ms"], browser.data["expires_at_ms"]);
-        assert_eq!(
-            row["expires_at_ms"].as_u64().unwrap() - row["issued_at_ms"].as_u64().unwrap(),
-            900_000
-        );
+        assert_eq!(row.as_object().unwrap().len(), 6);
+        assert_eq!(row["kind"], "browser");
+        assert_eq!(row["platform"], "web");
+        assert!(row["issued_at_ms"].as_i64().unwrap() > 0);
+        assert!(row.get("expires_at_ms").is_none());
         let id = current_id(browser);
         assert_eq!(id.len(), 32);
         assert!(id

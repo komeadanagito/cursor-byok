@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 
 import { AgentIcon } from "~/components/brand/AgentIcon";
+import { MobileHeaderMenu } from "~/components/mobile/MobileHeaderMenu";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { getCopy } from "~/lib/i18n";
@@ -72,7 +73,7 @@ export function WorkspaceHeader() {
   return (
     <header
       className={cn(
-        "surface-glass sticky top-0 z-30 flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center justify-between gap-3 border-b border-border/75 px-(--workspace-gutter-start)",
+        "surface-glass sticky top-0 z-30 flex min-h-[var(--workspace-topbar-height)] shrink-0 items-center justify-between gap-3 border-b border-border/75 px-(--workspace-gutter-start) pt-[env(safe-area-inset-top)]",
         desktopEmbed && !sidebarOpen && "md:pl-[104px]",
       )}
     >
@@ -213,6 +214,8 @@ export function WorkspaceHeader() {
         >
           <SearchIcon className="size-4" />
         </Button>
+
+        <MobileHeaderMenu canHandoff={canHandoff} />
       </div>
     </header>
   );

@@ -20,7 +20,7 @@ import { projectAgents, workspaceOfSession } from "~/lib/protocol";
 import type { ThemePreference } from "~/lib/theme";
 import { cn } from "~/lib/utils";
 import { isDesktopEmbed, resolveUrl } from "~/transport/link";
-import { useRemoteStore } from "~/transport/store";
+import { activeConnectionTarget, activeDeviceToken, useRemoteStore } from "~/transport/store";
 
 export function AddProjectDialog() {
   const open = useRemoteStore((s) => s.addProjectOpen);
@@ -325,8 +325,16 @@ export function FilePreviewDialog() {
         }
       }
 
-      const url = resolveUrl(`api/file?path=${encodeURIComponent(path)}`);
-      const resp = await fetch(url, { signal: ctrl.signal });
+      const url = resolveUrl(
+        `api/file?path=${encodeURIComponent(path)}`,
+        window.location,
+        activeConnectionTarget(),
+      );
+      const token = activeDeviceToken();
+      const resp = await fetch(url, {
+        signal: ctrl.signal,
+        headers: token ? { authorization: `Bearer ${token}` } : undefined,
+      });
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const ct = resp.headers.get("content-type") || "";
       if (ct.startsWith("image/")) {

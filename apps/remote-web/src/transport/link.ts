@@ -1,6 +1,7 @@
-//! Handles browser pairing (`api/pair`), relay-safe URL resolution, and WebSocket keepalive + reconnect.
+//! Handles browser and mobile pairing (`api/pair`), relay-safe URL resolution, 4403 revocation, and WS keepalive.
 import type { CommandReply } from "~/lib/protocol";
 import { deviceName } from "~/lib/utils";
+import { secureGet, secureRemove, secureSet } from "~/transport/runtime";
 
 const RETRY_MIN_MS = 1_000;
 const RETRY_MAX_MS = 15_000;
@@ -14,6 +15,16 @@ export const KEEPALIVE_REQUEST = "overview";
 const TOKEN_STORAGE_PREFIX = "cursor-byok-remote-token:";
 const APPROVAL_STORAGE_PREFIX = "queryone:approval:";
 const DEVICE_ID_KEY = "cursor-byok-remote-device-id";
+
+export type ConnectionTarget =
+  | { mode: "window" }
+  | {
+      mode: "mobile";
+      relayUrl: string;
+      machineId: string;
+      pairingCode?: string;
+      accountBearer?: string;
+    };
 
 const COMMAND_REPLY_TYPES = new Set([
   "done",
@@ -43,11 +54,33 @@ export function baseHref(loc: Pick<Location, "href"> = window.location): string 
   return url.toString();
 }
 
-export function resolveUrl(relative: string, loc: Pick<Location, "href"> = window.location): string {
-  return new URL(relative, baseHref(loc)).toString();
+export function targetBaseHref(
+  target: ConnectionTarget = { mode: "window" },
+  loc: Pick<Location, "href"> = window.location,
+): string {
+  if (target.mode === "mobile") {
+    const cleanOrigin = target.relayUrl.replace(/\/+$/, "");
+    return `${cleanOrigin}/mobile/m/${target.machineId}/`;
+  }
+  return baseHref(loc);
 }
 
-export function browserId(loc: Pick<Location, "host" | "pathname"> = window.location): string {
+export function resolveUrl(
+  relative: string,
+  loc: Pick<Location, "href"> = window.location,
+  target: ConnectionTarget = { mode: "window" },
+): string {
+  return new URL(relative, targetBaseHref(target, loc)).toString();
+}
+
+export function browserId(
+  loc: Pick<Location, "host" | "pathname"> = window.location,
+  target: ConnectionTarget = { mode: "window" },
+): string {
+  if (target.mode === "mobile") {
+    const host = new URL(target.relayUrl).host;
+    return `${host}/m/${target.machineId}`;
+  }
   const path = (loc.pathname || "/").replace(/\/+$/, "");
   return path ? loc.host + path : loc.host;
 }
@@ -69,7 +102,7 @@ export function pickDesktopProjectFolder(onPicked: (path: string) => void): bool
   return true;
 }
 
-function getOrCreateDeviceId(): string {
+export function getOrCreateDeviceId(): string {
   try {
     const existing = localStorage.getItem(DEVICE_ID_KEY);
     if (existing) return existing;
@@ -92,12 +125,26 @@ export function readStoredToken(id: string): string | null {
   }
 }
 
+export async function readStoredTokenAsync(id: string): Promise<string | null> {
+  const sync = readStoredToken(id);
+  if (sync) return sync;
+  const restored = await secureGet(TOKEN_STORAGE_PREFIX + id);
+  if (restored) {
+    try {
+      localStorage.setItem(TOKEN_STORAGE_PREFIX + id, restored);
+    } catch {
+      // Ignore storage errors.
+    }
+  }
+  return restored;
+}
+
 export function writeStoredToken(id: string, token: string | null) {
-  try {
-    if (token) localStorage.setItem(TOKEN_STORAGE_PREFIX + id, token);
-    else localStorage.removeItem(TOKEN_STORAGE_PREFIX + id);
-  } catch {
-    // Ignore storage errors in private browsing.
+  const key = TOKEN_STORAGE_PREFIX + id;
+  if (token) {
+    void secureSet(key, token);
+  } else {
+    void secureRemove(key);
   }
 }
 
@@ -144,32 +191,44 @@ function writePendingApproval(id: string, ticket: ApprovalTicket | null) {
   }
 }
 
-async function postPair(payload: Record<string, unknown>): Promise<Response | null> {
-  return fetch(resolveUrl("api/pair"), {
+async function postPair(
+  payload: Record<string, unknown>,
+  target: ConnectionTarget,
+): Promise<Response | null> {
+  const headers: Record<string, string> = { "content-type": "application/json" };
+  if (target.mode === "mobile" && target.accountBearer) {
+    headers.authorization = `Bearer ${target.accountBearer}`;
+  }
+  return fetch(resolveUrl("api/pair", window.location, target), {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers,
     body: JSON.stringify(payload),
     cache: "no-store",
   }).catch(() => null);
 }
 
-/** Exchanges the `#code` hash, resumes a pending desktop approval, or requests a new approval ticket. */
-export async function pairBrowser(): Promise<PairResult> {
-  const id = browserId();
-  if (isDesktopEmbed()) {
+/** Exchanges a pairing code, resumes a pending desktop approval, or requests a new approval ticket. */
+export async function pairBrowser(
+  target: ConnectionTarget = { mode: "window" },
+): Promise<PairResult> {
+  const id = browserId(window.location, target);
+  if (target.mode === "window" && isDesktopEmbed()) {
     return { status: "paired", token: "", id };
   }
-  const code = window.location.hash.slice(1);
+  const code =
+    target.mode === "mobile" ? (target.pairingCode ?? "") : window.location.hash.slice(1);
   const device = getOrCreateDeviceId();
   const name = deviceName(navigator.userAgent);
 
   if (code) {
-    try {
-      window.history.replaceState(null, "", window.location.pathname + window.location.search);
-    } catch {
-      // Ignore history restrictions.
+    if (target.mode === "window") {
+      try {
+        window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      } catch {
+        // Ignore history restrictions.
+      }
     }
-    const resp = await postPair({ code, name, device });
+    const resp = await postPair({ code, name, device }, target);
     if (resp?.ok) {
       const data = (await resp.json().catch(() => null)) as { token?: string } | null;
       if (data?.token) {
@@ -178,12 +237,12 @@ export async function pairBrowser(): Promise<PairResult> {
         return { status: "paired", token: data.token, id };
       }
     }
-    const existing = readStoredToken(id);
+    const existing = await readStoredTokenAsync(id);
     if (existing) return { status: "paired", token: existing, id };
     return { status: "expired" };
   }
 
-  const existing = readStoredToken(id);
+  const existing = await readStoredTokenAsync(id);
   if (existing) {
     return { status: "paired", token: existing, id };
   }
@@ -193,10 +252,10 @@ export async function pairBrowser(): Promise<PairResult> {
     return { status: "waiting", ticket: pending, id };
   }
 
-  const resp = await postPair({ code: "", name, device });
+  const resp = await postPair({ code: "", name, device }, target);
   if (!resp) return { status: "unpaired" };
   if (resp.status === 429) return { status: "limited" };
-  if (resp.status === 403) return { status: "denied" };
+  if (resp.status === 403 || resp.status === 401) return { status: "denied" };
   if (resp.status === 202) {
     const data = (await resp.json().catch(() => null)) as Partial<ApprovalTicket> | null;
     if (
@@ -226,12 +285,16 @@ export async function pairBrowser(): Promise<PairResult> {
 }
 
 /** Polls desktop approval status for a pending `api/pair` claim. */
-export async function pollApproval(id: string, ticket: ApprovalTicket): Promise<PairResult> {
+export async function pollApproval(
+  id: string,
+  ticket: ApprovalTicket,
+  target: ConnectionTarget = { mode: "window" },
+): Promise<PairResult> {
   if (ticket.expires_at_ms <= Date.now()) {
     writePendingApproval(id, null);
     return { status: "expired" };
   }
-  const resp = await postPair({ claim: ticket.claim });
+  const resp = await postPair({ claim: ticket.claim }, target);
   if (!resp || resp.status >= 500) {
     return { status: "waiting", ticket, id };
   }
@@ -250,10 +313,14 @@ export async function pollApproval(id: string, ticket: ApprovalTicket): Promise<
 }
 
 /** Cancels a pending desktop approval claim and clears local state. */
-export async function cancelApproval(id: string, ticket: ApprovalTicket | null): Promise<void> {
+export async function cancelApproval(
+  id: string,
+  ticket: ApprovalTicket | null,
+  target: ConnectionTarget = { mode: "window" },
+): Promise<void> {
   writePendingApproval(id, null);
   if (ticket?.claim) {
-    await postPair({ claim: ticket.claim, cancel: true });
+    await postPair({ claim: ticket.claim, cancel: true }, target);
   }
 }
 
@@ -265,6 +332,9 @@ export interface RemoteLinkCallbacks {
   onMessage: (msg: Record<string, unknown>) => void;
 }
 
+/** Close code sent by queryone-remote-relay when a host was permanently unlinked or revoked. */
+export const WS_CLOSE_UNLINKED = 4403;
+
 export class RemoteLink {
   private socket: WebSocket | null = null;
   private waiting: ((reply: CommandReply) => void)[] = [];
@@ -275,14 +345,21 @@ export class RemoteLink {
   private retryMs = RETRY_MIN_MS;
   private slow = false;
   private closed = false;
-  private token: string;
-  private id: string;
+  readonly token: string;
+  readonly id: string;
+  readonly target: ConnectionTarget;
   private cb: RemoteLinkCallbacks;
 
-  constructor(id: string, token: string, cb: RemoteLinkCallbacks) {
+  constructor(
+    id: string,
+    token: string,
+    cb: RemoteLinkCallbacks,
+    target: ConnectionTarget = { mode: "window" },
+  ) {
     this.id = id;
     this.token = token;
     this.cb = cb;
+    this.target = target;
     window.addEventListener("online", this.handleWake);
     window.addEventListener("focus", this.handleWake);
     document.addEventListener("visibilitychange", this.handleVisibility);
@@ -308,7 +385,7 @@ export class RemoteLink {
     this.clearTimers();
     this.refusePending();
 
-    const wsUrl = new URL("ws", baseHref());
+    const wsUrl = new URL("ws", targetBaseHref(this.target));
     wsUrl.protocol = wsUrl.protocol.replace("http", "ws");
     const prev = this.socket;
     const ws = new WebSocket(wsUrl.toString());
@@ -317,7 +394,7 @@ export class RemoteLink {
 
     ws.onopen = () => {
       if (this.socket !== ws) return;
-      if (!isDesktopEmbed()) {
+      if (this.target.mode === "mobile" || !isDesktopEmbed()) {
         ws.send(JSON.stringify({ token: this.token }));
       }
       this.markHeard();
@@ -334,8 +411,12 @@ export class RemoteLink {
       }
     };
 
-    ws.onclose = () => {
+    ws.onclose = (ev) => {
       if (this.socket !== ws) return;
+      if (ev.code === WS_CLOSE_UNLINKED) {
+        this.handleRevoked();
+        return;
+      }
       this.handleDrop();
     };
   }
@@ -374,6 +455,12 @@ export class RemoteLink {
     ws?.close();
   }
 
+  private handleRevoked() {
+    writeStoredToken(this.id, null);
+    this.destroy();
+    this.cb.onUnpaired();
+  }
+
   private handleMessage(msg: Record<string, unknown>) {
     this.retryMs = RETRY_MIN_MS;
     this.markHeard();
@@ -382,11 +469,7 @@ export class RemoteLink {
     if (type === "pong") return;
 
     if (type === "unpaired") {
-      writeStoredToken(this.id, null);
-      this.socket = null;
-      this.clearTimers();
-      this.refusePending();
-      this.cb.onUnpaired();
+      this.handleRevoked();
       return;
     }
 

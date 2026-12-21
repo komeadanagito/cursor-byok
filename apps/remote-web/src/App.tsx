@@ -1,10 +1,12 @@
-//! Main T3 Code workspace shell combining AppSidebar, WorkspaceHeader, ChatView, DiffPanel, and Overlays.
+//! Main workspace shell combining mobile directory/auth navigation and T3 Code workspace views.
 import { useEffect } from "react";
 
 import { ChatView } from "~/components/chat/ChatView";
 import { DiffPanel } from "~/components/diff/DiffPanel";
 import { AppSidebar } from "~/components/layout/AppSidebar";
 import { WorkspaceHeader } from "~/components/layout/WorkspaceHeader";
+import { MachineDirectory } from "~/components/mobile/MachineDirectory";
+import { RelayConnectScreen } from "~/components/mobile/RelayConnectScreen";
 import { CommandPalette } from "~/components/overlays/CommandPalette";
 import {
   AddProjectDialog,
@@ -14,7 +16,9 @@ import {
   SettingsDialog,
 } from "~/components/overlays/Dialogs";
 import { GateScreen, ToastHost } from "~/components/overlays/GateAndToasts";
+import { Spinner } from "~/components/ui/primitives";
 import { applyThemeToDom } from "~/lib/theme";
+import { useMobileStore } from "~/transport/mobileStore";
 import { useRemoteStore } from "~/transport/store";
 
 export function App() {
@@ -23,6 +27,10 @@ export function App() {
   const locale = useRemoteStore((s) => s.locale);
   const overview = useRemoteStore((s) => s.overview);
   const boot = useRemoteStore((s) => s.boot);
+
+  const mobileMode = useMobileStore((s) => s.mobileMode);
+  const mobileView = useMobileStore((s) => s.view);
+  const initMobile = useMobileStore((s) => s.initMobile);
 
   // Update tab title with waiting-for-approval badge count
   useEffect(() => {
@@ -34,10 +42,14 @@ export function App() {
     document.title = waiting > 0 ? `(${waiting}) QueryOne Remote` : "QueryOne Remote";
   }, [overview]);
 
-  // Boot WebSocket pairing & session on mount
+  // Boot either mobile directory flow or browser/desktop single-machine session on mount
   useEffect(() => {
     document.documentElement.lang = locale === "zh" ? "zh-CN" : "en";
-    void boot();
+    if (mobileMode) {
+      void initMobile((target, sid) => void boot(target, sid));
+    } else {
+      void boot();
+    }
   }, []);
 
   // Follow OS color-scheme changes while in "auto" mode
@@ -78,6 +90,32 @@ export function App() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
+
+  if (mobileMode && mobileView === "loading") {
+    return (
+      <div className="flex h-dvh w-screen items-center justify-center bg-background text-foreground">
+        <Spinner />
+      </div>
+    );
+  }
+
+  if (mobileMode && mobileView === "connect") {
+    return (
+      <>
+        <RelayConnectScreen />
+        <ToastHost />
+      </>
+    );
+  }
+
+  if (mobileMode && mobileView === "directory") {
+    return (
+      <>
+        <MachineDirectory />
+        <ToastHost />
+      </>
+    );
+  }
 
   return (
     <div className="flex h-dvh w-screen overflow-hidden bg-background text-foreground">

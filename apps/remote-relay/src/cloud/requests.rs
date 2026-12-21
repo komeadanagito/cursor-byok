@@ -28,10 +28,14 @@ async fn list(
     headers: HeaderMap,
 ) -> Result<Json<Value>, Reject> {
     app.limits.check(peer.ip(), Action::Session)?;
-    let session = app.sessions.get(&headers).ok_or(Reject::UNAUTHORIZED)?;
+    let session = app
+        .sessions
+        .get(&headers)
+        .await
+        .ok_or(Reject::UNAUTHORIZED)?;
     let user = session.user.as_ref().ok_or(Reject::UNAUTHORIZED)?;
     let mut directory = app.directory.lock().await;
-    app.sessions.ensure_current(&session)?;
+    app.sessions.ensure_current(&session).await?;
     host_requests::list(&mut directory.db, app.identity.issuer(), user)
         .await
         .map(Json)
@@ -44,7 +48,7 @@ async fn decide(
     Path((id, action)): Path<(String, String)>,
     body: Result<Json<Decision>, JsonRejection>,
 ) -> Result<Json<Value>, Reject> {
-    let session = app.sessions.authorize(&headers)?;
+    let session = app.sessions.authorize(&headers).await?;
     let _mutation = session.pending.try_lock().map_err(|_| super::BUSY)?;
     let user = session.user.as_ref().ok_or(Reject::UNAUTHORIZED)?;
     app.limits.check(peer.ip(), Action::HostDecision)?;
@@ -65,7 +69,7 @@ async fn decide(
         }
     };
     let mut directory = app.directory.lock().await;
-    app.sessions.ensure_current(&session)?;
+    app.sessions.ensure_current(&session).await?;
     host_requests::decide(&mut directory.db, app.identity.issuer(), user, &id, key)
         .await
         .map(Json)

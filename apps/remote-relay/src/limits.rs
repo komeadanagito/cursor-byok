@@ -26,6 +26,8 @@ pub(crate) enum Action {
     File(String),
     Probe(String),
     Host,
+    MobilePush,
+    MobileEvents,
 }
 
 #[derive(Default)]
@@ -50,8 +52,12 @@ impl Limits {
             | Action::Recipient(_) => 20,
             Action::HostPoll => 240,
             Action::HostDecision => 60,
-            Action::Claim(_) | Action::Browser(_) | Action::OfflineBrowser | Action::Probe(_) => 60,
-            Action::File(_) | Action::Host | Action::Session => 120,
+            Action::Claim(_)
+            | Action::Browser(_)
+            | Action::OfflineBrowser
+            | Action::Probe(_)
+            | Action::MobileEvents => 60,
+            Action::File(_) | Action::Host | Action::Session | Action::MobilePush => 120,
         };
         let now = Instant::now();
         let mut window = self.0.lock();

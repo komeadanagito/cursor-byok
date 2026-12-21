@@ -97,6 +97,10 @@ mod tests {
                     Row {
                         phase,
                         updated_at_ms: NOW - age,
+                        thread_id: None,
+                        project_title: None,
+                        thread_title: None,
+                        agent: None,
                     },
                 )
             })
