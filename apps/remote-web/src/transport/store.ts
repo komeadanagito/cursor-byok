@@ -35,7 +35,15 @@ import {
 import { setThreadOnScreen } from "~/transport/runtime";
 
 export type GroupBy = "project" | "status" | "date";
-export type GateState = "connecting" | "ready" | "waiting" | "denied" | "limited" | "expired" | "unpaired";
+export type GateState =
+  | "connecting"
+  | "ready"
+  | "waiting"
+  | "denied"
+  | "limited"
+  | "expired"
+  | "relay_unsupported"
+  | "unpaired";
 
 export interface ToastNotice {
   id: number;

@@ -76,8 +76,13 @@ describe("mobile relay URL, QR link, and deep link parsing", () => {
     expect(normalizeRelayUrl("https://relay.example/subpath")).toBeNull();
   });
 
-  it("extracts relay origin, 32-hex machineId, and optional fragment or query code from QR links", () => {
+  it("extracts relay origin, machineId (m-prefixed or 32-hex), and optional code from QR links", () => {
     const id = "abcdef0123456789abcdef0123456789";
+    expect(parsePairingQrLink("https://remote.queryone.casa/m/me0427d3482414ab1/#secret123")).toEqual({
+      relayUrl: "https://remote.queryone.casa",
+      machineId: "me0427d3482414ab1",
+      code: "secret123",
+    });
     expect(parsePairingQrLink(`https://remote.queryone.casa/m/${id}/#secret123`)).toEqual({
       relayUrl: "https://remote.queryone.casa",
       machineId: id,
@@ -98,11 +103,11 @@ describe("mobile relay URL, QR link, and deep link parsing", () => {
       machineId: id,
       code: undefined,
     });
-    expect(parsePairingQrLink("https://remote.queryone.casa/m/not-32-hex/#abc")).toBeNull();
+    expect(parsePairingQrLink("https://remote.queryone.casa/m/bad/path/#abc")).toBeNull();
   });
 
   it("parses queryone:// notification deep links to machine and session", () => {
-    const id = "abcdef0123456789abcdef0123456789";
+    const id = "me0427d3482414ab1";
     expect(parseDeepLink(`queryone://m/${id}/s/thread%2042`)).toEqual({
       machineId: id,
       sessionId: "thread 42",

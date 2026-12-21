@@ -45,7 +45,9 @@ export function GateScreen() {
             ? copy.gate.limited
             : gate === "expired"
               ? copy.gate.expired
-              : copy.gate.unpaired;
+              : gate === "relay_unsupported"
+                ? copy.gate.relayUnsupported
+                : copy.gate.unpaired;
 
   return (
     <div className="flex h-full w-full items-center justify-center bg-background p-4 sm:p-6">

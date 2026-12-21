@@ -160,6 +160,7 @@ export type PairResult =
   | { status: "denied" }
   | { status: "limited" }
   | { status: "expired" }
+  | { status: "relay_unsupported" }
   | { status: "unpaired" };
 
 function readPendingApproval(id: string): ApprovalTicket | null {
@@ -239,6 +240,9 @@ export async function pairBrowser(
     }
     const existing = await readStoredTokenAsync(id);
     if (existing) return { status: "paired", token: existing, id };
+    if (target.mode === "mobile" && (!resp || resp.status === 404)) {
+      return { status: "relay_unsupported" };
+    }
     return { status: "expired" };
   }
 

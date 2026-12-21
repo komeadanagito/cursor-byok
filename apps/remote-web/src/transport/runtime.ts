@@ -222,9 +222,9 @@ export interface ParsedDeepLink {
 export function parseDeepLink(raw: string | null | undefined): ParsedDeepLink | null {
   if (!raw) return null;
   const trimmed = raw.trim();
-  const match = /(?:^queryone:\/\/|^\/?)m\/([0-9a-fA-F]{32})(?:\/s\/([^/?#]+))?/.exec(trimmed);
+  const match = /(?:^queryone:\/\/|^\/?)m\/([a-zA-Z0-9_-]{1,128})(?:\/s\/([^/?#]+))?/.exec(trimmed);
   if (!match) return null;
-  const machineId = match[1].toLowerCase();
+  const machineId = match[1];
   const sessionId = match[2] ? decodeURIComponent(match[2]) : undefined;
   return { machineId, sessionId };
 }

@@ -154,10 +154,13 @@ pub struct Qr {
 
 impl Qr {
     fn new(link: String) -> Result<Self> {
-        let svg = qrcode::QrCode::with_error_correction_level(&link, qrcode::EcLevel::L)
+        let svg = qrcode::QrCode::with_error_correction_level(&link, qrcode::EcLevel::M)
             .map_err(|error| Error::Config(format!("pairing link as a QR code: {error}")))?
             .render::<qrcode::render::svg::Color>()
-            .min_dimensions(240, 240)
+            .min_dimensions(320, 320)
+            .quiet_zone(true)
+            .dark_color(qrcode::render::svg::Color("#000000"))
+            .light_color(qrcode::render::svg::Color("#ffffff"))
             .build();
         Ok(Self { link, svg })
     }

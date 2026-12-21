@@ -63,11 +63,13 @@
 }
 
 .qrImage {
-  width: 210px;
-  height: 210px;
-  padding: 10px;
+  width: 256px;
+  height: 256px;
+  padding: 14px;
   border-radius: 14px;
   background: #ffffff;
+  image-rendering: crisp-edges;
+  image-rendering: pixelated;
   box-shadow: 0 4px 18px rgb(0 0 0 / 10%);
 }
 

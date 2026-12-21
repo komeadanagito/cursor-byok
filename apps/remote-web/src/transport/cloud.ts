@@ -123,7 +123,7 @@ function extractPairingCode(url: URL): string | undefined {
   return queryCode || undefined;
 }
 
-/** Parses a desktop QR pairing URL like `https://relay.example/m/<32hex>/#<code?>`. */
+/** Parses a desktop QR pairing URL like `https://relay.example/m/<machineId>/#<code?>`. */
 export function parsePairingQrLink(raw: string): ParsedPairingLink | null {
   const trimmed = raw.trim();
   let url: URL;
@@ -134,11 +134,12 @@ export function parsePairingQrLink(raw: string): ParsedPairingLink | null {
   }
   const relayUrl = normalizeRelayUrl(url.origin);
   if (!relayUrl) return null;
-  const match = /^\/m\/([0-9a-fA-F]{32})\/?$/.exec(url.pathname);
+  // Matches desktop remoteAccess.ts machine ID rule (supports both `m<16hex>` and 32-hex UUIDs).
+  const match = /^\/m\/([a-zA-Z0-9_-]{1,128})\/?$/.exec(url.pathname);
   if (!match) return null;
   return {
     relayUrl,
-    machineId: match[1].toLowerCase(),
+    machineId: match[1],
     code: extractPairingCode(url),
   };
 }

@@ -119,7 +119,6 @@
   "20e14248fd4fb981": "{label} must be an integer greater than 0",
   "217cfe7db1e3d10a": "Use system language",
   "21bd738e0d7191a7": "Loading…",
-  "22bd81a0f7a133d4": "Pair a phone",
   "22c6b4eb4caee6ae": "Proxy settings saved",
   "22d7895ea5fca72e": "By provider",
   "23280f4f003dd7fb": "Molten mode supports Canvas, built-in Browser, and multi-host agents; configure a reverse SSH tunnel below so remote hosts reach the local BYOK proxy.",

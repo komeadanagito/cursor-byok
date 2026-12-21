@@ -241,6 +241,9 @@ export function getCopy(locale: Locale) {
       denied: zh ? "访问请求已被电脑拒绝。" : "Access request was denied on the computer.",
       limited: zh ? "请求过于频繁，请稍后再试。" : "Too many approval requests. Please try again shortly.",
       expired: zh ? "配对链接或验证码已失效，请重新发起连接。" : "Pairing link or verification code expired. Try again.",
+      relayUnsupported: zh
+        ? "无法访问该中继的移动端接口（/mobile/m/）。请先将中继服务端（remote-relay）升级部署到最新版本，并确认电脑在线。"
+        : "This relay does not expose the mobile endpoint (/mobile/m/) yet, or is unreachable. Deploy the updated remote-relay server and keep the computer online.",
       unpaired: zh ? "当前浏览器尚未配对，请从远程控制台或桌面端链接打开。" : "This browser is not paired. Open from the relay dashboard or pairing link.",
       retry: zh ? "重新连接" : "Retry connection",
       cancelRequest: zh ? "取消申请" : "Cancel request",
