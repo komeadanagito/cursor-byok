@@ -150,7 +150,7 @@
       "refs": [
         {
           "file": "features/remote/WebTunnel.tsx",
-          "line": 168,
+          "line": 171,
           "column": 49
         }
       ]
@@ -500,8 +500,8 @@
       "refs": [
         {
           "file": "features/remote/AgentPage.tsx",
-          "line": 34,
-          "column": 63
+          "line": 82,
+          "column": 65
         },
         {
           "file": "features/remote/RemoteControlPage.tsx",
@@ -522,7 +522,7 @@
       "refs": [
         {
           "file": "features/remote/WebTunnel.tsx",
-          "line": 170,
+          "line": 173,
           "column": 43
         }
       ]
@@ -1424,7 +1424,7 @@
       "refs": [
         {
           "file": "features/remote/WebTunnel.tsx",
-          "line": 188,
+          "line": 191,
           "column": 27
         }
       ]
@@ -1687,6 +1687,18 @@
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
           "line": 174,
           "column": 17
+        }
+      ]
+    },
+    "20cc23f01ce22e99": {
+      "source": "刷新二维码",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/AgentPage.tsx",
+          "line": 107,
+          "column": 73
         }
       ]
     },
@@ -2253,7 +2265,7 @@
         },
         {
           "file": "features/remote/WebTunnel.tsx",
-          "line": 208,
+          "line": 211,
           "column": 70
         },
         {
@@ -2363,7 +2375,7 @@
       "refs": [
         {
           "file": "features/remote/WebTunnel.tsx",
-          "line": 193,
+          "line": 196,
           "column": 58
         }
       ]
@@ -3278,6 +3290,18 @@
         }
       ]
     },
+    "3df431a3dab99b5c": {
+      "source": "用手机 App 扫码即可连接",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/AgentPage.tsx",
+          "line": 121,
+          "column": 24
+        }
+      ]
+    },
     "3e71196ff3210479": {
       "source": "扫码配对",
       "kind": "text",
@@ -3311,7 +3335,7 @@
       "refs": [
         {
           "file": "features/remote/WebTunnel.tsx",
-          "line": 215,
+          "line": 218,
           "column": 21
         }
       ]
@@ -3388,6 +3412,11 @@
           "file": "features/plugins/PluginResourcePanels.tsx",
           "line": 499,
           "column": 82
+        },
+        {
+          "file": "features/remote/AgentPage.tsx",
+          "line": 102,
+          "column": 19
         }
       ]
     },
@@ -4073,6 +4102,18 @@
         }
       ]
     },
+    "4d8b707e2a6b054c": {
+      "source": "前往手机遥控设置",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/AgentPage.tsx",
+          "line": 105,
+          "column": 33
+        }
+      ]
+    },
     "4d99c976beb8827e": {
       "source": "可用",
       "kind": "text",
@@ -4229,7 +4270,7 @@
       "refs": [
         {
           "file": "features/remote/WebTunnel.tsx",
-          "line": 171,
+          "line": 174,
           "column": 11
         }
       ]
@@ -4527,7 +4568,7 @@
       "refs": [
         {
           "file": "features/remote/WebTunnel.tsx",
-          "line": 173,
+          "line": 176,
           "column": 57
         }
       ]
@@ -4554,12 +4595,12 @@
       "refs": [
         {
           "file": "features/remote/AgentPage.tsx",
-          "line": 35,
-          "column": 52
+          "line": 83,
+          "column": 54
         },
         {
           "file": "features/remote/WebTunnel.tsx",
-          "line": 184,
+          "line": 187,
           "column": 89
         }
       ]
@@ -4617,7 +4658,7 @@
       "refs": [
         {
           "file": "features/remote/WebTunnel.tsx",
-          "line": 213,
+          "line": 216,
           "column": 33
         }
       ]
@@ -4822,7 +4863,7 @@
       "refs": [
         {
           "file": "features/remote/WebTunnel.tsx",
-          "line": 179,
+          "line": 182,
           "column": 27
         }
       ]
@@ -5765,6 +5806,18 @@
         }
       ]
     },
+    "76dc15a4451c8ef6": {
+      "source": "请先在「手机遥控」开启遥控并连接中继账号，随后即可生成扫码配对二维码。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/AgentPage.tsx",
+          "line": 133,
+          "column": 14
+        }
+      ]
+    },
     "776beecffd52a339": {
       "source": "清理空间",
       "kind": "text",
@@ -5969,7 +6022,7 @@
         },
         {
           "file": "features/remote/WebTunnel.tsx",
-          "line": 210,
+          "line": 213,
           "column": 31
         }
       ]
@@ -6035,6 +6088,18 @@
         {
           "file": "features/settings/StorageSettingsCard.tsx",
           "line": 175,
+          "column": 16
+        }
+      ]
+    },
+    "7d38ce707ba6a41d": {
+      "source": "链接只能使用一次，持有者可直接操作这台电脑上的代理，请勿转发。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/AgentPage.tsx",
+          "line": 125,
           "column": 16
         }
       ]
@@ -6106,7 +6171,7 @@
       "refs": [
         {
           "file": "features/remote/WebTunnel.tsx",
-          "line": 185,
+          "line": 188,
           "column": 91
         }
       ]
@@ -6220,7 +6285,7 @@
       "refs": [
         {
           "file": "features/remote/WebTunnel.tsx",
-          "line": 169,
+          "line": 172,
           "column": 48
         }
       ]
@@ -6772,7 +6837,7 @@
       "refs": [
         {
           "file": "features/remote/WebTunnel.tsx",
-          "line": 213,
+          "line": 216,
           "column": 21
         }
       ]
@@ -6949,6 +7014,18 @@
           "file": "features/models/ModelWorkspace.tsx",
           "line": 471,
           "column": 87
+        }
+      ]
+    },
+    "90dbfd83f7f9a281": {
+      "source": "正在生成配对二维码…",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/AgentPage.tsx",
+          "line": 112,
+          "column": 41
         }
       ]
     },
@@ -8079,7 +8156,7 @@
       "refs": [
         {
           "file": "features/remote/WebTunnel.tsx",
-          "line": 192,
+          "line": 195,
           "column": 45
         },
         {
@@ -8269,7 +8346,7 @@
       "refs": [
         {
           "file": "features/remote/AgentPage.tsx",
-          "line": 23,
+          "line": 36,
           "column": 27
         }
       ]
@@ -8990,7 +9067,7 @@
       "refs": [
         {
           "file": "features/remote/WebTunnel.tsx",
-          "line": 204,
+          "line": 207,
           "column": 69
         }
       ]
@@ -9113,6 +9190,28 @@
           "file": "features/settings/ProxySettingsCard.tsx",
           "line": 71,
           "column": 48
+        }
+      ]
+    },
+    "b9c9e79c8300d505": {
+      "source": "手机扫码配对",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/AgentPage.tsx",
+          "line": 88,
+          "column": 16
+        },
+        {
+          "file": "features/remote/AgentPage.tsx",
+          "line": 89,
+          "column": 21
+        },
+        {
+          "file": "features/remote/AgentPage.tsx",
+          "line": 101,
+          "column": 14
         }
       ]
     },
@@ -9531,7 +9630,7 @@
       "refs": [
         {
           "file": "features/remote/AgentPage.tsx",
-          "line": 37,
+          "line": 95,
           "column": 61
         }
       ]
@@ -9801,7 +9900,7 @@
       "refs": [
         {
           "file": "features/remote/WebTunnel.tsx",
-          "line": 185,
+          "line": 188,
           "column": 103
         }
       ]
@@ -9823,6 +9922,11 @@
       "kind": "text",
       "placeholders": [],
       "refs": [
+        {
+          "file": "features/remote/AgentPage.tsx",
+          "line": 128,
+          "column": 59
+        },
         {
           "file": "features/remote/AuthorizedClients.tsx",
           "line": 28,
@@ -10243,7 +10347,7 @@
       "refs": [
         {
           "file": "features/remote/WebTunnel.tsx",
-          "line": 210,
+          "line": 213,
           "column": 43
         }
       ]
@@ -10621,12 +10725,12 @@
       "refs": [
         {
           "file": "features/remote/WebTunnel.tsx",
-          "line": 197,
+          "line": 200,
           "column": 21
         },
         {
           "file": "features/remote/WebTunnel.tsx",
-          "line": 198,
+          "line": 201,
           "column": 45
         }
       ]
@@ -11596,7 +11700,7 @@
       "refs": [
         {
           "file": "features/remote/WebTunnel.tsx",
-          "line": 215,
+          "line": 218,
           "column": 33
         }
       ]
@@ -11834,7 +11938,7 @@
       "refs": [
         {
           "file": "features/remote/WebTunnel.tsx",
-          "line": 167,
+          "line": 170,
           "column": 26
         }
       ]
@@ -12129,6 +12233,11 @@
       "kind": "text",
       "placeholders": [],
       "refs": [
+        {
+          "file": "features/remote/AgentPage.tsx",
+          "line": 118,
+          "column": 20
+        },
         {
           "file": "features/remote/AuthorizedClients.tsx",
           "line": 18,

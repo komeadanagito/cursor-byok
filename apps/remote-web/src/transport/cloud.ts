@@ -81,7 +81,20 @@ export class MobileRelayError extends Error {
   }
 }
 
-/** Validates an HTTPS origin (or loopback HTTP for local development) with no path or query. */
+function isPrivateLanHost(hostname: string): boolean {
+  if (hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]") return true;
+  if (hostname.endsWith(".local")) return true;
+  if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(hostname)) return true;
+  if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(hostname)) return true;
+  const m172 = /^172\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(hostname);
+  if (m172) {
+    const second = Number(m172[1]);
+    if (second >= 16 && second <= 31) return true;
+  }
+  return false;
+}
+
+/** Validates an HTTPS origin (or loopback/LAN HTTP for self-hosted testing) with no path or query. */
 export function normalizeRelayUrl(raw: string): string | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
@@ -91,12 +104,23 @@ export function normalizeRelayUrl(raw: string): string | null {
   } catch {
     return null;
   }
-  const loopback =
-    url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]";
-  if (url.protocol !== "https:" && !(url.protocol === "http:" && loopback)) return null;
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && isPrivateLanHost(url.hostname))) {
+    return null;
+  }
   if (url.username || url.password || url.search || url.hash) return null;
   if (url.pathname && url.pathname !== "/") return null;
   return url.origin;
+}
+
+function extractPairingCode(url: URL): string | undefined {
+  const rawHash = url.hash.replace(/^#/, "").trim();
+  if (rawHash) {
+    const pairMatch = /^(?:pair|code)=(.+)$/i.exec(rawHash);
+    const value = (pairMatch ? pairMatch[1] : rawHash).trim();
+    if (value) return decodeURIComponent(value);
+  }
+  const queryCode = url.searchParams.get("code")?.trim() || url.searchParams.get("pair")?.trim();
+  return queryCode || undefined;
 }
 
 /** Parses a desktop QR pairing URL like `https://relay.example/m/<32hex>/#<code?>`. */
@@ -112,11 +136,10 @@ export function parsePairingQrLink(raw: string): ParsedPairingLink | null {
   if (!relayUrl) return null;
   const match = /^\/m\/([0-9a-fA-F]{32})\/?$/.exec(url.pathname);
   if (!match) return null;
-  const code = url.hash.replace(/^#/, "").trim() || undefined;
   return {
     relayUrl,
     machineId: match[1].toLowerCase(),
-    code,
+    code: extractPairingCode(url),
   };
 }
 

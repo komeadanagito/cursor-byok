@@ -248,7 +248,7 @@ function SidebarContent({ onCollapse }: { onCollapse?: () => void }) {
       <div
         className={cn(
           "flex h-[var(--workspace-topbar-height)] shrink-0 items-center justify-between gap-2 px-3",
-          desktopEmbed && "md:pl-[96px]",
+          desktopEmbed && "md:pl-[132px]",
         )}
       >
         <div className="flex min-w-0 items-center gap-2">

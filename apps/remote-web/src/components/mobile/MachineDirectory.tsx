@@ -139,16 +139,16 @@ export function MachineDirectory() {
   const isAndroid = nativePlatform() === "android";
 
   return (
-    <div className="flex h-dvh w-screen flex-col overflow-hidden bg-background text-foreground">
+    <div className="flex h-full w-full flex-col overflow-hidden bg-background text-foreground">
       {/* Top Bar */}
-      <header className="surface-glass flex shrink-0 items-center justify-between gap-2 border-b border-border/75 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3">
+      <header className="surface-glass flex shrink-0 items-center justify-between gap-2 border-b border-border/75 px-3 pt-[max(0.625rem,env(safe-area-inset-top))] pb-2.5 sm:px-5 sm:pb-3">
         <div className="min-w-0">
           <QueryOneWordmark suffix="remote" />
           {session?.user?.email ? (
             <div className="truncate text-[11px] text-muted-foreground">{session.user.email}</div>
           ) : null}
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
           {hasNativeBridge() ? (
             <Button
               variant="ghost"
@@ -194,8 +194,8 @@ export function MachineDirectory() {
         </div>
       </header>
 
-      <main className="min-h-0 flex-1 overflow-y-auto px-4 py-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
-        <div className="mx-auto max-w-lg space-y-5">
+      <main className="min-h-0 flex-1 overflow-y-auto px-3 py-3.5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:px-5 sm:py-4">
+        <div className="mx-auto w-full max-w-lg space-y-4 md:max-w-2xl md:space-y-5">
           {error ? (
             <div className="rounded-2xl border border-error/25 bg-error-surface px-3.5 py-2.5 text-xs text-error-foreground">
               {error}
@@ -391,7 +391,7 @@ export function MachineDirectory() {
                   </p>
                 </div>
               ) : (
-                <div className="space-y-2">
+                <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
                   {session?.environments.map((env) => (
                     <button
                       key={env.id}

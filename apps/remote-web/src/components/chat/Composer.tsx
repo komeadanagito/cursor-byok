@@ -96,7 +96,7 @@ function MenuPicker({
             variant="ghost"
             size="sm-pill"
             className={cn(
-              "q-capsule max-w-[190px] gap-1.5 text-xs font-medium text-foreground/90",
+              "q-capsule max-w-[44vw] gap-1.5 text-xs font-medium text-foreground/90 sm:max-w-[190px]",
               open && "border-input bg-card text-foreground",
             )}
           />
@@ -106,7 +106,7 @@ function MenuPicker({
         <span className="truncate">{currentLabel}</span>
         <ChevronDownIcon className="size-3 opacity-65" />
       </PopoverTrigger>
-      <PopoverPopup side="top" align="start" className="w-64">
+      <PopoverPopup side="top" align="start" className="w-[min(16rem,calc(100vw-1.5rem))]">
         {searchable ? (
           <div className="relative mb-1.5 px-1 pt-0.5">
             <SearchIcon className="pointer-events-none absolute top-3 left-3.5 size-3.5 text-muted-foreground" />
@@ -720,7 +720,11 @@ export function Composer() {
                           : copy.composer.worktree}
                       </span>
                     </PopoverTrigger>
-                    <PopoverPopup side="top" align="start" className="w-64 p-3">
+                    <PopoverPopup
+                      side="top"
+                      align="start"
+                      className="w-[min(16rem,calc(100vw-1.5rem))] p-3"
+                    >
                       <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-foreground">
                         <input
                           type="checkbox"

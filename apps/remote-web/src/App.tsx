@@ -93,7 +93,7 @@ export function App() {
 
   if (mobileMode && mobileView === "loading") {
     return (
-      <div className="flex h-dvh w-screen items-center justify-center bg-background text-foreground">
+      <div className="flex h-full w-full items-center justify-center bg-background text-foreground">
         <Spinner />
       </div>
     );
@@ -118,7 +118,7 @@ export function App() {
   }
 
   return (
-    <div className="flex h-dvh w-screen overflow-hidden bg-background text-foreground">
+    <div className="flex h-full w-full overflow-hidden bg-background text-foreground">
       {gate !== "ready" ? (
         <GateScreen />
       ) : (

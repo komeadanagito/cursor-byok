@@ -22,7 +22,7 @@
   --workspace-topbar-height: 52px;
   --workspace-titlebar-scroll-fade-height: 1.5rem;
   --chat-content-max-width: 46rem;
-  --workspace-gutter: 0.75rem;
+  --workspace-gutter: 0.625rem;
   --workspace-gutter-start: calc(env(safe-area-inset-left) + var(--workspace-gutter));
   --workspace-gutter-end: calc(env(safe-area-inset-right) + var(--workspace-gutter));
   --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
@@ -92,6 +92,12 @@
   --glass-rim: rgba(255, 255, 255, 0.9);
   --glass-shadow: 0 12px 34px -16px rgba(17, 24, 39, 0.18), 0 2px 6px rgba(17, 24, 39, 0.05);
   --glass-dialog-shadow: 0 28px 68px -22px rgba(15, 23, 42, 0.28), 0 4px 14px rgba(15, 23, 42, 0.08);
+}
+
+@media (min-width: 390px) {
+  :root {
+    --workspace-gutter: 0.75rem;
+  }
 }
 
 @media (min-width: 640px) {
@@ -512,13 +518,27 @@
   html,
   body,
   #root {
+    width: 100%;
     height: 100%;
-    height: 100dvh;
+    overflow: hidden;
     background-color: var(--background);
     color: var(--foreground);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    touch-action: pan-x pan-y;
+    overscroll-behavior: none;
+  }
+
+  button,
+  a,
+  input,
+  textarea,
+  select,
+  label {
+    touch-action: manipulation;
   }
 
   /* Quiet custom scrollbars */

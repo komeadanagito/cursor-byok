@@ -186,4 +186,12 @@ class AgentNotificationsTest {
     assertEquals("agent_activity", parsed?.get("t3_kind"))
     assertEquals("true", parsed?.get("active"))
   }
+
+  @Test
+  fun portraitQrScanIntentLocksOrientationToPortraitCaptureActivity() {
+    val intent = QueryOneNativePlugin.createPortraitScanIntent(context)
+    assertEquals(PortraitCaptureActivity::class.java.name, intent.component?.className)
+    assertTrue(intent.getBooleanExtra("SCAN_ORIENTATION_LOCKED", false))
+    assertEquals("QR_CODE", intent.getStringExtra("SCAN_FORMATS"))
+  }
 }

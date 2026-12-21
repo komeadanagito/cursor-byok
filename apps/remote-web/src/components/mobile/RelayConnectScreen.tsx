@@ -66,18 +66,18 @@ export function RelayConnectScreen() {
   };
 
   return (
-    <div className="flex h-dvh w-screen flex-col overflow-y-auto bg-background px-5 pt-[max(2.5rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))] text-foreground">
-      <div className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center gap-6">
+    <div className="flex h-full w-full flex-col overflow-y-auto bg-background px-4 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] text-foreground sm:px-6">
+      <div className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center gap-5 sm:max-w-md sm:gap-6">
         <div className="text-center">
           <div className="flex justify-center">
-            <QueryOneWordmark suffix="remote" className="text-[26px]" />
+            <QueryOneWordmark suffix="remote" className="text-[24px] sm:text-[26px]" />
           </div>
           <p className="mt-2 text-xs text-muted-foreground">{copy.mobile.subtitle}</p>
         </div>
 
         <form
           onSubmit={(e) => void handleLogin(e)}
-          className="dialog-glass space-y-4 rounded-[22px] p-5"
+          className="dialog-glass space-y-4 rounded-[22px] p-4 sm:p-5"
         >
           {challenge ? (
             <>

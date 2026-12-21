@@ -39,6 +39,7 @@ interface QueryOneNativeBridge {
   openLiveUpdateSettings(): Promise<{ opened: boolean }>;
   setKeepAliveService(options: KeepAliveConfig): Promise<void>;
   getInitialDeepLink(): Promise<{ url: string | null }>;
+  setSystemBarsTheme?(options: { dark: boolean }): Promise<void>;
   addListener?(
     eventName: "deepLink" | "pushToken" | "liveActivityToken",
     listener: (payload: Record<string, unknown>) => void,
@@ -189,6 +190,10 @@ export async function clearAgentNotifications(): Promise<void> {
 
 export function setThreadOnScreen(path: string | null): void {
   void bridge()?.setThreadOnScreen({ path }).catch(() => {});
+}
+
+export function setSystemBarsTheme(dark: boolean): void {
+  void bridge()?.setSystemBarsTheme?.({ dark }).catch(() => {});
 }
 
 export async function openLiveUpdateSettings(): Promise<boolean> {

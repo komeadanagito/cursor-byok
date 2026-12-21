@@ -1,4 +1,5 @@
 //! Manages Auto / Light / Dark appearance with QueryOne View Transition circular ripple.
+import { setSystemBarsTheme } from "~/transport/runtime";
 
 export type ThemePreference = "auto" | "light" | "dark";
 export type ResolvedTheme = "light" | "dark";
@@ -40,6 +41,7 @@ export function applyThemeToDom(pref: ThemePreference): ResolvedTheme {
   root.dataset.theme = pref;
   const meta = document.getElementById("theme-color");
   meta?.setAttribute("content", resolved === "dark" ? "#0a0a0a" : "#fbfbfc");
+  setSystemBarsTheme(resolved === "dark");
   try {
     window.frameElement?.setAttribute("data-agent-theme", resolved);
   } catch {

@@ -73,12 +73,12 @@ export function WorkspaceHeader() {
   return (
     <header
       className={cn(
-        "surface-glass sticky top-0 z-30 flex min-h-[var(--workspace-topbar-height)] shrink-0 items-center justify-between gap-3 border-b border-border/75 px-(--workspace-gutter-start) pt-[env(safe-area-inset-top)]",
-        desktopEmbed && !sidebarOpen && "md:pl-[104px]",
+        "surface-glass sticky top-0 z-30 flex min-h-[var(--workspace-topbar-height)] shrink-0 items-center justify-between gap-1.5 border-b border-border/75 px-2.5 pt-[env(safe-area-inset-top)] sm:gap-3 sm:px-(--workspace-gutter-start)",
+        desktopEmbed && !sidebarOpen && "md:pl-[136px]",
       )}
     >
       {/* Left: Sidebar trigger + T3 Code Breadcrumb */}
-      <div className="flex min-w-0 flex-1 items-center gap-2">
+      <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2">
         <Button
           variant="ghost"
           size="icon-sm-pill"
@@ -102,10 +102,10 @@ export function WorkspaceHeader() {
         ) : null}
 
         <nav aria-label="Breadcrumb" className="min-w-0 flex-1">
-          <ol className="flex min-w-0 items-center gap-2 text-sm">
+          <ol className="flex min-w-0 items-center gap-1.5 text-sm sm:gap-2">
             {workspace ? (
-              <li className="flex min-w-0 shrink-0 items-center gap-1.5 font-medium text-muted-foreground">
-                <span className="max-w-[140px] truncate sm:max-w-[200px]">
+              <li className="flex min-w-0 shrink-0 items-center gap-1 font-medium text-muted-foreground sm:gap-1.5">
+                <span className="max-w-[88px] truncate min-[390px]:max-w-[130px] sm:max-w-[200px]">
                   {workspaceTitle(workspace)}
                 </span>
               </li>

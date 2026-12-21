@@ -92,12 +92,8 @@ class QueryOneNativePlugin : Plugin() {
       call.reject("Activity unavailable")
       return
     }
-    val options = ScanOptions().apply {
-      setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-      setOrientationLocked(false)
-      setBeepEnabled(false)
-    }
-    startActivityForResult(call, options.createScanIntent(currentActivity), "handleQrScanResult")
+    val intent = createPortraitScanIntent(currentActivity)
+    startActivityForResult(call, intent, "handleQrScanResult")
   }
 
   @ActivityCallback
@@ -260,6 +256,16 @@ class QueryOneNativePlugin : Plugin() {
     call.resolve(res)
   }
 
+  @PluginMethod
+  fun setSystemBarsTheme(call: PluginCall) {
+    val dark = call.getBoolean("dark", false) ?: false
+    val main = activity as? MainActivity
+    main?.runOnUiThread {
+      main.applySystemBarAppearance(dark)
+    }
+    call.resolve()
+  }
+
   private fun notifyDeepLink(url: String) {
     val payload = JSObject()
     payload.put("url", url)
@@ -274,6 +280,17 @@ class QueryOneNativePlugin : Plugin() {
 
   companion object {
     @Volatile private var activeInstance: WeakReference<QueryOneNativePlugin> = WeakReference(null)
+
+    internal fun createPortraitScanIntent(context: Context): Intent {
+      val options = ScanOptions().apply {
+        setCaptureActivity(PortraitCaptureActivity::class.java)
+        setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+        setOrientationLocked(true)
+        setBeepEnabled(false)
+        setPrompt("对准桌面端配对二维码")
+      }
+      return options.createScanIntent(context)
+    }
 
     fun emitDeepLink(url: String): Boolean {
       val plugin = activeInstance.get() ?: return false

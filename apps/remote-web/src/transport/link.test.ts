@@ -67,19 +67,31 @@ describe("relay URL resolution", () => {
 });
 
 describe("mobile relay URL, QR link, and deep link parsing", () => {
-  it("accepts only HTTPS origins or loopback HTTP origins for relayUrl", () => {
+  it("accepts HTTPS origins plus loopback or private LAN HTTP origins for relayUrl", () => {
     expect(normalizeRelayUrl("https://Remote.QueryOne.Casa/")).toBe("https://remote.queryone.casa");
     expect(normalizeRelayUrl("http://127.0.0.1:8090")).toBe("http://127.0.0.1:8090");
+    expect(normalizeRelayUrl("http://192.168.1.50:8787/")).toBe("http://192.168.1.50:8787");
+    expect(normalizeRelayUrl("http://10.0.0.8:8787")).toBe("http://10.0.0.8:8787");
     expect(normalizeRelayUrl("http://evil.example")).toBeNull();
     expect(normalizeRelayUrl("https://relay.example/subpath")).toBeNull();
   });
 
-  it("extracts relay origin, 32-hex machineId, and optional fragment code from QR links", () => {
+  it("extracts relay origin, 32-hex machineId, and optional fragment or query code from QR links", () => {
     const id = "abcdef0123456789abcdef0123456789";
     expect(parsePairingQrLink(`https://remote.queryone.casa/m/${id}/#secret123`)).toEqual({
       relayUrl: "https://remote.queryone.casa",
       machineId: id,
       code: "secret123",
+    });
+    expect(parsePairingQrLink(`https://remote.queryone.casa/m/${id}#pair=abc999`)).toEqual({
+      relayUrl: "https://remote.queryone.casa",
+      machineId: id,
+      code: "abc999",
+    });
+    expect(parsePairingQrLink(`http://192.168.1.50:8787/m/${id}/?code=lan456`)).toEqual({
+      relayUrl: "http://192.168.1.50:8787",
+      machineId: id,
+      code: "lan456",
     });
     expect(parsePairingQrLink(`https://remote.queryone.casa/m/${id}`)).toEqual({
       relayUrl: "https://remote.queryone.casa",
