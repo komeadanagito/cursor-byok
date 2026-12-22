@@ -23,9 +23,14 @@ pub(super) fn transcript(messages: &[CanonicalMessage], running: bool) -> Transc
         .collect::<HashMap<_, _>>();
     for message in &messages[first(messages)..] {
         match &message.content {
-            MessageContent::Parts { .. } => {
-                if let Some(text) = asked(message) {
-                    transcript.said(text);
+            MessageContent::Parts { parts } => {
+                if let Some((text, images)) = asked(message) {
+                    transcript.said_with_images(text, images);
+                    for part in parts {
+                        if let ContentPart::Image { data, .. } = part {
+                            transcript.attach_image(data);
+                        }
+                    }
                 }
             }
             MessageContent::Assistant {
@@ -63,17 +68,21 @@ fn first(messages: &[CanonicalMessage]) -> usize {
 }
 
 /// What the person wrote: everything else in a user message is for the model.
-fn asked(message: &CanonicalMessage) -> Option<&str> {
+fn asked(message: &CanonicalMessage) -> Option<(&str, usize)> {
     let (Role::User, MessageContent::Parts { parts }) = (&message.role, &message.content) else {
         return None;
     };
+    let images = parts
+        .iter()
+        .filter(|part| matches!(part, ContentPart::Image { .. }))
+        .count();
     parts.iter().rev().find_map(|part| {
         let ContentPart::Text { text } = part else {
             return None;
         };
         let (_, query) = text.rsplit_once("<user_query>")?;
         let query = query.split("</user_query>").next()?.trim();
-        (!query.is_empty()).then_some(query)
+        (!query.is_empty() || images > 0).then_some((query, images))
     })
 }
 
@@ -239,6 +248,49 @@ mod tests {
         assert_eq!(rows[2]["tool"]["detail"], "main.rs");
         assert_eq!(rows[2]["status"], "loading");
         assert_eq!(shown(&messages, false)[2]["status"], Value::Null);
+    }
+
+    #[test]
+    fn kept_image_turns_show_only_the_caption_and_count_even_without_text() {
+        let messages = ["", "compare"].map(|caption| {
+            let mut message = user(caption, &format!("<user_query>{caption}</user_query>"));
+            let MessageContent::Parts { parts } = &mut message.content else {
+                unreachable!()
+            };
+            parts.push(ContentPart::Image {
+                mime_type: "image/png".into(),
+                data: vec![1, 2, 3],
+            });
+            message
+        });
+        let rows = shown(&messages, false);
+        assert_eq!(rows.as_array().unwrap().len(), 2);
+        assert_eq!(rows[0]["images"], 1);
+        assert_eq!(rows[1]["images"], 1);
+        assert_eq!(rows[1]["text"], "compare");
+        assert!(!rows.to_string().contains("AQID"));
+    }
+
+    #[test]
+    fn kept_image_bytes_are_only_available_via_their_own_transcript() {
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(2, 2)
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        let bytes = png.into_inner();
+        let mut message = user("image", "<user_query>look</user_query>");
+        let MessageContent::Parts { parts } = &mut message.content else {
+            unreachable!()
+        };
+        parts.push(ContentPart::Image {
+            mime_type: "image/png".into(),
+            data: bytes.clone(),
+        });
+        let chat = transcript(&[message], false);
+        let rows = serde_json::to_value(chat.rows()).unwrap();
+        let id = rows[0]["imageIds"][0].as_str().unwrap();
+        assert_eq!(chat.preview(id).as_deref(), Some(bytes.as_slice()));
+        assert!(Transcript::default().preview(id).is_none());
     }
 
     #[test]

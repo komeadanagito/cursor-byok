@@ -2,9 +2,9 @@
 
 use std::{fs::File, io, path::Path};
 
-pub(super) use platform::Directory;
+pub(crate) use platform::Directory;
 
-pub(super) struct Entry {
+pub(crate) struct Entry {
     pub name: String,
     pub directory: bool,
 }

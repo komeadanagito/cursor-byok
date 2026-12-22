@@ -346,7 +346,7 @@ impl ClaudeDriver {
             prompt.authorize()?;
             guard
                 .transcript
-                .said_with_images(prompt.text, prompt.images.len());
+                .said_with_uploads(prompt.text, prompt.images);
             guard.transcript.start_turn(Uuid::new_v4().to_string());
             guard.updated_ms = now_ms();
             if guard.title.is_empty() {
@@ -1264,6 +1264,7 @@ fn summarize_claude_jsonl(file: File, stem: &str, updated_ms: i64) -> Option<Age
     let reader = StdBufReader::new(file.take(MAX_SUMMARY_BYTES));
     let mut cwd = String::new();
     let mut title = String::new();
+    let mut has_user_image = false;
     for line in reader.lines().take(30).map_while(Result::ok) {
         let Ok(val) = serde_json::from_str::<Value>(&line) else {
             continue;
@@ -1278,6 +1279,7 @@ fn summarize_claude_jsonl(file: File, stem: &str, updated_ms: i64) -> Option<Age
                 if let Some(s) = content.as_str() {
                     title = s.chars().take(80).collect();
                 } else if let Some(arr) = content.as_array() {
+                    has_user_image |= arr.iter().any(|part| part["type"] == "image");
                     for part in arr {
                         if part.get("type").and_then(Value::as_str) == Some("text") {
                             if let Some(s) = part.get("text").and_then(Value::as_str) {
@@ -1293,7 +1295,7 @@ fn summarize_claude_jsonl(file: File, stem: &str, updated_ms: i64) -> Option<Age
             break;
         }
     }
-    if title.is_empty() {
+    if title.is_empty() && !has_user_image {
         return None;
     }
     Some(AgentSessionSummary {
@@ -1364,6 +1366,13 @@ fn load_claude_jsonl_if_changed(
                     let images = arr.iter().filter(|p| p["type"] == "image").count();
                     if !text.trim().is_empty() || images > 0 {
                         transcript.said_with_images(&text, images);
+                        for block in arr.iter().filter(|block| block["type"] == "image") {
+                            if let Some(data) =
+                                block.pointer("/source/data").and_then(Value::as_str)
+                            {
+                                transcript.attach_encoded_image(data);
+                            }
+                        }
                     }
                     apply_claude_user_blocks(&mut transcript, arr);
                 }
@@ -1445,6 +1454,23 @@ mod tests {
             assert_eq!(row.workspace, "/example");
         }
         assert_eq!(opened, 43);
+    }
+
+    #[test]
+    fn image_only_claude_conversations_remain_discoverable_after_restart() {
+        let root = tempfile::tempdir().unwrap();
+        let project = root.path().join("project");
+        std::fs::create_dir(&project).unwrap();
+        for (name, kind) in [("photo", "image"), ("tool", "tool_result")] {
+            let message = json!({"type":"user","cwd":"/project","message":{"content":[
+                {"type":kind,"source":{"data":"private"}}
+            ]}});
+            std::fs::write(project.join(format!("{name}.jsonl")), message.to_string()).unwrap();
+        }
+        let rows = scan_projects_in(root.path(), |path| File::open(path));
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].id, "claude:photo");
+        assert!(rows[0].title.is_empty());
     }
 
     #[test]

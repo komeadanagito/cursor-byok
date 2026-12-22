@@ -1,4 +1,6 @@
 //! Exercises the Agent wire protocol through real browser connections.
+#[path = "web_tests/cursor_revert.rs"]
+mod cursor_revert;
 #[path = "web_tests/desktop.rs"]
 mod desktop;
 
@@ -186,8 +188,10 @@ impl Phone {
                 "done",
                 "refused",
                 "menu",
+                "directories",
                 "project_files",
                 "project_preview",
+                "image_preview",
                 "git_status",
                 "git_diff",
                 "git_commit",
@@ -490,8 +494,14 @@ async fn a_new_conversation_begins_with_its_first_message_in_the_chosen_mode_and
     ] {
         assert_eq!(phone.command(pick).await["type"], "done");
     }
+    let photo = uuid::Uuid::new_v4().to_string();
+    let png = test_png(4);
+    assert_eq!(
+        phone.command(image_chunk(&photo, 0, &png, true)).await["type"],
+        "done"
+    );
     phone
-        .say(json!({"command": {"type": "send", "text": "hello"}}))
+        .say(json!({"command": {"type": "send", "text": "hello", "images": [photo]}}))
         .await;
     let (id, create) = agents
         .called::<pb::CreateAgentHostSessionRequest>("CreateSession")
@@ -536,8 +546,29 @@ async fn a_new_conversation_begins_with_its_first_message_in_the_chosen_mode_and
         )),
     };
     computer.modes.fill(&mut run);
+    computer.modes.fill(&mut run);
     let text = format!("{run:?}");
     assert!(text.contains("mode: Plan"), "{text}");
+    let Some(pb::agent_client_message::Message::RunRequest(request)) = run.message else {
+        panic!()
+    };
+    let Some(pb::conversation_action::Action::UserMessageAction(action)) =
+        request.action.unwrap().action
+    else {
+        panic!()
+    };
+    let images = action
+        .user_message
+        .unwrap()
+        .selected_context
+        .unwrap()
+        .selected_images;
+    assert_eq!(images.len(), 1);
+    assert_eq!(images[0].mime_type, "image/png");
+    assert_eq!(
+        images[0].data_or_blob_id,
+        Some(pb::selected_image::DataOrBlobId::Data(png))
+    );
 }
 
 #[tokio::test]
@@ -1201,7 +1232,92 @@ async fn git_status_diff_and_commit_work_over_remote_websocket() {
 }
 
 #[tokio::test]
-async fn checkpoints_list_diff_and_revert_work_over_remote_websocket() {
+async fn revert_rewinds_the_selected_turn_across_reconnects_and_all_viewers() {
+    let repo = super::super::git::tests::init_temp_repo().await;
+    let root = repo.path();
+    let id = "claude:revert";
+    let computer = Computer::start().await;
+    let shared = computer.runtime.agents.get_or_create_session(
+        id,
+        AgentKind::ClaudeCode,
+        root.to_string_lossy().into_owned(),
+        "Revert".into(),
+    );
+    shared.lock().transcript.said("imported");
+    let long = "again".repeat(70);
+    for reply in ["kept", "removed"] {
+        let before = checkpoint::capture_before(root, id, &long)
+            .await
+            .unwrap()
+            .unwrap();
+        std::fs::write(root.join("README.md"), reply).unwrap();
+        checkpoint::capture_after(root, id, before).await.unwrap();
+        let mut state = shared.lock();
+        state.transcript.said(&long);
+        state.transcript.wrote(reply);
+    }
+    let mut phone = computer.phone().await;
+    let mut viewer = computer.phone().await;
+    for client in [&mut phone, &mut viewer] {
+        client.say(json!({"attach":id})).await;
+        assert_eq!(client.hear_type("chat").await["rows"][4]["text"], "removed");
+    }
+    let revert = json!({"type":"checkpoint_revert", "id":"cp-2", "target":"before"});
+    shared.lock().transcript.start_turn("busy".into());
+    assert_eq!(phone.command(revert.clone()).await["type"], "refused");
+    assert_eq!(
+        std::fs::read_to_string(root.join("README.md")).unwrap(),
+        "removed"
+    );
+    shared.lock().finish_turn(None);
+    let reply = phone.command(revert).await;
+    assert_eq!(reply["type"], "checkpoint_reverted");
+    assert_eq!(reply["prompt"], long);
+    assert_eq!(
+        std::fs::read_to_string(root.join("README.md")).unwrap(),
+        "kept"
+    );
+    let delta = viewer.hear(|m| m["type"] == "chat" && m["from"] == 3).await;
+    assert_eq!(delta["rows"], json!([]));
+    let restarted = Computer::start().await;
+    let replay = restarted.runtime.agents.get_or_create_session(
+        id,
+        AgentKind::ClaudeCode,
+        root.to_string_lossy().into_owned(),
+        "Revert".into(),
+    );
+    {
+        let mut state = replay.lock();
+        state.transcript.said("imported");
+        for reply in ["kept", "removed"] {
+            state.transcript.said(&long);
+            state.transcript.wrote(reply);
+        }
+    }
+    let mut reconnected = restarted.phone().await;
+    reconnected.say(json!({"attach":id})).await;
+    let chat = reconnected.hear_type("chat").await;
+    assert_eq!(chat["rows"].as_array().unwrap().len(), 3);
+    assert_eq!(chat["rows"][2]["text"], "kept");
+    let continuation = replay.lock().continuation("fresh");
+    assert!(continuation.contains("kept"));
+    assert!(!continuation.contains("removed"));
+    assert!(continuation.ends_with("fresh"));
+    let after = json!({"type":"checkpoint_revert", "id":"cp-1", "target":"after"});
+    assert_eq!(
+        reconnected.command(after).await["type"],
+        "checkpoint_reverted"
+    );
+    let handoff = reconnected
+        .command(json!({"type":"handoff", "target_agent":"codex", "execute":false}))
+        .await;
+    let context = handoff["prompt"].as_str().unwrap();
+    assert!(context.contains("kept"));
+    assert!(!context.contains("removed"));
+}
+
+#[tokio::test]
+async fn file_only_checkpoints_show_diffs_but_cannot_claim_a_cursor_revert() {
     let repo = super::super::git::tests::init_temp_repo().await;
     let repo_str = repo.path().to_string_lossy().into_owned();
     let session_id = "one";
@@ -1218,6 +1334,7 @@ async fn checkpoints_list_diff_and_revert_work_over_remote_websocket() {
 
     let computer = Computer::start().await;
     let mut sess = session(session_id);
+    sess.status = pb::AgentHostSessionStatus::Idle as i32;
     sess.workspace = Some(pb::AgentHostWorkspace {
         workspace_paths: vec![repo_str.clone()],
         ..Default::default()
@@ -1248,18 +1365,16 @@ async fn checkpoints_list_diff_and_revert_work_over_remote_websocket() {
     let reverted = phone
         .command(json!({ "type": "checkpoint_revert", "id": "cp-1", "target": "before" }))
         .await;
-    assert_eq!(reverted["type"], "checkpoint_reverted");
-    assert_eq!(reverted["prompt"], "add helper");
+    assert_eq!(reverted["type"], "refused");
+    assert_eq!(reverted["code"], "checkpoint_unsupported");
     assert_eq!(
         std::fs::read_to_string(repo.path().join("README.md")).unwrap(),
-        "hello\n"
+        "hello\ncheckpoint edit\n"
     );
-    assert!(!repo.path().join("helper.rs").exists());
-
     let restored = phone
         .command(json!({ "type": "checkpoint_revert", "id": "cp-1", "target": "after" }))
         .await;
-    assert_eq!(restored["type"], "checkpoint_reverted");
+    assert_eq!(restored["type"], "refused");
     assert!(repo.path().join("helper.rs").exists());
 }
 
@@ -1324,6 +1439,61 @@ fn desktop_agent_requires_an_explicit_matching_loopback_origin() {
     headers.insert(header::HOST, "evil.example".parse().unwrap());
     headers.insert(header::ORIGIN, "http://evil.example".parse().unwrap());
     assert!(!desktop_origin(&headers));
+}
+
+#[tokio::test]
+async fn paired_browser_lists_only_immediate_folders_without_registering_a_project() {
+    let computer = Computer::start().await;
+    let mut phone = computer.phone().await;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir_all(root.join("中文 项目").join("nested")).unwrap();
+    std::fs::create_dir(root.join(".hidden")).unwrap();
+    std::fs::write(root.join("file"), "private").unwrap();
+    let browse = |path: &std::path::Path| json!({"type":"list_directories","path":path});
+    let listing = phone.command(browse(root)).await;
+    assert_eq!(listing["type"], "directories");
+    assert_eq!(listing["path"], json!(root));
+    assert_eq!(listing["names"], json!([".hidden", "中文 项目"]));
+    assert_eq!(listing["separator"], std::path::MAIN_SEPARATOR_STR);
+    assert!(listing["next"].is_null());
+    assert!(computer.runtime.projects.borrow().is_empty());
+    for path in [root.join("missing"), root.join("file"), "relative".into()] {
+        assert_eq!(
+            phone.command(browse(&path)).await["code"],
+            "invalid_project"
+        );
+    }
+    let home = phone.command(json!({"type":"list_directories"})).await;
+    assert_eq!(home["path"], json!(dirs::home_dir().unwrap()));
+    assert_eq!(
+        phone.command(browse(&root.join("中文 项目"))).await["names"],
+        json!(["nested"])
+    );
+}
+
+#[tokio::test]
+async fn large_folders_can_be_browsed_to_the_end_without_duplicate_entries() {
+    let computer = Computer::start().await;
+    let mut phone = computer.phone().await;
+    let dir = tempfile::tempdir().unwrap();
+    let names: Vec<_> = (0..525).map(|i| format!("project-{i:03}")).collect();
+    for name in names.iter().rev() {
+        std::fs::create_dir(dir.path().join(name)).unwrap();
+    }
+    let mut request = json!({"type":"list_directories","path":dir.path()});
+    let mut all = Vec::new();
+    loop {
+        let page = phone.command(request.clone()).await;
+        all.extend(page["names"].as_array().unwrap().iter().cloned());
+        assert!(all.len() <= names.len());
+        if page["next"].is_null() {
+            break;
+        }
+        assert!(all.len() < names.len());
+        request["after"] = page["next"].clone();
+    }
+    assert_eq!(json!(all), json!(names));
 }
 
 #[tokio::test]
@@ -2076,6 +2246,52 @@ fn test_png(width: u32) -> Vec<u8> {
 }
 
 #[tokio::test]
+async fn image_previews_are_requested_only_from_the_attached_thread() {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let computer = Computer::start().await;
+    let png = test_png(1200);
+    let shared = computer.runtime.agents.get_or_create_session(
+        "claude:preview",
+        AgentKind::ClaudeCode,
+        workspace_path().into(),
+        "fixture".into(),
+    );
+    shared
+        .lock()
+        .transcript
+        .restore(vec![pb::AgentConversationTurn {
+            user_message: Some(pb::UserMessage {
+                text: "look".into(),
+                selected_context: Some(pb::SelectedContext {
+                    selected_images: vec![pb::SelectedImage {
+                        data_or_blob_id: Some(pb::selected_image::DataOrBlobId::Data(png.clone())),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }]);
+    let mut phone = computer.phone().await;
+    phone.say(json!({"attach":"claude:preview"})).await;
+    let chat = phone.hear_type("chat").await;
+    assert!(!chat.to_string().contains(&STANDARD.encode(png)));
+    let id = chat["rows"][0]["imageIds"][0].as_str().unwrap();
+    let request = json!({"type":"image_preview", "id":id});
+    let reply = phone.command(request.clone()).await;
+    let bytes = STANDARD
+        .decode(reply["bodyBase64"].as_str().unwrap())
+        .unwrap();
+    let preview = image::load_from_memory(&bytes).unwrap();
+    assert!(preview.width() <= 800);
+    assert_eq!(preview.height(), 1);
+    phone.say(json!({"draft":workspace_path()})).await;
+    phone.hear_type("chat").await;
+    assert_eq!(phone.command(request).await["code"], "image_invalid");
+}
+
+#[tokio::test]
 async fn image_upload_enforces_offsets_dimensions_and_chat_boundaries() {
     let computer = Computer::start().await;
     let mut phone = computer.phone().await;
@@ -2128,8 +2344,8 @@ async fn image_upload_enforces_offsets_dimensions_and_chat_boundaries() {
     phone.say(json!({"draft":workspace_path()})).await;
     phone.hear_type("chat").await;
     assert_eq!(
-        phone.command(image_chunk(&id, 0, &png, true)).await["code"],
-        "image_unsupported"
+        phone.command(image_chunk(&id, 0, &png, true)).await["type"],
+        "done"
     );
 }
 
@@ -2690,7 +2906,7 @@ async fn slow_checkpoint_list_preserves_fifo_replies_without_freezing_streaming_
     phone.say(json!({"attach":"one"})).await;
     agents.attached("one").await;
 
-    let (entered, release, _guard) = super::super::checkpoint::test_hook::arm();
+    let (entered, release, _guard) = super::super::checkpoint::test_hook::arm(repo.path());
     // Send slow CheckpointList, then immediately send a fast Pick command behind it.
     phone
         .say(json!({"command":{"type":"checkpoint_list"}}))

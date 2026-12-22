@@ -1,4 +1,4 @@
-//! Gives a mode to user messages that Cursor delivers without one.
+//! Rejoins remote mode and image selections with the user message returned by Cursor.
 use std::{collections::VecDeque, sync::Arc};
 
 use parking_lot::Mutex;
@@ -10,20 +10,37 @@ use crate::cursor::protocol::proto::agent::v1::{
 /// A choice outlives its message only when Cursor never delivers it.
 const MAX_PENDING: usize = 256;
 
-/// Cursor removes the mode from messages its remote controllers send but keeps
-/// their id, so the mode a controller asked for waits here under that id.
+// SendMessage carries only text and a message ID. Keep the selected images for
+// redelivery of the same ID, without holding upload permits after dispatch.
+struct Selection {
+    id: String,
+    mode: pb::AgentMode,
+    images: Vec<pb::SelectedImage>,
+}
+
 #[derive(Clone, Default)]
 pub struct MessageModes {
-    chosen: Arc<Mutex<VecDeque<(String, pb::AgentMode)>>>,
+    chosen: Arc<Mutex<VecDeque<Selection>>>,
 }
 
 impl MessageModes {
-    pub fn choose(&self, message_id: String, mode: pb::AgentMode) {
+    pub(crate) fn choose(&self, id: String, mode: pb::AgentMode, images: Vec<pb::SelectedImage>) {
         let mut chosen = self.chosen.lock();
         if chosen.len() == MAX_PENDING {
             chosen.pop_front();
         }
-        chosen.push_back((message_id, mode));
+        // At most 16 image messages of 4 MiB each; text choices stay cheap.
+        if !images.is_empty() {
+            if let Some(old) = chosen
+                .iter_mut()
+                .rev()
+                .filter(|entry| !entry.images.is_empty())
+                .nth(15)
+            {
+                old.images.clear();
+            }
+        }
+        chosen.push_back(Selection { id, mode, images });
     }
 
     /// A message with no mode of its own continues in its conversation's mode.
@@ -46,22 +63,26 @@ impl MessageModes {
         let Some(user) = action.user_message.as_mut() else {
             return;
         };
-        if user.mode() != pb::AgentMode::Unspecified {
-            return;
+        let remote_mode = self.restore_images(user);
+        if user.mode() == pb::AgentMode::Unspecified {
+            user.set_mode(
+                remote_mode
+                    .or(conversation.filter(|mode| *mode != pb::AgentMode::Unspecified))
+                    .unwrap_or(pb::AgentMode::Agent),
+            );
         }
-        let mode = self
-            .chosen(&user.message_id)
-            .or(conversation.filter(|mode| *mode != pb::AgentMode::Unspecified))
-            .unwrap_or(pb::AgentMode::Agent);
-        user.set_mode(mode);
     }
 
-    fn chosen(&self, message_id: &str) -> Option<pb::AgentMode> {
-        self.chosen
-            .lock()
-            .iter()
-            .find(|(id, _)| id == message_id)
-            .map(|(_, mode)| *mode)
+    pub(crate) fn restore_images(&self, user: &mut pb::UserMessage) -> Option<pb::AgentMode> {
+        let chosen = self.chosen.lock();
+        let selection = chosen.iter().find(|entry| entry.id == user.message_id)?;
+        if !selection.images.is_empty() {
+            let context = user.selected_context.get_or_insert_default();
+            if context.selected_images.is_empty() {
+                context.selected_images.clone_from(&selection.images);
+            }
+        }
+        Some(selection.mode)
     }
 }
 
@@ -112,7 +133,7 @@ mod tests {
     #[test]
     fn a_remote_message_runs_in_the_mode_its_sender_chose() {
         let modes = MessageModes::default();
-        modes.choose("a".into(), pb::AgentMode::Plan);
+        modes.choose("a".into(), pb::AgentMode::Plan, vec![]);
         let mut message = run("a", pb::AgentMode::Unspecified, Some(pb::AgentMode::Agent));
         modes.fill(&mut message);
         assert_eq!(mode(&message), pb::AgentMode::Plan);
@@ -132,7 +153,7 @@ mod tests {
     #[test]
     fn a_mode_cursor_sent_itself_is_never_replaced() {
         let modes = MessageModes::default();
-        modes.choose("a".into(), pb::AgentMode::Agent);
+        modes.choose("a".into(), pb::AgentMode::Agent, vec![]);
         let mut message = run("a", pb::AgentMode::Plan, None);
         modes.fill(&mut message);
         assert_eq!(mode(&message), pb::AgentMode::Plan);

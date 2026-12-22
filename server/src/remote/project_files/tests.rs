@@ -256,6 +256,31 @@ fn replacing_an_ancestor_cannot_redirect_an_already_authorized_workspace() {
 }
 
 #[test]
+fn screenshots_larger_than_the_text_limit_have_a_complete_decodable_preview() {
+    let root = tempdir().unwrap();
+    let mut seed = 1u32;
+    let pixels = image::RgbImage::from_fn(960, 480, |_, _| {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        let [_, r, g, b] = seed.to_le_bytes();
+        image::Rgb([r, g, b])
+    });
+    let path = root.path().join("screenshot.png");
+    pixels.save(&path).unwrap();
+    assert!(fs::metadata(path).unwrap().len() > MAX_FILE_BYTES);
+    let result = preview(&root, "screenshot.png").unwrap();
+    let bytes = STANDARD
+        .decode(result["bodyBase64"].as_str().unwrap())
+        .unwrap();
+    let image = image::load_from_memory(&bytes).expect("a preview cannot be a partial image");
+    assert_eq!(image.width(), 2 * image.height());
+    assert_eq!(
+        result["contentType"],
+        image::guess_format(&bytes).unwrap().to_mime_type()
+    );
+    assert_eq!(result["truncated"], false);
+}
+
+#[test]
 fn unsupported_binary_files_are_not_delivered_as_images_by_file_extension_alone() {
     let root = tempdir().unwrap();
     write(&root, "misleading.png", [0, 0, 0, 22, 0, 8, 0x51, 0xff]);

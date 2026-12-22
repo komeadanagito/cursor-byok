@@ -63,6 +63,8 @@ pub(super) struct Queue {
     /// True while a Cursor post-turn checkpoint capture is running outside the queue lock.
     capturing_after: bool,
     cursor_turn: Option<CursorTurn>,
+    reverting: bool,
+    cursor_history: Option<checkpoint::CursorHistory>,
     settled: VecDeque<String>,
     listeners: usize,
     checkpoint: Option<(String, TurnCheckpoint)>,
@@ -77,7 +79,11 @@ pub(super) struct Message {
 }
 
 pub(super) enum Settings {
-    Cursor(pb::AgentMode, Box<pb::RequestedModel>),
+    Cursor(
+        pb::AgentMode,
+        Box<pb::RequestedModel>,
+        Vec<Arc<crate::remote::images::Image>>,
+    ),
     Agent {
         images: Vec<Arc<crate::remote::images::Image>>,
         model: Option<String>,
@@ -89,8 +95,7 @@ pub(super) enum Settings {
 impl Message {
     fn image_count(&self) -> usize {
         match &self.settings {
-            Settings::Agent { images, .. } => images.len(),
-            Settings::Cursor(..) => 0,
+            Settings::Agent { images, .. } | Settings::Cursor(_, _, images) => images.len(),
         }
     }
 
@@ -380,7 +385,8 @@ impl Queue {
         event: &Event,
     ) -> Option<SettledWork> {
         match event {
-            Event::ConversationState(_) => {
+            Event::ConversationState(state) => {
+                self.cursor_history = Some(checkpoint::CursorHistory::of(state));
                 self.reconcile_cursor_turn(overview, id);
                 None
             }
@@ -461,11 +467,20 @@ async fn deliver_io(
         return Err(Refusal::Gone);
     }
     match &message.settings {
-        Settings::Cursor(mode, model) => {
+        Settings::Cursor(mode, model, images) => {
+            let before = queue.lock().cursor_history;
             let turn = runtime
                 .sessions
-                .send(id, message.text.clone(), *mode, (**model).clone())
+                .send(id, message.text.clone(), *mode, (**model).clone(), images)
                 .await?;
+            let mut baseline = baseline;
+            if let Some((_, cp)) = &mut baseline {
+                cp.cursor = Some(checkpoint::CursorBoundary {
+                    turn_id: turn.clone(),
+                    before,
+                    after: None,
+                });
+            }
             let late_settled = {
                 let mut q = queue.lock();
                 if baseline.is_some() {
@@ -554,7 +569,10 @@ async fn deliver_io(
 
 fn spawn_settled_work(queue: SharedQueue, runtime: Workspace, id: String, work: SettledWork) {
     tokio::spawn(async move {
-        if let Some((path, before)) = work.checkpoint {
+        if let Some((path, mut before)) = work.checkpoint {
+            if let Some(boundary) = before.cursor.as_mut() {
+                boundary.after = queue.lock().cursor_history;
+            }
             let mut guard = FlagGuard::capturing_after(queue.clone());
             let captured = checkpoint::capture_after(std::path::Path::new(&path), &id, before)
                 .await
@@ -612,6 +630,37 @@ async fn advance(
     }
 }
 
+pub(super) struct RevertGuard(SharedQueue);
+
+impl Drop for RevertGuard {
+    fn drop(&mut self) {
+        self.0.lock().reverting = false;
+        self.0.bump();
+    }
+}
+
+impl RevertGuard {
+    pub(super) fn acquire(queue: SharedQueue) -> Result<Self, Refusal> {
+        let mut q = queue.lock();
+        if q.reverting
+            || q.dispatching
+            || q.capturing_after
+            || q.cursor_turn.is_some()
+            || q.checkpoint.is_some()
+            || !q.items.is_empty()
+        {
+            return Err(Refusal::CheckpointBusy);
+        }
+        q.reverting = true;
+        drop(q);
+        Ok(Self(queue))
+    }
+
+    pub(super) fn history(&self) -> Option<checkpoint::CursorHistory> {
+        self.0.lock().cursor_history
+    }
+}
+
 pub(super) async fn submit(
     queue: &SharedQueue,
     runtime: &Workspace,
@@ -626,6 +675,9 @@ pub(super) async fn submit(
         q.discard_expired();
         if message.grant.is_cancelled() {
             return Err(Refusal::Gone);
+        }
+        if q.reverting || shared.is_some_and(|state| state.lock().rewound()) {
+            return Err(Refusal::CheckpointBusy);
         }
         q.check_text(&message.text, None, message.image_count())?;
         if let Some(overview) = &overview {

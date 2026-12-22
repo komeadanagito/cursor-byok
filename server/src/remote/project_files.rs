@@ -19,7 +19,7 @@ use serde_json::Value;
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
-use directory::Directory;
+pub(super) use directory::Directory;
 use query::Search;
 
 pub(super) const MAX_FILE_BYTES: u64 = 256 * 1024;

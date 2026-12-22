@@ -356,7 +356,7 @@ impl CodexDriver {
             prompt.authorize()?;
             guard
                 .transcript
-                .said_with_images(prompt.text, prompt.images.len());
+                .said_with_uploads(prompt.text, prompt.images);
             guard.transcript.start_turn(String::new());
             guard.updated_ms = now_ms();
             if guard.title.is_empty() {
@@ -802,6 +802,18 @@ fn restore_turns(transcript: &mut Transcript, turns: &[Value]) {
                         .count();
                     if !text.is_empty() || images > 0 {
                         transcript.said_with_images(&text, images);
+                        for block in item["content"].as_array().into_iter().flatten() {
+                            if block["type"] == "image" {
+                                if let Some((header, data)) = block["url"]
+                                    .as_str()
+                                    .and_then(|url| url.split_once(";base64,"))
+                                {
+                                    if header.starts_with("data:image/") {
+                                        transcript.attach_encoded_image(data);
+                                    }
+                                }
+                            }
+                        }
                     }
                 } else {
                     apply_item(transcript, item, true);
@@ -991,6 +1003,29 @@ fn apply_item(transcript: &mut Transcript, item: &Value, done: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn embedded_image_history_enables_previews_but_local_paths_are_never_exposed() {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(2, 2)
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        let encoded = STANDARD.encode(png.into_inner());
+        let mut transcript = Transcript::default();
+        restore_turns(
+            &mut transcript,
+            &[json!({"items":[{"type":"userMessage","content":[
+                {"type":"image","url":format!("data:image/png;base64,{encoded}")},
+                {"type":"localImage","path":"/private/photo.jpg"}
+            ]}]})],
+        );
+        let rows = serde_json::to_value(transcript.rows()).unwrap();
+        assert_eq!(rows[0]["images"], 2);
+        assert_eq!(rows[0]["imageIds"].as_array().unwrap().len(), 1);
+        assert!(!rows.to_string().contains(&encoded));
+        assert!(!rows.to_string().contains("private"));
+    }
 
     #[test]
     fn image_only_history_exposes_the_count_and_no_data_url() {

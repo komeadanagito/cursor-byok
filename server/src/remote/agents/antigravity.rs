@@ -468,7 +468,7 @@ impl AntigravityDriver {
             response = rpc.begin_request("session/prompt", params, Duration::from_secs(3600))?;
             guard
                 .transcript
-                .said_with_images(prompt.text, prompt.images.len());
+                .said_with_uploads(prompt.text, prompt.images);
             guard.transcript.start_turn(turn_id.clone());
             guard.updated_ms = now_ms();
             if guard.title.is_empty() {
@@ -637,6 +637,9 @@ fn handle_session_update(state: &Arc<AgyState>, params: &Value) {
         }
         "user_message_chunk" if update["content"]["type"] == "image" => {
             guard.transcript.push_human_chunk("", 1);
+            if let Some(data) = update["content"]["data"].as_str() {
+                guard.transcript.attach_encoded_image(data);
+            }
         }
         "user_message_chunk" => {
             if let Some(text) = update.pointer("/content/text").and_then(Value::as_str) {

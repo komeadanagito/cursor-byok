@@ -8,7 +8,7 @@ use tokio::process::Command;
 
 use crate::{Error, Result};
 
-use super::git::{has_head, repo_root, run_git, run_git_checked, MAX_DIFF_BYTES};
+use super::git::{repo_root, run_git, run_git_checked, MAX_DIFF_BYTES};
 
 const REF_PREFIX: &str = "refs/byok-cp";
 const MAX_PROMPT_CHARS: usize = 240;
@@ -27,6 +27,41 @@ pub(super) struct TurnCheckpoint {
     pub created_ms: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub completed_ms: Option<i64>,
+    #[serde(skip)]
+    pub cursor: Option<CursorBoundary>,
+}
+
+/// The host turn id selects a branch; both visible turns and provider roots must agree.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct CursorBoundary {
+    pub turn_id: String,
+    pub before: Option<CursorHistory>,
+    pub after: Option<CursorHistory>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct CursorHistory {
+    pub turns: usize,
+    pub digest: [u8; 32],
+}
+
+impl CursorHistory {
+    pub fn of(
+        state: &crate::cursor::protocol::proto::agent::v1::ConversationStateStructure,
+    ) -> Self {
+        let mut hash = Sha256::new();
+        for ids in [&state.turns, &state.root_prompt_messages_json] {
+            hash.update((ids.len() as u64).to_le_bytes());
+            for id in ids {
+                hash.update((id.len() as u64).to_le_bytes());
+                hash.update(id);
+            }
+        }
+        Self {
+            turns: state.turns.len(),
+            digest: hash.finalize().into(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,6 +80,8 @@ pub(super) struct TurnDiffResult {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct RefMeta {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cursor: Option<CursorBoundary>,
     id: String,
     seq: u32,
     phase: String,
@@ -74,7 +111,7 @@ fn ref_name(session_id: &str, seq: u32, phase: &str) -> String {
     format!("{REF_PREFIX}/{}/{seq:06}-{phase}", session_slug(session_id))
 }
 
-fn truncate_prompt(prompt: &str) -> String {
+pub(super) fn truncate_prompt(prompt: &str) -> String {
     let trimmed = prompt.trim();
     let mut out = String::new();
     for (idx, ch) in trimmed.chars().enumerate() {
@@ -247,6 +284,7 @@ pub(super) async fn commit_baseline(
     let created_ms = now_ms();
     let prompt_clean = truncate_prompt(prompt);
     let meta = RefMeta {
+        cursor: None,
         id: id.clone(),
         seq,
         phase: "before".into(),
@@ -262,6 +300,7 @@ pub(super) async fn commit_baseline(
     run_git_checked(root, &["update-ref", &rname, &commit]).await?;
 
     Ok(TurnCheckpoint {
+        cursor: None,
         id,
         seq,
         prompt: prompt_clean,
@@ -302,6 +341,7 @@ pub(super) async fn capture_after(
     let (files_changed, additions, deletions) =
         diff_stats(&root, &baseline.before_ref, &tree).await;
     let meta = RefMeta {
+        cursor: baseline.cursor.clone(),
         id: baseline.id.clone(),
         seq: baseline.seq,
         phase: "after".into(),
@@ -330,7 +370,9 @@ pub(super) mod test_hook {
     use std::sync::{Arc, OnceLock};
     use tokio::sync::Notify;
 
-    type GatePair = (Arc<Notify>, Arc<Notify>);
+    use std::path::{Path, PathBuf};
+
+    type GatePair = (PathBuf, Arc<Notify>, Arc<Notify>);
     static GATE: OnceLock<Mutex<Option<GatePair>>> = OnceLock::new();
 
     pub(crate) struct PauseGuard;
@@ -341,16 +383,18 @@ pub(super) mod test_hook {
         }
     }
 
-    pub(crate) fn arm() -> (Arc<Notify>, Arc<Notify>, PauseGuard) {
+    pub(crate) fn arm(workspace: &Path) -> (Arc<Notify>, Arc<Notify>, PauseGuard) {
         let entered = Arc::new(Notify::new());
         let release = Arc::new(Notify::new());
-        *GATE.get_or_init(Default::default).lock() = Some((entered.clone(), release.clone()));
+        *GATE.get_or_init(Default::default).lock() =
+            Some((workspace.to_owned(), entered.clone(), release.clone()));
         (entered, release, PauseGuard)
     }
 
-    pub(super) async fn wait_if_armed() {
+    pub(super) async fn wait_if_armed(workspace: &Path) {
+        // A parallel revert in another repository must never consume this release.
         let pair = GATE.get_or_init(Default::default).lock().clone();
-        if let Some((entered, release)) = pair {
+        if let Some((_, entered, release)) = pair.filter(|(path, _, _)| path == workspace) {
             entered.notify_one();
             release.notified().await;
         }
@@ -384,6 +428,7 @@ async fn load_refs(root: &Path, session_id: &str) -> Vec<(TurnCheckpoint, bool)>
         let (entry, has_cached_stats) = by_seq.entry(meta.seq).or_insert_with(|| {
             (
                 TurnCheckpoint {
+                    cursor: meta.cursor.clone(),
                     id: meta.id.clone(),
                     seq: meta.seq,
                     prompt: meta.prompt.clone(),
@@ -401,6 +446,7 @@ async fn load_refs(root: &Path, session_id: &str) -> Vec<(TurnCheckpoint, bool)>
         if meta.phase == "before" {
             entry.before_ref = rname.to_owned();
         } else if meta.phase == "after" {
+            entry.cursor = meta.cursor;
             entry.after_ref = Some(rname.to_owned());
             entry.completed_ms = meta.completed_ms;
             if let (Some(files), Some(add), Some(del)) =
@@ -423,7 +469,7 @@ async fn load_refs(root: &Path, session_id: &str) -> Vec<(TurnCheckpoint, bool)>
 /// Lists all recorded checkpoints for `session_id` directly from Git shadow refs.
 pub(super) async fn list(workspace: &Path, session_id: &str) -> Vec<TurnCheckpoint> {
     #[cfg(test)]
-    test_hook::wait_if_armed().await;
+    test_hook::wait_if_armed(workspace).await;
     let Some(root) = repo_root(workspace).await else {
         return Vec::new();
     };
@@ -485,8 +531,56 @@ pub(super) async fn diff_turn(
     })
 }
 
-/// Restores all non-ignored working tree files to the checkpoint's before or after snapshot
-/// without modifying `HEAD` or touching gitignored build artifacts.
+pub(super) async fn copy_prefix(
+    workspace: &Path,
+    destination: &str,
+    retained: &[TurnCheckpoint],
+) -> Result<()> {
+    for cp in retained {
+        let after = cp.after_ref.as_deref().ok_or_else(|| {
+            Error::Config(format!(
+                "cannot branch from unfinished checkpoint: {}",
+                cp.id
+            ))
+        })?;
+        for (phase, source) in [("before", cp.before_ref.as_str()), ("after", after)] {
+            let dest = ref_name(destination, cp.seq, phase);
+            run_git_checked(workspace, &["update-ref", &dest, source, ""]).await?;
+        }
+    }
+    Ok(())
+}
+
+fn position_ref(id: &str) -> String {
+    format!("refs/byok-position/{}", session_slug(id))
+}
+
+pub(super) async fn position(workspace: &Path, id: &str) -> Result<Option<(u32, RevertTarget)>> {
+    let Some(root) = repo_root(workspace).await else {
+        return Ok(None);
+    };
+    let current = run_git_checked(
+        &root,
+        &[
+            "for-each-ref",
+            "--format=%(contents:lines=1)",
+            &position_ref(id),
+        ],
+    )
+    .await?;
+    if current.trim().is_empty() {
+        return Ok(None);
+    }
+    let meta: RefMeta = serde_json::from_str(current.trim())?;
+    let target = match meta.phase.as_str() {
+        "after" => RevertTarget::After,
+        "before" => RevertTarget::Before,
+        _ => return Err(Error::Config("invalid checkpoint position".into())),
+    };
+    Ok(Some((meta.seq, target)))
+}
+
+/// Merge each turn separately: changes made between turns do not belong to the agent.
 pub(super) async fn restore(
     workspace: &Path,
     session_id: &str,
@@ -496,86 +590,122 @@ pub(super) async fn restore(
     let root = repo_root(workspace)
         .await
         .ok_or_else(|| Error::Config("workspace is not a git repository".into()))?;
-    let cp = load_refs(&root, session_id)
-        .await
-        .into_iter()
+    let items = load_refs(&root, session_id).await;
+    let locate = |seq, phase| {
+        items
+            .iter()
+            .position(|(cp, _)| cp.seq == seq)
+            .map(|i| i + usize::from(phase == RevertTarget::After))
+            .ok_or_else(|| Error::Config(format!("missing checkpoint boundary: {seq}")))
+    };
+    let cp = items
+        .iter()
         .map(|(cp, _)| cp)
-        .find(|item| item.id == checkpoint_id)
+        .find(|cp| cp.id == checkpoint_id)
         .ok_or_else(|| Error::Config(format!("checkpoint not found: {checkpoint_id}")))?;
-
     let target_ref = match target {
-        RevertTarget::Before => cp.before_ref.clone(),
-        RevertTarget::After => cp.after_ref.clone().ok_or_else(|| {
+        RevertTarget::Before => &cp.before_ref,
+        RevertTarget::After => cp.after_ref.as_ref().ok_or_else(|| {
             Error::Config(format!("checkpoint has no after state: {checkpoint_id}"))
         })?,
     };
-    let target_tree = run_git_checked(&root, &["rev-parse", &format!("{target_ref}^{{tree}}")])
-        .await?
-        .trim()
-        .to_owned();
-
-    // 1. Remove non-ignored files present now that did not exist in `target_tree`.
-    let current_tree = snapshot_tree(&root).await?;
-    let deleted_out = run_git(
+    let start = match position(&root, session_id).await? {
+        Some((seq, phase)) => locate(seq, phase)?,
+        None => items.len(),
+    };
+    let end = locate(cp.seq, target)?;
+    let initial = snapshot_tree(&root).await?;
+    let mut tree = initial.clone();
+    let mut index = start;
+    while index != end {
+        let next = if index > end { index - 1 } else { index + 1 };
+        let turn = &items[index.min(next)].0;
+        let after = turn.after_ref.as_ref().ok_or_else(|| {
+            Error::Config(format!("cannot revert unfinished checkpoint: {}", turn.id))
+        })?;
+        let (base, desired) = if index > end {
+            (after, &turn.before_ref)
+        } else {
+            (&turn.before_ref, after)
+        };
+        let temp = TempIndex::new();
+        let path = temp.as_str();
+        let envs = [("GIT_INDEX_FILE", path.as_str())];
+        // --aggressive resolves one-sided deletes, but keeps edit/delete conflicts unmerged.
+        run_git_env_checked(
+            &root,
+            &[
+                "read-tree",
+                "-i",
+                "-m",
+                "--aggressive",
+                base,
+                &tree,
+                desired,
+            ],
+            &envs,
+        )
+        .await?;
+        tree = run_git_env_checked(&root, &["write-tree"], &envs)
+            .await
+            .map_err(|_| {
+                Error::Config(format!(
+                    "workspace edits conflict with checkpoint: {}",
+                    turn.id
+                ))
+            })?
+            .trim()
+            .to_owned();
+        index = next;
+    }
+    // One binary-safe patch validates the complete change before Git writes any files.
+    apply_trees(&root, &initial, &tree).await?;
+    if let Err(error) = run_git_checked(
         &root,
+        &["update-ref", &position_ref(session_id), target_ref],
+    )
+    .await
+    {
+        apply_trees(&root, &tree, &initial).await?;
+        return Err(error);
+    }
+    Ok(cp.clone())
+}
+
+async fn apply_trees(root: &Path, from: &str, to: &str) -> Result<()> {
+    if from == to {
+        return Ok(());
+    }
+    let diff = run_git(
+        root,
         &[
             "diff",
-            "--name-only",
-            "--diff-filter=D",
-            "-z",
-            &current_tree,
-            &target_tree,
+            "--binary",
+            "--no-ext-diff",
+            "--no-renames",
+            "--no-textconv",
+            from,
+            to,
         ],
     )
     .await?;
-    if !deleted_out.status.success() {
-        return Err(Error::Config(
-            "failed to compute files to remove during revert".into(),
-        ));
+    if !diff.status.success() || diff.stdout.is_empty() {
+        return Err(Error::Config("failed to generate checkpoint patch".into()));
     }
-    for raw_path in deleted_out.stdout.split(|&b| b == 0) {
-        if raw_path.is_empty() {
-            continue;
-        }
-        let rel = String::from_utf8_lossy(raw_path);
-        let full = root.join(rel.as_ref());
-        if full.is_file() || full.is_symlink() {
-            let _ = std::fs::remove_file(&full);
-            prune_empty_parents(&full, &root);
-        }
-    }
-
-    // 2. Materialize `target_tree` into the working tree via a throwaway index.
-    let temp = TempIndex::new();
-    let index_str = temp.as_str();
-    let envs = [("GIT_INDEX_FILE", index_str.as_str())];
-    run_git_env_checked(&root, &["read-tree", &target_tree], &envs).await?;
-    run_git_env_checked(
-        &root,
-        &["-c", "core.autocrlf=false", "checkout-index", "-a", "-f"],
-        &envs,
+    let patch = tempfile::NamedTempFile::new()?;
+    tokio::fs::write(patch.path(), diff.stdout).await?;
+    run_git_checked(
+        root,
+        &[
+            "-c",
+            "core.autocrlf=false",
+            "apply",
+            "--whitespace=nowarn",
+            &patch.path().to_string_lossy(),
+        ],
     )
     .await?;
-
-    // 3. Re-sync real index with HEAD (without touching disk) so staged entries don't drift.
-    if has_head(&root).await {
-        let _ = run_git(&root, &["reset", "--mixed", "HEAD"]).await;
-    }
-
-    Ok(cp)
-}
-
-fn prune_empty_parents(file: &Path, stop_at: &Path) {
-    let mut cur: Option<PathBuf> = file.parent().map(Path::to_path_buf);
-    while let Some(dir) = cur {
-        if dir == stop_at || !dir.starts_with(stop_at) {
-            break;
-        }
-        if std::fs::remove_dir(&dir).is_err() {
-            break;
-        }
-        cur = dir.parent().map(Path::to_path_buf);
-    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -686,6 +816,61 @@ mod tests {
             "hello\nfrom agent\n"
         );
         assert!(repo.path().join("nested/created.rs").exists());
+    }
+
+    #[tokio::test]
+    async fn revert_preserves_unrelated_edits_between_turns_new_files_and_staging() {
+        let repo = init_temp_repo().await;
+        let root = repo.path();
+        let first = capture_before(root, "one", "first").await.unwrap().unwrap();
+        std::fs::write(root.join("README.md"), "changed").unwrap();
+        capture_after(root, "one", first).await.unwrap();
+        std::fs::write(root.join("mine"), "staged").unwrap();
+        run_git_checked(root, &["add", "mine"]).await.unwrap();
+        let second = capture_before(root, "one", "second")
+            .await
+            .unwrap()
+            .unwrap();
+        std::fs::rename(root.join("README.md"), root.join("renamed")).unwrap();
+        capture_after(root, "one", second).await.unwrap();
+        std::fs::write(root.join("mine"), "unstaged").unwrap();
+        std::fs::write(root.join("new"), "later").unwrap();
+        restore(root, "one", "cp-1", RevertTarget::Before)
+            .await
+            .unwrap();
+        assert!(!root.join("renamed").exists());
+        assert_eq!(
+            std::fs::read_to_string(root.join("README.md")).unwrap(),
+            "hello\n"
+        );
+        assert_eq!(std::fs::read_to_string(root.join("new")).unwrap(), "later");
+        assert_eq!(
+            std::fs::read_to_string(root.join("mine")).unwrap(),
+            "unstaged"
+        );
+        assert_eq!(
+            run_git_checked(root, &["show", ":mine"]).await.unwrap(),
+            "staged"
+        );
+    }
+
+    #[tokio::test]
+    async fn revert_refuses_conflicting_changes_without_removing_other_files() {
+        let repo = init_temp_repo().await;
+        let root = repo.path();
+        let first = capture_before(root, "one", "first").await.unwrap().unwrap();
+        std::fs::write(root.join("README.md"), "agent").unwrap();
+        std::fs::write(root.join("added"), "agent").unwrap();
+        capture_after(root, "one", first).await.unwrap();
+        std::fs::write(root.join("README.md"), "mine").unwrap();
+        assert!(restore(root, "one", "cp-1", RevertTarget::Before)
+            .await
+            .is_err());
+        assert_eq!(
+            std::fs::read_to_string(root.join("README.md")).unwrap(),
+            "mine"
+        );
+        assert!(root.join("added").exists());
     }
 
     #[tokio::test]

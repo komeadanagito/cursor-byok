@@ -69,6 +69,8 @@ export interface TranscriptRow {
   kind: "human" | "assistant" | "thinking" | "tool" | "todos" | string;
   status?: "done" | "loading" | "error" | "sending" | "completed" | string;
   text?: string;
+  images?: number;
+  imageIds?: string[];
   seconds?: number;
   wait?: string;
   blocks?: ProseBlock[];
@@ -141,6 +143,7 @@ export interface ChatPayload {
   error?: string | null;
   readOnly?: boolean;
   checkpointRev?: number;
+  checkpointThrough?: number;
   retry?: { attempt?: number; seconds?: number } | null;
   from?: number;
   rows?: TranscriptRow[];
@@ -189,20 +192,31 @@ export type ActivePlace =
       branch?: string | null;
     };
 
+export interface DirectoryPage {
+  type: "directories";
+  path: string;
+  separator: string;
+  roots: string[];
+  names: string[];
+  next: string | null;
+}
+
 export type CommandReply =
+  | DirectoryPage
   | { type: "done"; session?: string | null; workspace?: string }
   | { type: "refused"; code?: string; message?: string }
   | { type: "menu"; items: MenuItemOption[] }
+  | { type: "image_preview"; bodyBase64: string }
   | { type: "git_status"; status: GitStatusInfo }
   | { type: "git_diff"; path?: string | null; diff: string; truncated?: boolean }
   | { type: "git_commit"; hash: string; pushed?: boolean }
   | { type: "worktree_removed"; workspace?: string }
   | { type: "checkpoints"; items: CheckpointItem[] }
   | { type: "checkpoint_diff"; id: string; diff: string; truncated?: boolean }
-  | { type: "checkpoint_reverted"; id: string; prompt?: string }
+  | { type: "checkpoint_reverted"; session: string; id: string; prompt?: string }
   | { type: "handoff_prepared"; workspace: string; agent: string; prompt?: string }
   | { type: "handoff_done"; session: string; agent: string }
-  | { type: "project_files"; items?: ProjectFileEntry[]; files?: ProjectFileEntry[] }
+  | { type: "project_files"; entries: ProjectFileEntry[]; truncated: boolean }
   | {
       type: "project_preview";
       path: string;
@@ -255,22 +269,17 @@ export function matchCheckpointsToGroups(
   const byKey = new Map<string, CheckpointItem>();
   if (!checkpoints.length) return byKey;
   const humanGroups = groups.filter((g) => g.kind === "human" && g.rows[0]?.status !== "sending");
-  let cursor = 0;
-  for (const cp of checkpoints) {
+  let cursor = humanGroups.length;
+  // Imported history predates local checkpoints, even when prompts repeat.
+  for (const cp of [...checkpoints].reverse()) {
     const prefix = (cp.prompt ?? "").replace(/…$/, "").trim();
-    let matched = -1;
-    if (prefix) {
-      for (let i = cursor; i < humanGroups.length; i++) {
-        const text = (humanGroups[i].rows[0]?.text ?? "").trim();
-        if (text.startsWith(prefix)) {
-          matched = i;
-          break;
-        }
+    for (let i = cursor - 1; i >= 0; i--) {
+      const text = (humanGroups[i].rows[0]?.text ?? "").trim();
+      if (prefix ? text.startsWith(prefix) : !text) {
+        byKey.set(humanGroups[i].key, cp);
+        cursor = i;
+        break;
       }
-    }
-    if (matched >= 0) {
-      byKey.set(humanGroups[matched].key, cp);
-      cursor = matched + 1;
     }
   }
   return byKey;

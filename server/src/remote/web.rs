@@ -1,5 +1,7 @@
 //! Serves one local Agent workspace to loopback clients and independently authorized phones.
 mod alerts;
+mod cursor_revert;
+mod directories;
 mod publish;
 mod queue;
 use queue::{Message as QueuedMessage, Queues, Settings};
@@ -474,6 +476,10 @@ enum Request {
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 enum Command {
+    ListDirectories {
+        path: Option<String>,
+        after: Option<String>,
+    },
     AddProject {
         path: String,
     },
@@ -485,6 +491,9 @@ enum Command {
     },
     StartScratch,
     ImageChunk(Chunk),
+    ImagePreview {
+        id: String,
+    },
     ImageCancel {
         id: String,
     },
@@ -582,6 +591,8 @@ const MODES: [(&str, pb::AgentMode); 5] = [
 
 /// Why a command was not carried out, as a code the phone has words for.
 enum Refusal {
+    CheckpointBusy,
+    CheckpointUnsupported,
     Image(ImageError),
     QueueFull,
     InvalidProject,
@@ -603,6 +614,8 @@ impl From<Error> for Refusal {
 impl Refusal {
     fn code(&self) -> &'static str {
         match self {
+            Self::CheckpointBusy => "checkpoint_busy",
+            Self::CheckpointUnsupported => "checkpoint_unsupported",
             Self::InvalidProject => "invalid_project",
             Self::Offline => "offline",
             Self::Image(ImageError::Invalid) => "image_invalid",
@@ -898,9 +911,60 @@ impl<'a> Session<'a> {
                 });
                 (true, None)
             }
+            Command::CheckpointRevert { id, target }
+                if self.chat.as_ref().is_some_and(|chat| chat.agent.is_none()) =>
+            {
+                let runtime = self.runtime.clone();
+                let stop = self.session_stop.clone();
+                let git_gate = self.git_gate.clone();
+                let prompts = self
+                    .chat
+                    .as_ref()
+                    .unwrap()
+                    .transcript
+                    .rows()
+                    .iter()
+                    .filter(|row| row.kind() == "human")
+                    .map(|row| row.text().to_owned())
+                    .collect::<Vec<_>>();
+                tokio::spawn(async move {
+                    let _guard = git_gate.lock().await;
+                    let outcome = async {
+                        if read_only {
+                            return Err(Refusal::ReadOnly);
+                        }
+                        runtime
+                            .revert_cursor(
+                                session.as_deref().ok_or(Refusal::Gone)?,
+                                workspace.as_deref().ok_or(Refusal::Gone)?,
+                                &id,
+                                target,
+                                &prompts,
+                                &stop,
+                            )
+                            .await
+                    }
+                    .await;
+                    let reply = match outcome {
+                        Ok((restored, prompt)) => CommandReply {
+                            result: Ok(
+                                json!({"type":"checkpoint_reverted", "id":id, "target":target, "prompt":prompt}),
+                            ),
+                            session: Some(restored),
+                        },
+                        Err(error) => CommandReply {
+                            result: Err(error),
+                            session,
+                        },
+                    };
+                    let _ = tx.send(reply);
+                });
+                (true, None)
+            }
             Command::CheckpointRevert { id, target } => {
                 let agent_session = self.chat.as_ref().and_then(|c| c.agent_session.clone());
-                let checkpoint_rev = self.chat.as_ref().map(|c| Arc::clone(&c.checkpoint_rev));
+                let runtime = self.runtime.clone();
+                let stop = self.session_stop.clone();
                 let git_gate = Arc::clone(&self.git_gate);
                 tokio::spawn(async move {
                     let _guard = git_gate.lock().await;
@@ -909,25 +973,17 @@ impl<'a> Session<'a> {
                             return Err(Refusal::ReadOnly);
                         }
                         let session_id = session.as_deref().ok_or(Refusal::Gone)?;
-                        let workspace = workspace.as_deref().ok_or(Refusal::Gone)?;
-                        let cp = checkpoint::restore(
-                            std::path::Path::new(workspace),
-                            session_id,
-                            &id,
-                            target,
-                        )
-                        .await?;
-                        if let Some(shared) = agent_session {
-                            let guard = shared.lock();
-                            guard.checkpoint_rev.fetch_add(1, Ordering::Relaxed);
-                            guard.bump();
-                        } else if let Some(rev) = checkpoint_rev {
-                            rev.fetch_add(1, Ordering::Relaxed);
+                        let shared = agent_session.ok_or(Refusal::Gone)?;
+                        let _reservation =
+                            queue::RevertGuard::acquire(runtime.queues.get(session_id)?)?;
+                        if shared.lock().busy() || stop.is_cancelled() {
+                            return Err(Refusal::CheckpointBusy);
                         }
+                        let prompt = super::agents::rewind::restore(&shared, &id, target).await?;
                         Ok(json!({
                             "type": "checkpoint_reverted",
-                            "id": cp.id,
-                            "prompt": cp.prompt,
+                            "id": id,
+                            "prompt": prompt,
                             "target": target,
                         }))
                     }
@@ -1011,6 +1067,16 @@ impl<'a> Session<'a> {
                     let _ = tx.send(CommandReply { result, session });
                 });
                 (false, None)
+            }
+            Command::ListDirectories { path, after } => {
+                let stop = self.session_stop.clone();
+                tokio::spawn(async move {
+                    let result = directories::list(path, after, stop)
+                        .await
+                        .ok_or(Refusal::InvalidProject);
+                    let _ = tx.send(CommandReply { result, session });
+                });
+                (true, None)
             }
             Command::ProjectFiles { query } => match self.project_root() {
                 Ok(root) => {
@@ -1174,7 +1240,9 @@ impl<'a> Session<'a> {
                     Err(command) => {
                         let unchanged = matches!(
                             command,
-                            Command::ImageChunk(_) | Command::ImageCancel { .. }
+                            Command::ImageChunk(_)
+                                | Command::ImagePreview { .. }
+                                | Command::ImageCancel { .. }
                         );
                         let result = self.carry_out(command).await;
                         // A draft that became a session, even if its first message then failed.
@@ -1251,11 +1319,23 @@ impl<'a> Session<'a> {
 
     async fn carry_out(&mut self, command: Command) -> Result<Value, Refusal> {
         match command {
-            Command::ImageChunk(chunk) => {
-                let chat = self.chat.as_mut().ok_or(Refusal::Gone)?;
-                if chat.agent.is_none() {
-                    return Err(Refusal::Image(ImageError::Unsupported));
+            Command::ImagePreview { id } => {
+                let chat = self.chat.as_ref().ok_or(Refusal::Gone)?;
+                let bytes = match &chat.agent_session {
+                    Some(shared) => shared.lock().transcript.preview(&id),
+                    None => chat.transcript.preview(&id),
                 }
+                .ok_or(Refusal::Image(ImageError::Invalid))?;
+                let data = super::images::preview(bytes)
+                    .await
+                    .map_err(Refusal::Image)?;
+                Ok(json!({"type":"image_preview","bodyBase64":data}))
+            }
+            Command::ImageChunk(chunk) => {
+                if self.is_read_only() {
+                    return Err(Refusal::ReadOnly);
+                }
+                let chat = self.chat.as_mut().ok_or(Refusal::Gone)?;
                 chat.uploads.append(chunk).await.map_err(Refusal::Image)?;
                 Ok(json!({"type":"done"}))
             }
@@ -1296,7 +1376,8 @@ impl<'a> Session<'a> {
                 self.carry_out_handoff(&target_agent, note.as_deref(), execute)
                     .await
             }
-            Command::ProjectFiles { .. }
+            Command::ListDirectories { .. }
+            | Command::ProjectFiles { .. }
             | Command::ProjectPreview { .. }
             | Command::GitStatus
             | Command::GitDiff { .. }
@@ -1382,10 +1463,12 @@ impl<'a> Session<'a> {
         let sessions = &self.runtime.sessions;
         match command {
             Command::Send { text, images } => {
-                if !images.is_empty() {
-                    return Err(Refusal::Image(ImageError::Unsupported));
+                let images = chat.uploads.resolve(&images).map_err(Refusal::Image)?;
+                let queued = self.say(text, images).await?;
+                if let Some(chat) = &mut self.chat {
+                    chat.uploads = Uploads::default();
                 }
-                if self.say(text).await? {
+                if queued {
                     return Ok(json!({"type":"done","queued":true}));
                 }
             }
@@ -1446,6 +1529,7 @@ impl<'a> Session<'a> {
             | Command::CheckpointRevert { .. }
             | Command::StartScratch
             | Command::AddProject { .. }
+            | Command::ListDirectories { .. }
             | Command::ProjectFiles { .. }
             | Command::ProjectPreview { .. }
             | Command::QueueEdit { .. }
@@ -1454,6 +1538,7 @@ impl<'a> Session<'a> {
             | Command::QueueResume
             | Command::Stop
             | Command::ImageChunk(_)
+            | Command::ImagePreview { .. }
             | Command::ImageCancel { .. }
             | Command::Handoff { .. } => unreachable!("handled above"),
         }
@@ -1531,7 +1616,24 @@ impl<'a> Session<'a> {
                         }
                     }
                 }
-                match &chat.place {
+                // Native CLI resume would put the discarded turns back into the model context.
+                // Keep the original attachment intact until the new session accepts the prompt.
+                let source = chat.agent_session.as_ref().filter(|s| s.lock().rewound());
+                let _reservation = source
+                    .map(|state| {
+                        let id = state.lock().id.clone();
+                        queue::RevertGuard::acquire(self.runtime.queues.get(&id)?)
+                    })
+                    .transpose()?;
+                let branch = source.map(|state| Place::Draft(state.lock().workspace.clone()));
+                let text = match source {
+                    Some(state) => state.lock().continuation(&text),
+                    None => text,
+                };
+                if text.len() > MAX_MESSAGE_BYTES {
+                    return Err(Refusal::QueueFull);
+                }
+                match branch.as_ref().unwrap_or(&chat.place) {
                     Place::Draft(workspace) => {
                         let target_workspace = if chat.draft_worktree {
                             let info = worktree::create(
@@ -1574,7 +1676,8 @@ impl<'a> Session<'a> {
                             }
                         }
                         let notify = shared.lock().notify.subscribe();
-                        shared.lock().selected_model = chat.agent_model.take();
+                        shared.lock().selected_model = selected;
+                        chat.agent_model = None;
                         chat.place = Place::Session(id);
                         chat.agent_session = Some(shared);
                         chat.agent_notify = Some(notify);
@@ -1705,6 +1808,7 @@ impl<'a> Session<'a> {
             | Command::CheckpointRevert { .. }
             | Command::StartScratch
             | Command::AddProject { .. }
+            | Command::ListDirectories { .. }
             | Command::ProjectFiles { .. }
             | Command::ProjectPreview { .. }
             | Command::QueueEdit { .. }
@@ -1713,6 +1817,7 @@ impl<'a> Session<'a> {
             | Command::QueueResume
             | Command::Stop
             | Command::ImageChunk(_)
+            | Command::ImagePreview { .. }
             | Command::ImageCancel { .. }
             | Command::Handoff { .. } => unreachable!("handled above"),
         }
@@ -1735,7 +1840,7 @@ impl<'a> Session<'a> {
                     let guard = shared.lock();
                     (
                         agent_display_name(guard.agent),
-                        guard.transcript.rows().to_vec(),
+                        guard.visible_rows().to_vec(),
                     )
                 } else if let Some(agent) = chat.agent {
                     (agent_display_name(agent), Vec::new())
@@ -1758,7 +1863,7 @@ impl<'a> Session<'a> {
             }
             self.chat = Some(Chat::new(Place::Draft(workspace.clone())));
             if execute {
-                self.say(prompt).await?;
+                self.say(prompt, Vec::new()).await?;
                 let session = self
                     .chat
                     .as_ref()
@@ -1838,8 +1943,19 @@ impl<'a> Session<'a> {
         }))
     }
 
-    async fn say(&mut self, text: String) -> Result<bool, Refusal> {
+    async fn say(
+        &mut self,
+        text: String,
+        images: Vec<Arc<super::images::Image>>,
+    ) -> Result<bool, Refusal> {
         let model = self.model().await?.ok_or(Refusal::NoModel)?;
+        // Official Cursor requests are forwarded byte-for-byte, outside the BYOK input path.
+        if !images.is_empty()
+            && !crate::cursor::compile::is_local_config_model_id(&model.model_id)
+            && !model.model_id.starts_with(crate::plugin::ADAPTER_ID_PREFIX)
+        {
+            return Err(Refusal::Image(ImageError::Unsupported));
+        }
         if self.chat.as_ref().is_some_and(|chat| chat.model.is_some())
             && self.runtime.models.find(&model.model_id).await?.is_none()
         {
@@ -1870,7 +1986,7 @@ impl<'a> Session<'a> {
         let workspace = draft_workspace.or_else(|| self.overview.borrow().workspace_of(&session));
         let message = QueuedMessage::new(
             text,
-            Settings::Cursor(mode, Box::new(model)),
+            Settings::Cursor(mode, Box::new(model), images),
             self.grant.clone(),
         );
         let queue = self.runtime.queues.get(&session)?;

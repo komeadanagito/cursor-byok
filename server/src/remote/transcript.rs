@@ -17,6 +17,8 @@ const MAX_OUTPUT_CHARS: usize = 4_000;
 pub(super) struct Row {
     #[serde(skip_serializing_if = "Option::is_none")]
     images: Option<usize>,
+    #[serde(rename = "imageIds", skip_serializing_if = "Vec::is_empty")]
+    image_ids: Vec<String>,
     key: String,
     kind: &'static str,
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -109,6 +111,7 @@ pub(super) struct AskedItem {
 #[derive(Default)]
 pub(super) struct Transcript {
     rows: Vec<Row>,
+    previews: VecDeque<(String, std::sync::Arc<[u8]>)>,
     tools: HashMap<String, usize>,
     pending: Vec<pb::AgentHostTurnAwaitingInput>,
     asked_items: Vec<AskedItem>,
@@ -191,6 +194,58 @@ impl Transcript {
     pub fn said_with_images(&mut self, text: &str, images: usize) {
         self.said(text);
         self.last().images = (images > 0).then_some(images);
+    }
+
+    pub fn said_with_uploads(
+        &mut self,
+        text: &str,
+        images: &[std::sync::Arc<super::images::Image>],
+    ) {
+        self.said_with_images(text, images.len());
+        for image in images {
+            self.attach_image(image.bytes());
+        }
+    }
+
+    pub fn attach_encoded_image(&mut self, data: &str) {
+        if let Some(bytes) = super::images::decoded_preview_source(data) {
+            self.attach_image(&bytes);
+        }
+    }
+
+    pub(super) fn attach_image(&mut self, bytes: &[u8]) {
+        // Retain only recent attachments; neither raw bytes nor local paths belong in chat deltas.
+        if bytes.len() > 4 * 1024 * 1024 || image::guess_format(bytes).is_err() {
+            return;
+        }
+        while self.previews.len() >= 16
+            || self
+                .previews
+                .iter()
+                .map(|(_, data)| data.len())
+                .sum::<usize>()
+                + bytes.len()
+                > 8 * 1024 * 1024
+        {
+            if let Some((old, _)) = self.previews.pop_front() {
+                for row in self.rows.iter_mut().rev() {
+                    if row.image_ids.contains(&old) {
+                        row.image_ids.retain(|id| id != &old);
+                        break;
+                    }
+                }
+            }
+        }
+        let id = uuid::Uuid::new_v4().to_string();
+        self.last().image_ids.push(id.clone());
+        self.previews.push_back((id, bytes.into()));
+    }
+
+    pub fn preview(&self, id: &str) -> Option<std::sync::Arc<[u8]>> {
+        self.previews
+            .iter()
+            .find(|(key, _)| key == id)
+            .map(|(_, data)| data.clone())
     }
 
     /// Appends a replayed human message chunk to the current human row when adjacent.
@@ -727,9 +782,22 @@ impl Transcript {
     }
 
     fn human(&mut self, user: &pb::UserMessage) {
-        self.close_segment();
-        if !user.text.trim().is_empty() {
-            self.push("human").text = user.text.clone();
+        use pb::selected_image::DataOrBlobId;
+        let images = user
+            .selected_context
+            .as_ref()
+            .map_or(&[][..], |context| context.selected_images.as_slice());
+        if user.text.trim().is_empty() && images.is_empty() {
+            self.close_segment();
+            return;
+        }
+        self.said_with_images(&user.text, images.len());
+        for image in images {
+            match &image.data_or_blob_id {
+                Some(DataOrBlobId::Data(data)) => self.attach_image(data),
+                Some(DataOrBlobId::BlobIdWithData(blob)) => self.attach_image(&blob.data),
+                _ => {}
+            }
         }
     }
 
@@ -819,6 +887,7 @@ impl Transcript {
         self.next_key += 1;
         self.rows.push(Row {
             images: None,
+            image_ids: Vec::new(),
             key: self.next_key.to_string(),
             kind,
             text: String::new(),
@@ -1237,6 +1306,24 @@ mod tests {
             (&rows[1]["status"], &rows[1]["tool"]["output"]),
             (&json!("error"), &json!("no"))
         );
+    }
+
+    #[test]
+    fn cursor_image_only_turn_survives_even_without_embedded_bytes() {
+        let mut transcript = Transcript::default();
+        transcript.restore(vec![pb::AgentConversationTurn {
+            user_message: Some(pb::UserMessage {
+                selected_context: Some(pb::SelectedContext {
+                    selected_images: vec![pb::SelectedImage::default()],
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }]);
+        let rows = shown(&mut transcript);
+        assert_eq!(rows[0]["kind"], "human");
+        assert_eq!(rows[0]["images"], 1);
     }
 
     #[test]

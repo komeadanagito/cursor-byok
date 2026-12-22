@@ -8,20 +8,37 @@ use serde_json::{json, Value};
 
 use super::MAX_FILE_BYTES;
 
-pub(super) fn read(file: File, path: &str) -> Option<Value> {
+pub(super) fn read(mut file: File, path: &str) -> Option<Value> {
     let mut bytes = Vec::new();
-    file.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes).ok()?;
+    file.by_ref()
+        .take(MAX_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
     let mut truncated = bytes.len() as u64 > MAX_FILE_BYTES;
-    bytes.truncate(MAX_FILE_BYTES as usize);
     let content_type = if let Ok(format) = image::guess_format(&bytes) {
         use image::ImageFormat;
         match format {
             ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::Gif | ImageFormat::WebP => {
-                format.to_mime_type()
+                if truncated {
+                    // Unlike text, a prefix of a compressed image is not a preview.
+                    const MAX_IMAGE_BYTES: u64 = 16 * 1024 * 1024;
+                    file.take(MAX_IMAGE_BYTES - MAX_FILE_BYTES)
+                        .read_to_end(&mut bytes)
+                        .ok()?;
+                    if bytes.len() as u64 > MAX_IMAGE_BYTES {
+                        return None;
+                    }
+                    bytes = super::super::images::thumbnail(&bytes).ok()?;
+                    truncated = false;
+                    "image/jpeg"
+                } else {
+                    format.to_mime_type()
+                }
             }
             _ => return None,
         }
     } else {
+        bytes.truncate(MAX_FILE_BYTES as usize);
         let mut text = decode(&bytes, truncated)?;
         if text.contains('\0') {
             return None;

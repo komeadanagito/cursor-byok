@@ -177,6 +177,16 @@ impl Overview {
             .filter(|turn| !turn.is_empty())
     }
 
+    pub(super) fn idle(&self, id: &str) -> bool {
+        self.open
+            .as_ref()
+            .and_then(|open| open.sessions.get(id))
+            .is_some_and(|session| {
+                session.status() == pb::AgentHostSessionStatus::Idle
+                    && self.cursor_turns(id).next().is_none()
+            })
+    }
+
     pub fn model(&self, session: &str) -> Option<pb::RequestedModel> {
         let session = self.open.as_ref()?.sessions.get(session)?;
         match &session.requested_model {
@@ -449,17 +459,48 @@ impl Sessions {
         Ok(session_id)
     }
 
+    pub async fn fork(&self, session_id: &str, last_turn_id: &str) -> Result<String> {
+        let request = pb::ForkAgentHostSessionRequest {
+            session_id: session_id.into(),
+            last_turn_id: Some(last_turn_id.into()),
+        };
+        let response: pb::ForkAgentHostSessionResponse =
+            self.relay.call("ForkSession", &request).await?;
+        if response.session_id.is_empty() || response.session_id == session_id {
+            return Err(Error::Protocol(
+                "Cursor fork did not create a new session".into(),
+            ));
+        }
+        Ok(response.session_id)
+    }
+
     pub fn attach(
         &self,
         session_id: &str,
     ) -> Result<impl Stream<Item = Result<pb::AgentHostSessionEvent>> + Send + 'static> {
-        self.relay.stream(
+        let stream = self.relay.stream::<_, pb::AgentHostSessionEvent>(
             "AttachSession",
             &pb::AttachAgentHostSessionRequest {
                 session_id: session_id.into(),
                 last_event_id: None,
             },
-        )
+        )?;
+        let modes = self.modes.clone();
+        Ok(stream.map(move |event| {
+            let mut event = event?;
+            if let Some(pb::agent_host_session_event::Event::InteractionUpdate(update)) =
+                &mut event.event
+            {
+                if let Some(pb::interaction_update::Message::UserMessageAppended(appended)) =
+                    &mut update.message
+                {
+                    if let Some(user) = &mut appended.user_message {
+                        modes.restore_images(user);
+                    }
+                }
+            }
+            Ok(event)
+        }))
     }
 
     /// The turns a saved state refers to, the latest ones only.
@@ -495,7 +536,11 @@ impl Sessions {
                 Ok(pb::AgentConversationTurn {
                     user_message: user
                         .map(|data| pb::UserMessage::decode(data.as_slice()))
-                        .transpose()?,
+                        .transpose()?
+                        .map(|mut user| {
+                            self.modes.restore_images(&mut user);
+                            user
+                        }),
                     steps: steps
                         .map(|data| Ok(pb::ConversationStep::decode(data.as_slice())?))
                         .collect::<Result<_>>()?,
@@ -551,9 +596,20 @@ impl Sessions {
         text: String,
         mode: pb::AgentMode,
         model: pb::RequestedModel,
+        images: &[Arc<super::images::Image>],
     ) -> Result<String> {
         let message_id = Uuid::new_v4().to_string();
-        self.modes.choose(message_id.clone(), mode);
+        let selected = images
+            .iter()
+            .map(|image| pb::SelectedImage {
+                mime_type: image.mime().into(),
+                data_or_blob_id: Some(pb::selected_image::DataOrBlobId::Data(
+                    image.bytes().to_vec(),
+                )),
+                ..Default::default()
+            })
+            .collect();
+        self.modes.choose(message_id.clone(), mode, selected);
         let request = pb::SendAgentHostMessageRequest {
             session_id: session_id.into(),
             text,

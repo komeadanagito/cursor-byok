@@ -44,6 +44,10 @@ pub(super) struct Image {
 }
 
 impl Image {
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
     pub fn mime(&self) -> &'static str {
         self.mime
     }
@@ -167,6 +171,47 @@ impl Uploads {
         }
         Ok(ready)
     }
+}
+
+// A preview is a separate budget from uploads: a long conversation must not
+// exhaust the permits needed to send the next message.
+const PREVIEW_INPUT_LIMIT: usize = 4 * 1024 * 1024;
+
+pub(super) fn decoded_preview_source(data: &str) -> Option<Vec<u8>> {
+    if data.len() > PREVIEW_INPUT_LIMIT.div_ceil(3) * 4 {
+        return None;
+    }
+    STANDARD.decode(data).ok()
+}
+
+pub(super) async fn preview(bytes: Arc<[u8]>) -> Result<String, ImageError> {
+    let slot = DECODERS.try_acquire().map_err(|_| ImageError::Busy)?;
+    tokio::task::spawn_blocking(move || {
+        let _slot = slot;
+        thumbnail(&bytes).map(|jpeg| STANDARD.encode(jpeg))
+    })
+    .await
+    .map_err(|_| ImageError::Invalid)?
+}
+
+pub(super) fn thumbnail(bytes: &[u8]) -> Result<Vec<u8>, ImageError> {
+    let mut reader = ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|_| ImageError::Invalid)?;
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(8192);
+    limits.max_image_height = Some(8192);
+    limits.max_alloc = Some(64 * 1024 * 1024);
+    reader.limits(limits);
+    let mut image = reader.decode().map_err(|_| ImageError::Invalid)?;
+    if image.width().max(image.height()) > 800 {
+        image = image.thumbnail(800, 800);
+    }
+    let mut jpeg = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 85)
+        .encode_image(&image.to_rgb8())
+        .map_err(|_| ImageError::Invalid)?;
+    Ok(jpeg)
 }
 
 #[cfg(test)]

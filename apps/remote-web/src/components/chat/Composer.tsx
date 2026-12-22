@@ -28,9 +28,8 @@ import { Input, Spinner } from "~/components/ui/primitives";
 import { getCopy } from "~/lib/i18n";
 import { normalizeTuningGroup, type MenuItemOption, type ProjectFileEntry } from "~/lib/protocol";
 import { cn, workspaceTitle } from "~/lib/utils";
+import { MAX_IMAGES } from "~/transport/images";
 import { placeKey, useRemoteStore } from "~/transport/store";
-
-const MAX_IMAGES = 4;
 
 interface AttachedPhoto {
   id: string;
@@ -328,11 +327,10 @@ export function Composer() {
     };
   }, [mentionMatch?.query, online, searchProjectFiles]);
 
-  // Clean up object URLs on unmount or thread switch
+  const photoUrls = useRef(new Set<string>());
   useEffect(() => {
-    return () => {
-      photos.forEach((p) => URL.revokeObjectURL(p.url));
-    };
+    const urls = photoUrls.current;
+    return () => urls.forEach((url) => URL.revokeObjectURL(url));
   }, []);
 
   useEffect(() => {
@@ -344,24 +342,23 @@ export function Composer() {
 
   const addImageFiles = (files: FileList | File[]) => {
     const incoming = Array.from(files).filter((f) => f.type.startsWith("image/"));
-    if (!incoming.length) return;
-    setPhotos((prev) => {
-      const room = Math.max(0, MAX_IMAGES - prev.length);
-      const next = incoming.slice(0, room).map((file) => ({
-        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-        file,
-        url: URL.createObjectURL(file),
-      }));
-      return [...prev, ...next];
+    if (!incoming.length || sending) return;
+    if (incoming.length + photos.length > MAX_IMAGES) {
+      useRemoteStore.getState().toast(copy.refused.image_too_large, "error");
+      return;
+    }
+    const next = incoming.map((file) => {
+      const url = URL.createObjectURL(file);
+      photoUrls.current.add(url);
+      return { id: url, file, url };
     });
+    setPhotos((prev) => [...prev, ...next]);
   };
 
-  const removePhoto = (id: string) => {
-    setPhotos((prev) => {
-      const target = prev.find((p) => p.id === id);
-      if (target) URL.revokeObjectURL(target.url);
-      return prev.filter((p) => p.id !== id);
-    });
+  const removePhoto = (url: string) => {
+    URL.revokeObjectURL(url);
+    photoUrls.current.delete(url);
+    setPhotos((prev) => prev.filter((p) => p.url !== url));
   };
 
   const insertMention = (path: string) => {
@@ -390,6 +387,7 @@ export function Composer() {
     setSending(false);
     if (ok && photos.length > 0) {
       photos.forEach((p) => URL.revokeObjectURL(p.url));
+      photoUrls.current.clear();
       setPhotos([]);
     }
     textareaRef.current?.focus();
@@ -587,7 +585,8 @@ export function Composer() {
                     />
                     <button
                       type="button"
-                      aria-label="Remove image"
+                      aria-label={copy.composer.removeImage}
+                      disabled={sending}
                       onClick={() => removePhoto(photo.id)}
                       className="absolute top-1 right-1 flex size-4 cursor-pointer items-center justify-center rounded-full bg-black/70 text-white opacity-90 hover:bg-black"
                     >
@@ -645,7 +644,7 @@ export function Composer() {
                 <Button
                   variant="ghost"
                   size="icon-sm-pill"
-                  disabled={!online || photos.length >= MAX_IMAGES}
+                  disabled={!online || sending || photos.length >= MAX_IMAGES}
                   title={copy.composer.attachImages}
                   aria-label={copy.composer.attachImages}
                   onClick={() => fileInputRef.current?.click()}

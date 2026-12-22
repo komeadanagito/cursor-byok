@@ -1,6 +1,5 @@
 //! Liquid Glass workspace dialogs: AddProject, Handoff, Checkpoints, FilePreview, and Settings.
 import {
-  FolderPlusIcon,
   GlobeIcon,
   MoonIcon,
   RefreshCwIcon,
@@ -14,7 +13,8 @@ import { useEffect, useState } from "react";
 import { AgentIcon } from "~/components/brand/AgentIcon";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogHeader, DialogPopup } from "~/components/ui/dialog";
-import { Input, Spinner, Textarea } from "~/components/ui/primitives";
+import { Spinner, Textarea } from "~/components/ui/primitives";
+import { DirectoryPicker } from "./DirectoryPicker";
 import { getCopy, type Locale } from "~/lib/i18n";
 import { projectAgents, workspaceOfSession } from "~/lib/protocol";
 import type { ThemePreference } from "~/lib/theme";
@@ -26,49 +26,12 @@ export function AddProjectDialog() {
   const open = useRemoteStore((s) => s.addProjectOpen);
   const setOpen = useRemoteStore((s) => s.setAddProjectOpen);
   const locale = useRemoteStore((s) => s.locale);
-  const addProject = useRemoteStore((s) => s.addProject);
-  const copy = getCopy(locale);
-
-  const [path, setPath] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    if (open) setPath("");
-  }, [open]);
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!path.trim() || busy) return;
-    setBusy(true);
-    await addProject(path);
-    setBusy(false);
-  };
-
+  const copy = getCopy(locale).addProjectDialog;
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogPopup size="sm">
-        <DialogHeader
-          title={copy.addProjectDialog.title}
-          description={copy.addProjectDialog.desc}
-        />
-        <form onSubmit={(e) => void submit(e)} className="space-y-4 p-5">
-          <Input
-            autoFocus
-            value={path}
-            onChange={(e) => setPath(e.target.value)}
-            placeholder={copy.addProjectDialog.placeholder}
-            className="font-mono text-xs"
-          />
-          <div className="flex items-center justify-end gap-2">
-            <Button variant="outline" size="pill" onClick={() => setOpen(false)}>
-              {copy.addProjectDialog.cancel}
-            </Button>
-            <Button type="submit" size="pill" disabled={!path.trim() || busy}>
-              <FolderPlusIcon className="size-3.5" />
-              <span>{copy.addProjectDialog.submit}</span>
-            </Button>
-          </div>
-        </form>
+      <DialogPopup>
+        <DialogHeader title={copy.title} description={copy.desc} />
+        {open && <DirectoryPicker />}
       </DialogPopup>
     </Dialog>
   );

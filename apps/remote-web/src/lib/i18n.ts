@@ -95,6 +95,8 @@ export function getCopy(locale: Locale) {
       searchModels: zh ? "搜索模型…" : "Filter models…",
       chooseModel: zh ? "选择模型" : "Select model",
       attachImages: zh ? "添加图片" : "Attach images",
+      removeImage: zh ? "移除图片" : "Remove image",
+      previewImage: zh ? "查看图片" : "View image",
       dropImages: zh ? "松开以添加图片" : "Drop images to attach",
       mentionFile: zh ? "引用项目文件 (@)" : "Mention project file (@)",
       searchingFiles: zh ? "搜索项目中…" : "Searching files…",
@@ -192,8 +194,8 @@ export function getCopy(locale: Locale) {
       revert: zh ? "回滚" : "Revert",
       confirmTitle: (seq: number) => (zh ? `回滚第 ${seq} 轮检查点` : `Revert turn #${seq}`),
       confirmNote: zh
-        ? "选择将工作区文件恢复到此轮对话开始前或结束后的状态。"
-        : "Choose whether to restore workspace files to before or after this turn.",
+        ? "将文件和对话恢复到本轮开始前或结束后。继续发送时会在新会话中接续保留的对话。"
+        : "Restore files and conversation to before or after this turn. Your next message starts a new session with the retained conversation.",
       revertBefore: zh ? "恢复到本轮开始前" : "Restore before turn",
       revertAndEdit: zh ? "恢复并重新编辑提示词" : "Restore & edit prompt",
       revertAfter: zh ? "恢复到本轮结束后" : "Restore after turn",
@@ -214,7 +216,15 @@ export function getCopy(locale: Locale) {
     },
     addProjectDialog: {
       title: zh ? "添加项目目录" : "Add project directory",
-      desc: zh ? "输入电脑上的绝对路径，将该目录加入工作区侧边栏。" : "Enter an absolute directory path on the connected computer.",
+      desc: zh ? "浏览已连接电脑上的文件夹，或输入绝对路径。" : "Browse folders on the connected computer or enter an absolute path.",
+      drive: zh ? "磁盘" : "Drive",
+      home: zh ? "主目录" : "Home folder",
+      parent: zh ? "上一级" : "Parent folder",
+      path: zh ? "目录路径" : "Folder path",
+      go: zh ? "前往" : "Go",
+      empty: zh ? "没有子文件夹" : "No subfolders",
+      more: zh ? "加载更多文件夹" : "Load more folders",
+      unavailable: zh ? "无法列出子文件夹，请检查路径和访问权限。" : "Cannot list folders. Check the path and permissions.",
       placeholder: zh ? "/Users/you/projects/my-app" : "/Users/you/projects/my-app",
       submit: zh ? "添加项目" : "Add project",
       cancel: zh ? "取消" : "Cancel",
@@ -276,9 +286,15 @@ export function getCopy(locale: Locale) {
     refused: {
       invalid_project: zh ? "目录不存在或无法访问" : "Directory not found or inaccessible",
       offline: zh ? "连接已断开，请稍后重试" : "Disconnected — please retry",
+      image_invalid: zh ? "无法读取图片，请检查文件后重试" : "Could not read the image. Check the file and try again.",
+      image_busy: zh ? "图片处理繁忙，请稍后重试" : "Image processing is busy. Please retry shortly.",
+      image_too_large: zh ? "每条消息最多 4 张图片，压缩后合计不超过 4 MiB" : "Attach up to 4 images, up to 4 MiB in total after compression.",
+      image_unsupported: zh ? "当前会话不支持发送图片" : "This conversation does not support image uploads.",
       gone: zh ? "该请求已在其他位置处理或失效" : "Request already handled or expired",
       no_model: zh ? "当前没有可用模型" : "No model available",
       read_only: zh ? "当前会话为只读，无法发送" : "Session is read-only",
+      checkpoint_unsupported: zh ? "无法验证此检查点的对话记录，未执行回滚" : "Could not verify the conversation at this checkpoint. Nothing was reverted.",
+      checkpoint_busy: zh ? "请等当前对话和排队的消息处理完毕后再回滚" : "Wait for the current turn and queued messages to finish before reverting.",
       failed: zh ? "操作执行失败" : "Operation failed",
     } as Record<string, string>,
     mobile: {

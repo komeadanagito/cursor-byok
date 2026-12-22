@@ -39,8 +39,10 @@ const COMMAND_REPLY_TYPES = new Set([
   "checkpoint_reverted",
   "handoff_prepared",
   "handoff_done",
+  "directories",
   "project_files",
   "project_preview",
+  "image_preview",
 ]);
 
 /** Ensures paths like `/m/id` or `/preview` resolve relative API/WS URLs under `/m/id/` or `/preview/`. */

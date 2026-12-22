@@ -1,5 +1,5 @@
 //! Regression tests for relay-safe URL resolution, mobile target routing, QR parsing, and deep links.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { normalizeRelayUrl, parsePairingQrLink } from "./cloud";
 import {
@@ -7,11 +7,44 @@ import {
   browserId,
   isRelayMount,
   KEEPALIVE_REQUEST,
+  RemoteLink,
   resolveUrl,
   WS_CLOSE_UNLINKED,
   type ConnectionTarget,
 } from "./link";
 import { parseDeepLink } from "./runtime";
+
+it("delivers a folder page before the next add-project reply on the same connection", async () => {
+  let receive: (ev: { data: string }) => void;
+  class Socket {
+    static OPEN = 1;
+    readyState = 1;
+    set onmessage(value: typeof receive) { receive = value; }
+    send() {}
+    close() {}
+  }
+  vi.stubGlobal("WebSocket", Socket);
+  vi.stubGlobal("window", Object.assign(new EventTarget(), {
+    location: { href: "https://remote.example/" }, setTimeout: vi.fn(), clearTimeout: vi.fn(),
+  }));
+  vi.stubGlobal("document", new EventTarget());
+  const link = new RemoteLink("host", "token", {
+    onOpen: vi.fn(), onClose: vi.fn(), onSlow: vi.fn(), onUnpaired: vi.fn(), onMessage: vi.fn(),
+  });
+  try {
+    link.connect();
+    const folders = link.command({ type: "list_directories" });
+    const add = link.command({ type: "add_project", path: "/workspace" });
+    const page = { type: "directories", path: "/", separator: "/", names: ["workspace"], roots: ["/"], next: null };
+    receive!({ data: JSON.stringify(page) });
+    receive!({ data: JSON.stringify({ type: "done" }) });
+    expect(await folders).toEqual(page);
+    expect(await add).toEqual({ type: "done" });
+  } finally {
+    link.destroy();
+    vi.unstubAllGlobals();
+  }
+});
 
 describe("relay URL resolution", () => {
   it("resolves API and WS paths beneath machine and preview mounts even without a trailing slash", () => {

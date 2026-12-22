@@ -58,6 +58,18 @@ describe("protocol helpers", () => {
     expect(matched.has("u3")).toBe(false);
   });
 
+  it("binds repeated prompts to the latest recorded turns rather than imported history", () => {
+    const groups = groupTimelineRows(["old", "first", "second"].map((key) => ({
+      key, kind: "human", text: "repeat",
+    })));
+    const matched = matchCheckpointsToGroups(groups, [1, 2].map((seq) => ({
+      id: `cp-${seq}`, seq, prompt: "repeat", filesChanged: 0,
+    })));
+    expect(matched.has("old")).toBe(false);
+    expect(matched.get("first")?.id).toBe("cp-1");
+    expect(matched.get("second")?.id).toBe("cp-2");
+  });
+
   it("normalizes both string and object tuning options", () => {
     const fromStrings = normalizeTuningGroup({ items: ["low", "high"], value: "high" });
     expect(fromStrings).toEqual({

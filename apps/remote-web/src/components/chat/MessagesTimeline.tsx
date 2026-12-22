@@ -23,10 +23,48 @@ import {
   type TranscriptRow,
 } from "~/lib/protocol";
 import { cn } from "~/lib/utils";
+import { imagePreviewBlob } from "~/transport/images";
 import { placeKey, useRemoteStore } from "~/transport/store";
 
 const INITIAL_VISIBLE_GROUPS = 40;
 const LOAD_MORE_STEP = 40;
+
+function ImagePreview({ id, label }: { id: string; label: string }) {
+  const send = useRemoteStore((s) => s.sendCommand);
+  const [preview, setPreview] = useState<Blob | null>(null);
+  const [src, setSrc] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (!preview) {
+      setSrc("");
+      return;
+    }
+    const url = URL.createObjectURL(preview);
+    setSrc(url);
+    return () => URL.revokeObjectURL(url);
+  }, [preview]);
+
+  const view = async () => {
+    setLoading(true);
+    const reply = await send({ type: "image_preview", id });
+    if (reply.type === "image_preview") setPreview(imagePreviewBlob(reply.bodyBase64));
+    setLoading(false);
+  };
+
+  return (
+    <button
+      type="button"
+      disabled={loading}
+      className="min-h-10 cursor-pointer text-xs underline underline-offset-2"
+      onClick={() => src ? setPreview(null) : void view()}
+    >
+      {src ? (
+        <img src={src} alt={label} className="max-h-[65vh] max-w-full rounded-xl object-contain" />
+      ) : loading ? <Spinner /> : label}
+    </button>
+  );
+}
 
 const UserBubble = memo(function UserBubble({
   row,
@@ -72,18 +110,28 @@ const UserBubble = memo(function UserBubble({
           row.status === "sending" && "opacity-75",
         )}
       >
+        {row.images ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs">{copy.queue.imagesCount(row.images)}</span>
+            {row.imageIds?.map((id, index) => (
+              <ImagePreview key={id} id={id} label={`${copy.composer.previewImage} ${index + 1}`} />
+            ))}
+          </div>
+        ) : null}
         {row.text}
       </div>
 
       <div className="flex items-center gap-2 pr-1 text-[11px] text-muted-foreground">
-        <button
-          type="button"
-          onClick={() => void handleCopy()}
-          className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 opacity-0 transition-opacity hover:bg-accent hover:text-foreground group-hover/user:opacity-100"
-        >
-          {copied ? <CheckIcon className="size-3 text-success" /> : <CopyIcon className="size-3" />}
-          <span>{copied ? copy.timeline.copied : copy.timeline.copy}</span>
-        </button>
+        {row.text ? (
+          <button
+            type="button"
+            onClick={() => void handleCopy()}
+            className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 opacity-0 transition-opacity hover:bg-accent hover:text-foreground group-hover/user:opacity-100"
+          >
+            {copied ? <CheckIcon className="size-3 text-success" /> : <CopyIcon className="size-3" />}
+            <span>{copied ? copy.timeline.copied : copy.timeline.copy}</span>
+          </button>
+        ) : null}
 
         {checkpoint ? (
           <div className="inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-card/80 px-2.5 py-0.5 text-[11px] tabular-nums">
@@ -279,8 +327,10 @@ export function MessagesTimeline() {
 
   const groups = useMemo(() => groupTimelineRows(rows), [rows]);
   const cpMap = useMemo(
-    () => matchCheckpointsToGroups(groups, checkpoints),
-    [groups, checkpoints],
+    () => matchCheckpointsToGroups(
+      groups, checkpoints.filter((cp) => cp.seq <= (chat?.checkpointThrough ?? Infinity)),
+    ),
+    [groups, checkpoints, chat?.checkpointThrough],
   );
 
   const matchedKeys = useMemo(() => {

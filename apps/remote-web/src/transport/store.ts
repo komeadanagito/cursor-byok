@@ -32,6 +32,7 @@ import {
   type ApprovalTicket,
   type ConnectionTarget,
 } from "~/transport/link";
+import { imageId, prepareImages } from "~/transport/images";
 import { setThreadOnScreen } from "~/transport/runtime";
 
 export type GroupBy = "project" | "status" | "date";
@@ -250,7 +251,7 @@ interface RemoteStoreState {
   togglePin: (sessionId: string) => void;
   toggleFolder: (workspaceId: string) => void;
 
-  selectSession: (sessionId: string) => void;
+  selectSession: (sessionId: string, source?: ActivePlace) => void;
   startDraft: (workspaceId: string, agent?: string) => void;
   updateDraftOptions: (patch: { agent?: string; worktree?: boolean; branch?: string | null }) => void;
   setDraftText: (key: string, text: string) => void;
@@ -702,7 +703,7 @@ export const useRemoteStore = create<RemoteStoreState>((set, get) => {
       });
     },
 
-    selectSession: (sessionId) => {
+    selectSession: (sessionId, source) => {
       const current = get();
       if (current.place?.kind === "session" && current.place.session === sessionId) {
         if (current.mobileSidebarOpen) set({ mobileSidebarOpen: false });
@@ -722,8 +723,8 @@ export const useRemoteStore = create<RemoteStoreState>((set, get) => {
       const nextPlace: ActivePlace = {
         kind: "session",
         session: sessionId,
-        workspace: ws?.id,
-        agent: summary?.agent ?? null,
+        workspace: ws?.id ?? source?.workspace,
+        agent: summary?.agent ?? source?.agent ?? null,
       };
       const cached = getCachedThread(sessionId);
       set({
@@ -736,6 +737,8 @@ export const useRemoteStore = create<RemoteStoreState>((set, get) => {
         gitStatus: null,
         gitDiffPath: null,
         gitDiffText: "",
+        checkpointDiffTarget: null,
+        checkpointRevertTarget: null,
         mobileSidebarOpen: false,
       });
       reportActiveThread(nextPlace);
@@ -777,6 +780,8 @@ export const useRemoteStore = create<RemoteStoreState>((set, get) => {
         gitStatus: null,
         gitDiffPath: null,
         gitDiffText: "",
+        checkpointDiffTarget: null,
+        checkpointRevertTarget: null,
         mobileSidebarOpen: false,
       });
       reportActiveThread(nextPlace);
@@ -821,13 +826,12 @@ export const useRemoteStore = create<RemoteStoreState>((set, get) => {
       const started: string[] = [];
       if (images.length > 0) {
         try {
-          for (const file of images) {
-            const id =
-              typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-                ? crypto.randomUUID()
-                : `img-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+          const target = get().place;
+          for (const file of await prepareImages(images)) {
+            const id = imageId();
             const bytes = new Uint8Array(await file.arrayBuffer());
             for (let offset = 0; offset < bytes.length; offset += IMAGE_CHUNK_BYTES) {
+              if (get().place !== target) return false;
               if (offset === 0) started.push(id);
               const slice = bytes.subarray(offset, offset + IMAGE_CHUNK_BYTES);
               const chunkReply = await get().sendCommand({
@@ -845,9 +849,12 @@ export const useRemoteStore = create<RemoteStoreState>((set, get) => {
                 return false;
               }
             }
+            if (get().place !== target) return false;
             imageIds.push(id);
           }
-        } catch {
+        } catch (error) {
+          const code = error instanceof Error && error.message === "image_too_large" ? error.message : "image_invalid";
+          get().toast(getCopy(get().locale).refused[code], "error");
           await Promise.allSettled(
             started.map((cid) => get().sendCommand({ type: "image_cancel", id: cid })),
           );
@@ -863,7 +870,8 @@ export const useRemoteStore = create<RemoteStoreState>((set, get) => {
               key: optimisticKey,
               kind: "human",
               status: "sending",
-              text: trimmed || `[${images.length} image(s)]`,
+              text: trimmed,
+              images: images.length || undefined,
             },
           ],
           draftTextByKey: { ...s.draftTextByKey, [key]: "" },
@@ -887,17 +895,21 @@ export const useRemoteStore = create<RemoteStoreState>((set, get) => {
         }));
         return false;
       }
-      if (reply.type === "done" && reply.session && get().place?.kind === "draft") {
-        const draft = get().place;
+      const current = get().place;
+      if (reply.type === "done" && reply.session && current && placeKey(current) === key &&
+          (current.kind === "draft" || current.session !== reply.session)) {
+        const place: ActivePlace = {
+          kind: "session", session: reply.session, workspace: current.workspace, agent: current.agent,
+        };
+        // A new session's first frame may arrive before its FIFO command reply.
+        const cached = getCachedThread(reply.session);
         set({
-          place: {
-            kind: "session",
-            session: reply.session,
-            workspace: draft?.kind === "draft" ? draft.workspace : undefined,
-            agent: draft?.kind === "draft" ? draft.agent : null,
-          },
+          place, chat: cached?.chat ?? null, rows: cached?.rows ?? get().rows,
+          checkpoints: [], checkpointRev: -1, checkpointDiffTarget: null, checkpointRevertTarget: null,
         });
+        reportActiveThread(place);
         activeLink?.tell("overview");
+        if (cached) void get().refreshCheckpoints();
       }
       return true;
     },
@@ -934,7 +946,7 @@ export const useRemoteStore = create<RemoteStoreState>((set, get) => {
     searchProjectFiles: async (query) => {
       const reply = await get().sendCommand({ type: "project_files", query });
       if (reply.type === "project_files") {
-        return reply.items ?? reply.files ?? [];
+        return reply.entries;
       }
       return [];
     },
@@ -1004,9 +1016,8 @@ export const useRemoteStore = create<RemoteStoreState>((set, get) => {
     },
 
     addProject: async (path) => {
-      const trimmed = path.trim();
-      if (!trimmed) return false;
-      const reply = await get().sendCommand({ type: "add_project", path: trimmed });
+      if (!path.trim()) return false;
+      const reply = await get().sendCommand({ type: "add_project", path });
       if (reply.type === "done") {
         const copy = getCopy(get().locale);
         get().toast(copy.addProjectDialog.added, "success");
@@ -1032,16 +1043,14 @@ export const useRemoteStore = create<RemoteStoreState>((set, get) => {
 
     refreshGit: async () => {
       if (!get().place) return;
+      const key = placeKey(get().place);
       set({ loadingGit: true });
-      const [statusReply, cpReply] = await Promise.all([
+      const [statusReply] = await Promise.all([
         get().sendCommand({ type: "git_status" }),
-        get().sendCommand({ type: "checkpoint_list" }),
+        get().refreshCheckpoints(),
       ]);
       set({ loadingGit: false });
-
-      if (cpReply.type === "checkpoints") {
-        set({ checkpoints: cpReply.items ?? [] });
-      }
+      if (placeKey(get().place) !== key) return;
       if (statusReply.type === "git_status") {
         const status = statusReply.status;
         const files = status.files ?? [];
@@ -1104,15 +1113,17 @@ export const useRemoteStore = create<RemoteStoreState>((set, get) => {
     },
 
     refreshCheckpoints: async () => {
+      const key = placeKey(get().place);
       const reply = await get().sendCommand({ type: "checkpoint_list" });
-      if (reply.type === "checkpoints") {
+      if (reply.type === "checkpoints" && placeKey(get().place) === key) {
         set({ checkpoints: reply.items ?? [] });
       }
     },
 
     openCheckpointDiff: async (cp) => {
+      const key = placeKey(get().place);
       const reply = await get().sendCommand({ type: "checkpoint_diff", id: cp.id });
-      if (reply.type === "checkpoint_diff") {
+      if (reply.type === "checkpoint_diff" && placeKey(get().place) === key) {
         set({
           checkpointDiffTarget: {
             cp,
@@ -1124,10 +1135,28 @@ export const useRemoteStore = create<RemoteStoreState>((set, get) => {
     },
 
     revertCheckpoint: async (cp, target, editPrompt) => {
+      const place = get().place;
+      if (place?.kind !== "session") return;
+      const key = placeKey(place);
       set({ checkpointRevertTarget: null, checkpointDiffTarget: null });
       const reply = await get().sendCommand({ type: "checkpoint_revert", id: cp.id, target });
       if (reply.type === "checkpoint_reverted") {
+        threadCache.delete(place.session);
+        if (placeKey(get().place) !== key) return;
+        set({
+          diffPanelOpen: false, previewFilePath: null, threadFindOpen: false, threadFindQuery: "",
+          gitDiffText: "", gitDiffPath: null, gitDiffTruncated: false, gitStatus: null,
+        });
         const copy = getCopy(get().locale);
+        const agent = place.agent ?? get().chat?.agent ?? "cursor";
+        if (!reply.session || (agent === "cursor" && reply.session === place.session)) {
+          get().toast(copy.refused.checkpoint_unsupported, "error");
+          return;
+        }
+        if (reply.session !== place.session) {
+          get().selectSession(reply.session, place);
+          activeLink?.tell("overview");
+        }
         get().toast(
           target === "after" ? copy.checkpoints.restoredAfter(cp.seq) : copy.checkpoints.reverted(cp.seq),
           "success",
@@ -1138,7 +1167,7 @@ export const useRemoteStore = create<RemoteStoreState>((set, get) => {
             get().setDraftText(placeKey(get().place), prompt);
           }
         }
-        void get().refreshCheckpoints();
+        void get().refreshGit();
       }
     },
 

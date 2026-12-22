@@ -4,6 +4,7 @@ pub(super) mod claude;
 pub(super) mod codex;
 pub(super) mod process;
 mod prompt;
+pub(super) mod rewind;
 pub(super) use prompt::Prompt;
 
 use std::{
@@ -133,6 +134,7 @@ pub(crate) struct AgentSessionState {
     pub thought_config_id: Option<String>,
     pub pending_responders: HashMap<String, mpsc::UnboundedSender<Verdict>>,
     pub pending_checkpoint: Option<TurnCheckpoint>,
+    restored: Option<rewind::Boundary>,
     pub(super) claude_stream: claude::StreamState,
     capturing: Arc<AtomicBool>,
     pub checkpoint_rev: Arc<AtomicU64>,
@@ -165,6 +167,7 @@ impl AgentSessionState {
             thought_config_id: None,
             pending_responders: HashMap::new(),
             pending_checkpoint: None,
+            restored: None,
             claude_stream: claude::StreamState::default(),
             capturing: Arc::default(),
             checkpoint_rev: Arc::new(AtomicU64::new(0)),
@@ -277,8 +280,8 @@ impl AgentSessionState {
         self.snapshots.set(self.snapshots.get() + 1);
         self.transcript.flush_markdown();
         AgentChatSnapshot {
-            rows: self.transcript.rows().to_vec(),
-            status: self.transcript.status(),
+            rows: self.visible_rows().to_vec(),
+            status: self.visible_status(),
             mode: self.mode.clone(),
             model: self.model.clone(),
             selected_model: self.selected_model.clone(),
@@ -556,13 +559,14 @@ impl AgentHub {
         // from the developer's PATH while attaching to an in-memory test chat.
         if !self.inner.enabled {
             shared.lock().open = true;
-            return Ok(shared);
+        } else {
+            match kind {
+                AgentKind::ClaudeCode => self.inner.claude.attach(raw_id, &shared).await?,
+                AgentKind::Codex => self.inner.codex.attach(raw_id, &shared).await?,
+                AgentKind::Antigravity => self.inner.antigravity.attach(raw_id, &shared).await?,
+            }
         }
-        match kind {
-            AgentKind::ClaudeCode => self.inner.claude.attach(raw_id, &shared).await?,
-            AgentKind::Codex => self.inner.codex.attach(raw_id, &shared).await?,
-            AgentKind::Antigravity => self.inner.antigravity.attach(raw_id, &shared).await?,
-        }
+        rewind::hydrate(&shared).await?;
         Ok(shared)
     }
 
