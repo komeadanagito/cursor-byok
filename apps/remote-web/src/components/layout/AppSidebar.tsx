@@ -16,7 +16,7 @@ import {
   SunIcon,
   SunMoonIcon,
 } from "lucide-react";
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { AgentIcon } from "~/components/brand/AgentIcon";
 import { QueryOneWordmark } from "~/components/brand/QueryOneWordmark";
@@ -185,6 +185,17 @@ function SidebarContent({ onCollapse }: { onCollapse?: () => void }) {
   const activeSessionId = place?.kind === "session" ? place.session : null;
   const activeDraftWorkspace = place?.kind === "draft" ? place.workspace : null;
   const desktopEmbed = isDesktopEmbed();
+  const [initial, setInitial] = useState("");
+  useEffect(() => {
+    if (!desktopEmbed) return;
+    const controller = new AbortController();
+    void fetch("/__byok-api__/api/remote", { signal: controller.signal })
+      .then((response) => response.json())
+      .then(({ web_tunnel }) => {
+        if (web_tunnel?.bound) setInitial(web_tunnel.email.trim().charAt(0).toUpperCase());
+      }).catch(() => setInitial(""));
+    return () => controller.abort();
+  }, [desktopEmbed]);
   const relayMounted = isRelayMount();
   const isMac = isMacPlatform();
 
@@ -517,12 +528,15 @@ function SidebarContent({ onCollapse }: { onCollapse?: () => void }) {
 
         <div className="flex items-center justify-between gap-2 px-1.5 py-1">
           <div className="flex min-w-0 items-center gap-2">
-            <span
+            <span className="relative grid size-8 shrink-0 place-items-center rounded-full bg-sky-500/15 text-sm font-semibold text-sky-700 dark:text-sky-300">
+              {initial || "Q"}
+              <span
               className={cn(
-                "size-2 shrink-0 rounded-full",
+                "absolute -bottom-0.5 right-0 size-2.5 rounded-full ring-2 ring-sidebar",
                 !online ? "bg-error" : slow ? "bg-warning" : "bg-success",
               )}
             />
+            </span>
             <div className="min-w-0">
               <div className="truncate text-xs font-medium text-foreground">
                 {computerName || copy.appTitle}

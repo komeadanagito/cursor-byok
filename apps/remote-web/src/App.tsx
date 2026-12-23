@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { ChatView } from "~/components/chat/ChatView";
 import { DiffPanel } from "~/components/diff/DiffPanel";
 import { AppSidebar } from "~/components/layout/AppSidebar";
+import { WorkspaceTools } from "~/components/layout/WorkspaceTools";
 import { WorkspaceHeader } from "~/components/layout/WorkspaceHeader";
 import { MachineDirectory } from "~/components/mobile/MachineDirectory";
 import { RelayConnectScreen } from "~/components/mobile/RelayConnectScreen";
@@ -18,10 +19,12 @@ import {
 import { GateScreen, ToastHost } from "~/components/overlays/GateAndToasts";
 import { Spinner } from "~/components/ui/primitives";
 import { applyThemeToDom } from "~/lib/theme";
+import { sideWorkspace } from "~/transport/link";
 import { useMobileStore } from "~/transport/mobileStore";
 import { useRemoteStore } from "~/transport/store";
 
 export function App() {
+  const side = sideWorkspace();
   const gate = useRemoteStore((s) => s.gate);
   const theme = useRemoteStore((s) => s.theme);
   const locale = useRemoteStore((s) => s.locale);
@@ -123,12 +126,13 @@ export function App() {
         <GateScreen />
       ) : (
         <>
-          <AppSidebar />
+          {!side && <AppSidebar />}
           <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-            <WorkspaceHeader />
+            {!side && <WorkspaceHeader />}
             <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
               <ChatView />
               <DiffPanel />
+              {!side && <WorkspaceTools />}
             </div>
           </div>
 

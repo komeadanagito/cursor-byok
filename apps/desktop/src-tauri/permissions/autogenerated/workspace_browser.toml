@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-workspace-browser"
+description = "Enables the workspace_browser command without any pre-configured scope."
+commands.allow = ["workspace_browser"]
+
+[[permission]]
+identifier = "deny-workspace-browser"
+description = "Denies the workspace_browser command without any pre-configured scope."
+commands.deny = ["workspace_browser"]

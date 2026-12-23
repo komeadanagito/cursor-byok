@@ -1,5 +1,6 @@
 //! Serves one local Agent workspace to loopback clients and independently authorized phones.
 mod alerts;
+mod comments;
 mod cursor_revert;
 mod directories;
 mod publish;
@@ -485,6 +486,7 @@ enum Command {
     },
     ProjectFiles {
         query: String,
+        directory: Option<String>,
     },
     ProjectPreview {
         path: String,
@@ -532,6 +534,9 @@ enum Command {
         #[serde(default)]
         path: Option<String>,
     },
+    GitBranch {
+        name: String,
+    },
     GitCommit {
         message: String,
         #[serde(default)]
@@ -540,6 +545,11 @@ enum Command {
     WorktreeRemove {
         #[serde(default)]
         force: bool,
+    },
+    Comments {
+        thread: String,
+        revision: u64,
+        notes: Option<Vec<Value>>,
     },
     CheckpointList,
     CheckpointDiff {
@@ -873,6 +883,32 @@ impl<'a> Session<'a> {
         let (tx, rx) = oneshot::channel();
 
         let (unchanged, verify_project_root) = match command {
+            Command::Comments {
+                thread,
+                revision,
+                notes,
+            } => {
+                let denied = self.overview.borrow().is_ssh(&thread);
+                tokio::spawn(async move {
+                    let result = tokio::task::spawn_blocking(move || -> Result<Value, Refusal> {
+                        if denied {
+                            return Err(Refusal::ReadOnly);
+                        }
+                        let mut snapshot = comments::sync(
+                            &crate::config::managed_data_dir()?.join("comments"),
+                            &thread,
+                            revision,
+                            notes,
+                        )?;
+                        snapshot["type"] = json!("comments");
+                        Ok(snapshot)
+                    })
+                    .await
+                    .unwrap_or(Err(Refusal::Offline));
+                    let _ = tx.send(CommandReply { result, session });
+                });
+                (true, None)
+            }
             Command::CheckpointList => {
                 tokio::spawn(async move {
                     let result = if read_only {
@@ -1028,6 +1064,23 @@ impl<'a> Session<'a> {
                 });
                 (true, None)
             }
+            Command::GitBranch { name } => {
+                let git_gate = Arc::clone(&self.git_gate);
+                tokio::spawn(async move {
+                    let _guard = git_gate.lock().await;
+                    let result = async {
+                        if read_only {
+                            return Err(Refusal::ReadOnly);
+                        }
+                        let workspace = workspace.as_deref().ok_or(Refusal::Gone)?;
+                        git::create_branch(std::path::Path::new(workspace), &name).await?;
+                        Ok(json!({"type":"done"}))
+                    }
+                    .await;
+                    let _ = tx.send(CommandReply { result, session });
+                });
+                (false, None)
+            }
             Command::GitCommit { message, push } => {
                 let git_gate = Arc::clone(&self.git_gate);
                 tokio::spawn(async move {
@@ -1078,15 +1131,18 @@ impl<'a> Session<'a> {
                 });
                 (true, None)
             }
-            Command::ProjectFiles { query } => match self.project_root() {
+            Command::ProjectFiles { query, directory } => match self.project_root() {
                 Ok(root) => {
                     let stop = self.session_stop.clone();
                     let root_clone = root.clone();
                     tokio::spawn(async move {
-                        let result =
-                            project_files::answer(root_clone, Operation::Search(query), stop)
-                                .await
-                                .ok_or(Refusal::InvalidProject);
+                        let result = project_files::answer(
+                            root_clone,
+                            directory.map_or(Operation::Search(query), Operation::Children),
+                            stop,
+                        )
+                        .await
+                        .ok_or(Refusal::InvalidProject);
                         let _ = tx.send(CommandReply { result, session });
                     });
                     (true, Some(root))
@@ -1381,8 +1437,10 @@ impl<'a> Session<'a> {
             | Command::ProjectPreview { .. }
             | Command::GitStatus
             | Command::GitDiff { .. }
+            | Command::GitBranch { .. }
             | Command::GitCommit { .. }
             | Command::WorktreeRemove { .. }
+            | Command::Comments { .. }
             | Command::CheckpointList
             | Command::CheckpointDiff { .. }
             | Command::CheckpointRevert { .. }
@@ -1457,7 +1515,30 @@ impl<'a> Session<'a> {
             return Ok(json!({"type": "menu", "items": items}));
         }
         if self.is_read_only() {
-            return Err(Refusal::ReadOnly);
+            // SSH history has no local event stream to drive the queue. Cursor alone
+            // can accept a continuation for the original remote composer.
+            let Command::Send { text, images } = command else {
+                return Err(Refusal::ReadOnly);
+            };
+            if text.trim().is_empty() || !images.is_empty() {
+                return Err(Refusal::ReadOnly);
+            }
+            let chat = self.chat.as_ref().ok_or(Refusal::Gone)?;
+            let session = chat.session().ok_or(Refusal::Gone)?.to_owned();
+            let mode = chat.mode();
+            let kept = chat.kept.as_ref().ok_or(Refusal::Gone)?;
+            let model = match &kept.model {
+                Some(model) => pb::RequestedModel {
+                    model_id: model.id.clone(),
+                    ..Default::default()
+                },
+                None => self.chosen().await?.ok_or(Refusal::NoModel)?,
+            };
+            self.runtime
+                .sessions
+                .send(&session, text, mode, model, &[])
+                .await?;
+            return Ok(json!({"type":"done","session":session}));
         }
         let chat = self.chat.as_mut().ok_or(Refusal::Offline)?;
         let sessions = &self.runtime.sessions;
@@ -1522,8 +1603,10 @@ impl<'a> Session<'a> {
             Command::Menu { .. }
             | Command::GitStatus
             | Command::GitDiff { .. }
+            | Command::GitBranch { .. }
             | Command::GitCommit { .. }
             | Command::WorktreeRemove { .. }
+            | Command::Comments { .. }
             | Command::CheckpointList
             | Command::CheckpointDiff { .. }
             | Command::CheckpointRevert { .. }
@@ -1801,8 +1884,10 @@ impl<'a> Session<'a> {
             } => return Err(Refusal::Gone),
             Command::GitStatus
             | Command::GitDiff { .. }
+            | Command::GitBranch { .. }
             | Command::GitCommit { .. }
             | Command::WorktreeRemove { .. }
+            | Command::Comments { .. }
             | Command::CheckpointList
             | Command::CheckpointDiff { .. }
             | Command::CheckpointRevert { .. }

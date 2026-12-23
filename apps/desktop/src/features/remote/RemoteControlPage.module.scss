@@ -386,3 +386,35 @@
   .tools { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .item { flex-wrap: wrap; }
 }
+
+button.state {
+  cursor: pointer;
+  padding-inline: 9px 6px;
+  gap: 4px;
+  transition: background-color 150ms ease, color 150ms ease;
+
+  &::before { display: none; }
+  &:hover:not(:disabled), &:focus-visible {
+    color: var(--vscode-foreground);
+    background: var(--q-secondary-hover);
+  }
+  &:disabled { opacity: .55; cursor: wait; }
+}
+
+.lanRow {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--vscode-sideBar-border);
+
+  small { line-height: 1.55; }
+}
+
+.panel .lanButton {
+  font-size: type.$font-size-xs;
+  font-weight: 550;
+  color: var(--vscode-foreground);
+  background: var(--vscode-textCodeBlock-background);
+  border-color: var(--vscode-sideBar-border);
+}

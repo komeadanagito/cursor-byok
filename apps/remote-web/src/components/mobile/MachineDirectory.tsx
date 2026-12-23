@@ -176,7 +176,7 @@ export function MachineDirectory() {
                 variant={showPrefs ? "default" : "ghost"}
                 size="icon-sm-pill"
                 className="q-capsule"
-                aria-label={copy.mobile.pushSettings}
+                aria-label={isAndroid ? copy.mobile.pushSettings : copy.mobile.signedInDevices}
                 onClick={() => setShowPrefs((v) => !v)}
               >
                 <SettingsIcon className="size-4" />
@@ -207,52 +207,52 @@ export function MachineDirectory() {
             <section className="rounded-[20px] border border-border bg-card p-4 space-y-3">
               <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
                 <BellIcon className="size-4" />
-                <span>{copy.mobile.pushSettings}</span>
+                <span>{isAndroid ? copy.mobile.pushSettings : copy.mobile.signedInDevices}</span>
               </div>
-              <div className="divide-y divide-border/60">
-                <ToggleRow
-                  label={copy.mobile.liveUpdates}
-                  description={copy.mobile.liveUpdatesDesc}
-                  checked={pushPrefs.liveActivitiesEnabled}
-                  onChange={(liveActivitiesEnabled) =>
-                    void updatePushPrefs({ liveActivitiesEnabled })
-                  }
-                />
-                <ToggleRow
-                  label={copy.mobile.alerts}
-                  checked={pushPrefs.notificationsEnabled}
-                  onChange={(notificationsEnabled) =>
-                    void updatePushPrefs({ notificationsEnabled })
-                  }
-                />
-                {pushPrefs.notificationsEnabled ? (
+              {isAndroid ? (
+                <div className="divide-y divide-border/60">
                   <ToggleRow
-                    label={copy.mobile.onlyWhenNeeded}
-                    checked={onlyWhenNeeded}
-                    onChange={(only) =>
-                      void updatePushPrefs({
-                        notifyOnApproval: true,
-                        notifyOnInput: true,
-                        notifyOnCompletion: !only,
-                        notifyOnFailure: !only,
-                      })
+                    label={copy.mobile.liveUpdates}
+                    description={copy.mobile.liveUpdatesDesc}
+                    checked={pushPrefs.liveActivitiesEnabled}
+                    onChange={(liveActivitiesEnabled) =>
+                      void updatePushPrefs({ liveActivitiesEnabled })
                     }
                   />
-                ) : null}
-                <ToggleRow
-                  label={copy.mobile.hideTitles}
-                  checked={pushPrefs.hideTitles}
-                  onChange={(hideTitles) => void updatePushPrefs({ hideTitles })}
-                />
-                {isAndroid ? (
+                  <ToggleRow
+                    label={copy.mobile.alerts}
+                    checked={pushPrefs.notificationsEnabled}
+                    onChange={(notificationsEnabled) =>
+                      void updatePushPrefs({ notificationsEnabled })
+                    }
+                  />
+                  {pushPrefs.notificationsEnabled ? (
+                    <ToggleRow
+                      label={copy.mobile.onlyWhenNeeded}
+                      checked={onlyWhenNeeded}
+                      onChange={(only) =>
+                        void updatePushPrefs({
+                          notifyOnApproval: true,
+                          notifyOnInput: true,
+                          notifyOnCompletion: !only,
+                          notifyOnFailure: !only,
+                        })
+                      }
+                    />
+                  ) : null}
+                  <ToggleRow
+                    label={copy.mobile.hideTitles}
+                    checked={pushPrefs.hideTitles}
+                    onChange={(hideTitles) => void updatePushPrefs({ hideTitles })}
+                  />
                   <ToggleRow
                     label={copy.mobile.keepAlive}
                     description={copy.mobile.keepAliveDesc}
                     checked={keepAliveEnabled}
                     onChange={(enabled) => void toggleKeepAlive(enabled)}
                   />
-                ) : null}
-              </div>
+                </div>
+              ) : null}
 
               {supportsLiveUpdateSettings ? (
                 <Button

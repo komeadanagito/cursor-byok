@@ -30,6 +30,7 @@ async fn every_client_module_is_available_on_both_origins_without_exposing_the_a
             } else {
                 "frame-ancestors 'none'"
             }));
+            assert_eq!(policy.contains("frame-src 'self'"), desktop);
             assert!(policy.contains("img-src 'self' blob:"));
         }
         for path in ["/api/file", "/api/pair", "/ws", "/.env", "/src/lib.rs"] {

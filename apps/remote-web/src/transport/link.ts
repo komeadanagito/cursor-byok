@@ -36,6 +36,7 @@ const COMMAND_REPLY_TYPES = new Set([
   "worktree_removed",
   "checkpoints",
   "checkpoint_diff",
+  "comments",
   "checkpoint_reverted",
   "handoff_prepared",
   "handoff_done",
@@ -89,6 +90,11 @@ export function browserId(
 
 export function isDesktopEmbed(loc: Pick<Location, "pathname"> = window.location): boolean {
   return loc.pathname === "/__byok-api__/api/remote/agent/index.html";
+}
+
+export function sideWorkspace(): string | undefined {
+  if (typeof window === "undefined" || !isDesktopEmbed()) return;
+  return window.frameElement?.getAttribute("data-side-workspace") || undefined;
 }
 
 export function isRelayMount(loc: Pick<Location, "pathname"> = window.location): boolean {

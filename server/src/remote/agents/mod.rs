@@ -126,6 +126,7 @@ pub(crate) struct AgentSessionState {
     pub model: Option<String>,
     pub effort: Option<String>,
     pub open: bool,
+    observing_codex: bool,
     pub(super) selected_model: Option<super::models::Model>,
     pub available_models: Vec<Value>,
     pub available_modes: Vec<Value>,
@@ -159,6 +160,7 @@ impl AgentSessionState {
             model: None,
             effort: None,
             open: false,
+            observing_codex: false,
             selected_model: None,
             available_models: Vec::new(),
             available_modes: Vec::new(),
@@ -279,9 +281,13 @@ impl AgentSessionState {
         #[cfg(test)]
         self.snapshots.set(self.snapshots.get() + 1);
         self.transcript.flush_markdown();
+        let mut status = self.visible_status();
+        if self.observing_codex && self.transcript.running().is_some() {
+            status["externalRunning"] = Value::Bool(true);
+        }
         AgentChatSnapshot {
             rows: self.visible_rows().to_vec(),
-            status: self.visible_status(),
+            status,
             mode: self.mode.clone(),
             model: self.model.clone(),
             selected_model: self.selected_model.clone(),
@@ -410,6 +416,7 @@ impl AgentHub {
         tokio::join!(
             self.follow_agent(AgentKind::ClaudeCode),
             self.follow_agent(AgentKind::Codex),
+            self.inner.codex.follow_history(),
             self.follow_agent(AgentKind::Antigravity),
         );
     }
@@ -476,10 +483,20 @@ impl AgentHub {
     pub fn summaries(&self) -> Vec<AgentSessionSummary> {
         let mut by_id: BTreeMap<String, AgentSessionSummary> = BTreeMap::new();
         for item in self.inner.discovered.lock().values().flatten() {
-            by_id.insert(item.id.clone(), item.clone());
+            // Codex lists multiple rollouts for the same conversation.
+            if by_id
+                .get(&item.id)
+                .is_none_or(|known| item.updated_ms > known.updated_ms)
+            {
+                by_id.insert(item.id.clone(), item.clone());
+            }
         }
         for (id, shared) in self.inner.sessions.lock().iter() {
             let guard = shared.lock();
+            if guard.observing_codex && guard.notify.receiver_count() == 0 && by_id.contains_key(id)
+            {
+                continue;
+            }
             by_id.insert(
                 id.clone(),
                 AgentSessionSummary {
@@ -800,6 +817,28 @@ pub(super) fn now_ms() -> i64 {
 mod tests {
     use super::*;
     use crate::remote::transcript::ToolView;
+
+    #[test]
+    fn older_rollouts_cannot_hide_a_running_conversation_in_the_sidebar() {
+        let hub = AgentHub::new();
+        let row = |state, updated_ms| AgentSessionSummary {
+            id: "codex:t".into(),
+            agent: AgentKind::Codex,
+            workspace: "/repo".into(),
+            title: "chat".into(),
+            state,
+            updated_ms,
+        };
+        for rows in [
+            vec![row("running", 2), row("idle", 1)],
+            vec![row("idle", 1), row("running", 2)],
+        ] {
+            hub.inner.discovered.lock().insert(AgentKind::Codex, rows);
+            let chats = hub.summaries();
+            assert_eq!(chats.len(), 1);
+            assert_eq!(chats[0].state, "running");
+        }
+    }
 
     #[test]
     fn session_id_prefixes_roundtrip_all_three_agents() {

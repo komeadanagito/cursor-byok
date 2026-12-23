@@ -1,5 +1,8 @@
 //! T3 Code 52px Liquid Glass WorkspacePageHeader with WorkspaceBreadcrumb and action controls.
+import { useEffect, useState } from "react";
+import { CommentIndex, locateComment, useComments } from "../chat/ConversationComments";
 import {
+  MessagesSquare,
   ArrowRightLeftIcon,
   GitBranchIcon,
   GitCompareArrowsIcon,
@@ -36,6 +39,20 @@ export function WorkspaceHeader() {
   const setCommandPaletteOpen = useRemoteStore((s) => s.setCommandPaletteOpen);
   const setThreadFindOpen = useRemoteStore((s) => s.setThreadFindOpen);
 
+  const { notes } = useComments();
+  const [review,setReview]=useState(false);
+  useEffect(()=>{
+    const close=()=>setReview(false);
+    close();
+    window.addEventListener("review-editor",close);
+    window.addEventListener(locateComment,close);
+    window.addEventListener("review-reply",close);
+    return ()=>{
+      window.removeEventListener("review-editor",close);
+      window.removeEventListener(locateComment,close);
+      window.removeEventListener("review-reply",close);
+    };
+  },[place]);
   const copy = getCopy(locale);
   const desktopEmbed = isDesktopEmbed();
 
@@ -63,14 +80,15 @@ export function WorkspaceHeader() {
     place?.kind === "session" && projectAgents(overview, workspace?.id).length > 1;
 
   const changedCount = gitStatus?.files?.length ?? 0;
-  const totalAdded = gitStatus?.files?.reduce((acc, f) => acc + (f.added ?? 0), 0) ?? 0;
-  const totalDeleted = gitStatus?.files?.reduce((acc, f) => acc + (f.deleted ?? 0), 0) ?? 0;
+  const totalAdded = gitStatus?.files?.reduce((acc, f) => acc + (f.additions), 0) ?? 0;
+  const totalDeleted = gitStatus?.files?.reduce((acc, f) => acc + (f.deletions), 0) ?? 0;
   const branchLabel =
     gitStatus?.branch ||
     sessionSummary?.branch ||
     (place?.kind === "draft" && place.worktree ? place.branch || "worktree" : null);
 
   return (
+    <>
     <header
       className={cn(
         "surface-glass sticky top-0 z-30 flex min-h-[var(--workspace-topbar-height)] shrink-0 items-center justify-between gap-1.5 border-b border-border/75 px-2.5 pt-[env(safe-area-inset-top)] sm:gap-3 sm:px-(--workspace-gutter-start)",
@@ -137,7 +155,18 @@ export function WorkspaceHeader() {
         ) : null}
 
         {place ? (
-          <div className="q-capsule-group flex items-center gap-0.5 p-0.5">
+          <div className="q-capsule-group flex items-center gap-0.5 p-0.5 md:hidden">
+            {(place?.kind==="session" || notes.length>0) && (
+              <Button
+                variant="ghost-muted"
+                size="icon-sm-pill"
+                aria-label={copy.zh ? "评论和收藏" : "Review notes"}
+                aria-expanded={review}
+                onClick={()=>setReview(!review)}
+              >
+                <MessagesSquare className="size-4" />
+              </Button>
+            )}
             {place.kind === "session" && checkpoints.length > 0 ? (
               <Button
                 variant="ghost-muted"
@@ -218,5 +247,11 @@ export function WorkspaceHeader() {
         <MobileHeaderMenu canHandoff={canHandoff} />
       </div>
     </header>
+    {review && (place?.kind==="session" || notes.length>0) && (
+      <section className="shrink-0 px-2 text-sm md:hidden" aria-label={copy.zh ? "评论和收藏" : "Review notes"}>
+        <CommentIndex zh={copy.zh} />
+      </section>
+    )}
+    </>
   );
 }

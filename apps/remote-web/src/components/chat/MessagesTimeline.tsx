@@ -1,4 +1,7 @@
 //! T3 Code centered MessagesTimeline with tail-first windowing, memoized rows, and rAF auto-follow.
+import {contextDivider} from "~/lib/conversation";
+import {CommentedMessage,highlightSource,locateComment,useComments} from "./ConversationComments";
+import { UserText } from "./ElementTag";
 import {
   ArrowDownIcon,
   CheckIcon,
@@ -23,6 +26,7 @@ import {
   type TranscriptRow,
 } from "~/lib/protocol";
 import { cn } from "~/lib/utils";
+import { isDesktopEmbed } from "~/transport/link";
 import { imagePreviewBlob } from "~/transport/images";
 import { placeKey, useRemoteStore } from "~/transport/store";
 
@@ -33,7 +37,7 @@ function ImagePreview({ id, label }: { id: string; label: string }) {
   const send = useRemoteStore((s) => s.sendCommand);
   const [preview, setPreview] = useState<Blob | null>(null);
   const [src, setSrc] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(() => typeof window !== "undefined" && isDesktopEmbed());
 
   useEffect(() => {
     if (!preview) {
@@ -45,19 +49,22 @@ function ImagePreview({ id, label }: { id: string; label: string }) {
     return () => URL.revokeObjectURL(url);
   }, [preview]);
 
-  const view = async () => {
-    setLoading(true);
-    const reply = await send({ type: "image_preview", id });
-    if (reply.type === "image_preview") setPreview(imagePreviewBlob(reply.bodyBase64));
-    setLoading(false);
-  };
+  useEffect(() => {
+    if (!loading) return;
+    let active = true;
+    void send({ type: "image_preview", id }).then((reply) => {
+      if (active && reply.type === "image_preview") setPreview(imagePreviewBlob(reply.bodyBase64));
+    }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [loading, send, id]);
 
   return (
     <button
       type="button"
+      aria-busy={loading}
       disabled={loading}
       className="min-h-10 cursor-pointer text-xs underline underline-offset-2"
-      onClick={() => src ? setPreview(null) : void view()}
+      onClick={() => src ? setPreview(null) : setLoading(true)}
     >
       {src ? (
         <img src={src} alt={label} className="max-h-[65vh] max-w-full rounded-xl object-contain" />
@@ -92,6 +99,7 @@ const UserBubble = memo(function UserBubble({
     }
   };
 
+  const [message,...context]=(row.text??"").split(contextDivider);
   const adds = checkpoint?.additions ?? checkpoint?.insertions ?? 0;
   const dels = checkpoint?.deletions ?? 0;
   const cpStat = checkpoint
@@ -118,7 +126,8 @@ const UserBubble = memo(function UserBubble({
             ))}
           </div>
         ) : null}
-        {row.text}
+        <UserText text={message}/>
+        {context.length>0&&<details className="mt-1 text-xs"><summary className="cursor-pointer text-muted-foreground">{copy.zh?"分支上下文":"Branch context"}</summary>{context.join(contextDivider)}</details>}
       </div>
 
       <div className="flex items-center gap-2 pr-1 text-[11px] text-muted-foreground">
@@ -261,7 +270,7 @@ const TimelineGroupRow = memo(function TimelineGroupRow({
     );
   }
   return (
-    <div data-group-key={group.key} className={wrapClass}>
+    <div data-group-key={group.key} className={cn(wrapClass, "select-none")}>
       <WorkLogGroup rows={group.rows} onPreviewFile={onPreviewFile} />
     </div>
   );
@@ -287,8 +296,8 @@ function WorkingTimerRow({ running }: { running: boolean }) {
   if (!running) return null;
 
   return (
-    <div className="flex items-center gap-2 py-2 text-[13px] tabular-nums">
-      <span className="live-tool-shine font-medium">
+    <div className="select-none flex items-center gap-2 py-2 text-[13px] tabular-nums">
+      <span className="live-tool-shine select-none font-medium">
         {copy.timeline.working(elapsed > 0 ? elapsed : undefined)}
       </span>
     </div>
@@ -326,6 +335,45 @@ export function MessagesTimeline() {
   }, [threadKey]);
 
   const groups = useMemo(() => groupTimelineRows(rows), [rows]);
+  const discussion = useComments();
+  useEffect(()=>()=>{CSS.highlights?.delete("comment-source")},[threadKey]);
+  useEffect(() => {
+    const jump = (event: Event) => {
+      const {id,group} = (event as CustomEvent).detail;
+      const index = groups.findIndex(g => g.key === group);
+      if (index < 0) {
+        useRemoteStore.getState().toast(copy.zh ? "未找到原消息" : "Original message unavailable", "error");
+        return;
+      }
+      followRef.current = false;
+      setVisibleCount(count => Math.max(count, groups.length - index));
+      requestAnimationFrame(() => {
+        const card = scrollerRef.current?.querySelector<HTMLElement>(`[data-comment="${CSS.escape(id)}"]`);
+        const source=card?.parentElement?.querySelector<HTMLElement>("[data-group-key]");
+        if(source)highlightSource(source,(event as CustomEvent).detail);
+        card?.focus({preventScroll:true});
+        card?.scrollIntoView({block:"center"});
+      });
+    };
+    const reply = (event: Event) => {
+      const group = (event as CustomEvent<string>).detail;
+      const index = groups.findIndex(g => g.key === group);
+      if (index < 0) return;
+      followRef.current = false;
+      setVisibleCount(count => Math.max(count, groups.length - index));
+      requestAnimationFrame(() => {
+        const row = scrollerRef.current?.querySelector<HTMLElement>(`[data-group-key="${CSS.escape(group)}"]`);
+        row?.scrollIntoView({block:"center"});
+        row?.animate([{ backgroundColor:"rgba(70,145,255,.22)" },{ backgroundColor:"transparent" }], 1500);
+      });
+    };
+    window.addEventListener("review-reply", reply);
+    window.addEventListener(locateComment, jump);
+    return () => {
+      window.removeEventListener("review-reply", reply);
+      window.removeEventListener(locateComment, jump);
+    };
+  }, [groups, copy.zh]);
   const cpMap = useMemo(
     () => matchCheckpointsToGroups(
       groups, checkpoints.filter((cp) => cp.seq <= (chat?.checkpointThrough ?? Infinity)),
@@ -464,7 +512,15 @@ export function MessagesTimeline() {
         onScroll={handleScroll}
         className="topbar-scroll-fade h-full overflow-y-auto px-(--workspace-gutter-start) pt-5 pb-6"
       >
-        <div className="chat-content-lane space-y-1">
+        <div className="chat-content-lane space-y-1"
+          onMouseDown={(e) => {
+            // WebKit can start a drag in a non-selectable row and extend into the next message.
+            if (e.target === e.currentTarget ||
+                (e.target instanceof Element && e.target.closest(".select-none,.select-text")?.classList.contains("select-none"))) {
+              e.preventDefault();
+            }
+          }}
+        >
           {hiddenCount > 0 ? (
             <div className="flex justify-center pb-3">
               <Button variant="glass" size="sm-pill" onClick={loadEarlier}>
@@ -484,7 +540,8 @@ export function MessagesTimeline() {
             </div>
           ) : null}
 
-          {visibleGroups.map((group) => (
+          {visibleGroups.map((group) => {
+            const row = (
             <TimelineGroupRow
               key={group.key}
               group={group}
@@ -495,7 +552,13 @@ export function MessagesTimeline() {
               onRevert={handleRevert}
               onPreviewFile={handlePreviewFile}
             />
-          ))}
+            );
+            return place?.kind === "session" && group.rows[0]?.status !== "sending" ? (
+              <CommentedMessage message={group.kind === "human" || group.kind === "assistant"} key={threadKey+":"+group.key} group={group.key} discussion={discussion} zh={copy.zh}>
+                {row}
+              </CommentedMessage>
+            ) : row;
+          })}
 
           <WorkingTimerRow running={Boolean(chat?.running)} />
         </div>

@@ -31,13 +31,13 @@ interface QueryOneNativeBridge {
   secureSet(options: { key: string; value: string }): Promise<void>;
   secureRemove(options: { key: string }): Promise<void>;
   scanQrCode(): Promise<{ text: string | null }>;
-  getPushInfo(): Promise<NativePushInfo>;
-  requestNotificationPermission(): Promise<{ granted: boolean }>;
-  configureAgentNotifications(options: AgentNotificationConfig): Promise<void>;
-  clearAgentNotifications(): Promise<void>;
-  setThreadOnScreen(options: { path: string | null }): Promise<void>;
-  openLiveUpdateSettings(): Promise<{ opened: boolean }>;
-  setKeepAliveService(options: KeepAliveConfig): Promise<void>;
+  getPushInfo?(): Promise<NativePushInfo>;
+  requestNotificationPermission?(): Promise<{ granted: boolean }>;
+  configureAgentNotifications?(options: AgentNotificationConfig): Promise<void>;
+  clearAgentNotifications?(): Promise<void>;
+  setThreadOnScreen?(options: { path: string | null }): Promise<void>;
+  openLiveUpdateSettings?(): Promise<{ opened: boolean }>;
+  setKeepAliveService?(options: KeepAliveConfig): Promise<void>;
   getInitialDeepLink(): Promise<{ url: string | null }>;
   setSystemBarsTheme?(options: { dark: boolean }): Promise<void>;
   addListener?(
@@ -98,7 +98,7 @@ export async function secureGet(key: string): Promise<string | null> {
       const res = await native.secureGet({ key });
       return res?.value ?? null;
     } catch {
-      // Fall back to localStorage below.
+      if (cap()?.getPlatform?.() === "ios") return null;
     }
   }
   try {
@@ -109,10 +109,12 @@ export async function secureGet(key: string): Promise<string | null> {
 }
 
 export async function secureSet(key: string, value: string): Promise<void> {
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    // Ignore WebView storage restrictions.
+  if (cap()?.getPlatform?.() !== "ios") {
+    try {
+      localStorage.setItem(key, value);
+    } catch {
+      // Ignore WebView storage restrictions.
+    }
   }
   const native = bridge();
   if (native) {
@@ -155,7 +157,7 @@ export async function getNativePushInfo(): Promise<NativePushInfo | null> {
   const native = bridge();
   if (!native) return null;
   try {
-    return await native.getPushInfo();
+    return (await native.getPushInfo?.()) ?? null;
   } catch {
     return null;
   }
@@ -165,7 +167,7 @@ export async function requestNotificationPermission(): Promise<boolean> {
   const native = bridge();
   if (!native) return false;
   try {
-    const res = await native.requestNotificationPermission();
+    const res = await native.requestNotificationPermission?.();
     return Boolean(res?.granted);
   } catch {
     return false;
@@ -174,7 +176,7 @@ export async function requestNotificationPermission(): Promise<boolean> {
 
 export async function configureAgentNotifications(config: AgentNotificationConfig): Promise<void> {
   try {
-    await bridge()?.configureAgentNotifications(config);
+    await bridge()?.configureAgentNotifications?.(config);
   } catch {
     // Non-fatal on unsupported builds.
   }
@@ -182,14 +184,14 @@ export async function configureAgentNotifications(config: AgentNotificationConfi
 
 export async function clearAgentNotifications(): Promise<void> {
   try {
-    await bridge()?.clearAgentNotifications();
+    await bridge()?.clearAgentNotifications?.();
   } catch {
     // Non-fatal.
   }
 }
 
 export function setThreadOnScreen(path: string | null): void {
-  void bridge()?.setThreadOnScreen({ path }).catch(() => {});
+  void bridge()?.setThreadOnScreen?.({ path }).catch(() => {});
 }
 
 export function setSystemBarsTheme(dark: boolean): void {
@@ -198,7 +200,7 @@ export function setSystemBarsTheme(dark: boolean): void {
 
 export async function openLiveUpdateSettings(): Promise<boolean> {
   try {
-    const res = await bridge()?.openLiveUpdateSettings();
+    const res = await bridge()?.openLiveUpdateSettings?.();
     return Boolean(res?.opened);
   } catch {
     return false;
@@ -207,7 +209,7 @@ export async function openLiveUpdateSettings(): Promise<boolean> {
 
 export async function setKeepAliveService(config: KeepAliveConfig): Promise<void> {
   try {
-    await bridge()?.setKeepAliveService(config);
+    await bridge()?.setKeepAliveService?.(config);
   } catch {
     // Non-fatal.
   }

@@ -500,12 +500,12 @@
       "refs": [
         {
           "file": "features/remote/AgentPage.tsx",
-          "line": 82,
+          "line": 84,
           "column": 65
         },
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 112,
+          "line": 123,
           "column": 25
         },
         {
@@ -757,12 +757,12 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 58,
+          "line": 59,
           "column": 20
         },
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 63,
+          "line": 64,
           "column": 24
         }
       ]
@@ -1104,8 +1104,8 @@
         },
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 174,
-          "column": 91
+          "line": 191,
+          "column": 65
         }
       ]
     },
@@ -1697,13 +1697,13 @@
       "refs": [
         {
           "file": "features/remote/AgentPage.tsx",
-          "line": 107,
-          "column": 73
+          "line": 109,
+          "column": 76
         },
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 121,
-          "column": 62
+          "line": 132,
+          "column": 65
         }
       ]
     },
@@ -3261,8 +3261,8 @@
         },
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 174,
-          "column": 54
+          "line": 187,
+          "column": 14
         },
         {
           "file": "features/settings/BrowserDevToolsCard.tsx",
@@ -3283,6 +3283,23 @@
         }
       ]
     },
+    "3dd2042efccfe630": {
+      "source": "同一 Wi-Fi 下用手机浏览器扫码，无需登录。HTTP 未加密，仅限可信网络。关闭手机遥控即可停止。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/AgentPage.tsx",
+          "line": 142,
+          "column": 41
+        },
+        {
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 73,
+          "column": 17
+        }
+      ]
+    },
     "3df431a3dab99b5c": {
       "source": "用手机 App 扫码即可连接",
       "kind": "text",
@@ -3290,13 +3307,13 @@
       "refs": [
         {
           "file": "features/remote/AgentPage.tsx",
-          "line": 121,
-          "column": 24
+          "line": 123,
+          "column": 47
         },
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 133,
-          "column": 24
+          "line": 144,
+          "column": 47
         }
       ]
     },
@@ -3312,17 +3329,17 @@
         },
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 105,
+          "line": 116,
           "column": 16
         },
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 106,
+          "line": 117,
           "column": 21
         },
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 117,
+          "line": 128,
           "column": 14
         }
       ]
@@ -3428,12 +3445,12 @@
         },
         {
           "file": "features/remote/AgentPage.tsx",
-          "line": 102,
+          "line": 104,
           "column": 19
         },
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 118,
+          "line": 129,
           "column": 19
         }
       ]
@@ -3814,7 +3831,7 @@
         },
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 90,
+          "line": 98,
           "column": 112
         },
         {
@@ -4127,7 +4144,7 @@
       "refs": [
         {
           "file": "features/remote/AgentPage.tsx",
-          "line": 105,
+          "line": 107,
           "column": 33
         }
       ]
@@ -4613,7 +4630,7 @@
       "refs": [
         {
           "file": "features/remote/AgentPage.tsx",
-          "line": 83,
+          "line": 85,
           "column": 54
         },
         {
@@ -4840,8 +4857,8 @@
         },
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 174,
-          "column": 43
+          "line": 191,
+          "column": 29
         },
         {
           "file": "features/settings/BrowserDevToolsCard.tsx",
@@ -4942,6 +4959,23 @@
         {
           "file": "features/settings/AgentWindowSettingsCard.tsx",
           "line": 169,
+          "column": 43
+        }
+      ]
+    },
+    "5f05fa8061d80fae": {
+      "source": "刷新连接",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 186,
+          "column": 25
+        },
+        {
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 186,
           "column": 43
         }
       ]
@@ -5164,6 +5198,23 @@
         }
       ]
     },
+    "634b0dca8e95f61a": {
+      "source": "局域网配对",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/AgentPage.tsx",
+          "line": 140,
+          "column": 53
+        },
+        {
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 71,
+          "column": 50
+        }
+      ]
+    },
     "63c73c4730f4473e": {
       "source": "应用",
       "kind": "text",
@@ -5249,7 +5300,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 971,
+          "line": 972,
           "column": 43
         }
       ]
@@ -5670,6 +5721,18 @@
         }
       ]
     },
+    "70ae16112a3147a7": {
+      "source": "请先在「手机遥控」开启遥控。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/AgentPage.tsx",
+          "line": 136,
+          "column": 41
+        }
+      ]
+    },
     "719cac6836412de5": {
       "source": "Token 构成",
       "kind": "text",
@@ -5824,18 +5887,6 @@
         }
       ]
     },
-    "76dc15a4451c8ef6": {
-      "source": "请先在「手机遥控」开启遥控并连接中继账号，随后即可生成扫码配对二维码。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/remote/AgentPage.tsx",
-          "line": 133,
-          "column": 14
-        }
-      ]
-    },
     "776beecffd52a339": {
       "source": "清理空间",
       "kind": "text",
@@ -5939,7 +5990,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 966,
+          "line": 967,
           "column": 43
         }
       ]
@@ -6117,12 +6168,12 @@
       "refs": [
         {
           "file": "features/remote/AgentPage.tsx",
-          "line": 125,
+          "line": 127,
           "column": 16
         },
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 137,
+          "line": 148,
           "column": 16
         }
       ]
@@ -6320,7 +6371,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 898,
+          "line": 899,
           "column": 21
         }
       ]
@@ -6908,7 +6959,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 154,
+          "line": 165,
           "column": 87
         }
       ]
@@ -7047,12 +7098,12 @@
       "refs": [
         {
           "file": "features/remote/AgentPage.tsx",
-          "line": 112,
+          "line": 114,
           "column": 41
         },
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 150,
+          "line": 161,
           "column": 45
         }
       ]
@@ -7435,7 +7486,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 60,
+          "line": 61,
           "column": 15
         }
       ]
@@ -7663,7 +7714,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 61,
+          "line": 62,
           "column": 15
         }
       ]
@@ -7921,7 +7972,7 @@
         },
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 145,
+          "line": 156,
           "column": 18
         }
       ]
@@ -7962,7 +8013,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 156,
+          "line": 167,
           "column": 8
         }
       ]
@@ -8478,8 +8529,8 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 174,
-          "column": 80
+          "line": 191,
+          "column": 54
         }
       ]
     },
@@ -8603,7 +8654,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 82,
+          "line": 90,
           "column": 42
         }
       ]
@@ -9129,7 +9180,7 @@
         },
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 46,
+          "line": 47,
           "column": 70
         },
         {
@@ -9233,17 +9284,17 @@
       "refs": [
         {
           "file": "features/remote/AgentPage.tsx",
-          "line": 88,
+          "line": 90,
           "column": 16
         },
         {
           "file": "features/remote/AgentPage.tsx",
-          "line": 89,
+          "line": 91,
           "column": 21
         },
         {
           "file": "features/remote/AgentPage.tsx",
-          "line": 101,
+          "line": 103,
           "column": 14
         }
       ]
@@ -9663,7 +9714,7 @@
       "refs": [
         {
           "file": "features/remote/AgentPage.tsx",
-          "line": 95,
+          "line": 97,
           "column": 61
         }
       ]
@@ -9957,7 +10008,7 @@
       "refs": [
         {
           "file": "features/remote/AgentPage.tsx",
-          "line": 128,
+          "line": 130,
           "column": 59
         },
         {
@@ -9967,7 +10018,7 @@
         },
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 140,
+          "line": 151,
           "column": 62
         }
       ]
@@ -10112,7 +10163,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 100,
+          "line": 111,
           "column": 71
         }
       ]
@@ -10373,7 +10424,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 154,
+          "line": 165,
           "column": 45
         }
       ]
@@ -11485,6 +11536,23 @@
         }
       ]
     },
+    "e865c36c876792ff": {
+      "source": "请用手机浏览器扫码",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/AgentPage.tsx",
+          "line": 123,
+          "column": 30
+        },
+        {
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 144,
+          "column": 30
+        }
+      ]
+    },
     "e8b1268c1e3610f2": {
       "source": "已存在",
       "kind": "text",
@@ -11588,7 +11656,7 @@
       "refs": [
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 81,
+          "line": 89,
           "column": 18
         }
       ]
@@ -11829,6 +11897,18 @@
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
           "line": 156,
           "column": 21
+        }
+      ]
+    },
+    "f5fab07e75926e95": {
+      "source": "局域网已开启 · 扫码配对",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/remote/RemoteControlPage.tsx",
+          "line": 71,
+          "column": 29
         }
       ]
     },
@@ -12273,7 +12353,7 @@
       "refs": [
         {
           "file": "features/remote/AgentPage.tsx",
-          "line": 118,
+          "line": 120,
           "column": 20
         },
         {
@@ -12283,7 +12363,7 @@
         },
         {
           "file": "features/remote/RemoteControlPage.tsx",
-          "line": 130,
+          "line": 141,
           "column": 20
         }
       ]

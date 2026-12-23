@@ -98,3 +98,26 @@ it("keeps the image count visible in history when only attachment metadata survi
   expect(html).not.toContain("View image");
   expect(html).not.toContain(">Copy<");
 });
+
+it("loads desktop attachments automatically but leaves network previews on demand", () => {
+  const row = { images: 1, imageIds: ["one"] };
+  expect(renderConversation(row)).not.toContain('aria-busy="true"');
+  vi.stubGlobal("window", { location: { pathname: "/__byok-api__/api/remote/agent/index.html" } });
+  expect(renderConversation(row)).toContain('aria-busy="true"');
+});
+
+it("sends element references only with their draft and restores them after refusal", async () => {
+  const key="session:codex:test";
+  const text="edit ⟦DOM Path: #app > a:nth-of-type(2)⟧ then ⟦DOM Path: button#save⟧";
+  const refused=vi.fn(async()=>({type:"refused" as const,code:"offline"}));
+  useRemoteStore.setState({sendCommand:refused});
+  expect(await useRemoteStore.getState().sendPrompt(text)).toBe(false);
+  expect(refused).toHaveBeenCalledWith({type:"send",text});
+  expect(useRemoteStore.getState().draftTextByKey[key]).toBe(text);
+  useRemoteStore.setState({sendCommand:send});
+  expect(await useRemoteStore.getState().sendPrompt(text)).toBe(true);
+  expect(useRemoteStore.getState().draftTextByKey[key]).toBe("");
+  const html=renderConversation({images:0,text:useRemoteStore.getState().rows[0].text??""});
+  expect(html).toContain("&lt;a&gt;");
+  expect(html).toContain("&lt;button&gt;");
+});

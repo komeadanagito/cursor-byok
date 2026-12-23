@@ -203,3 +203,19 @@ test('the desktop never offers a code from a different relay or a malformed host
     assert.equal(currentHostRequest({ ...record, ...change }, 1000), null);
   }
 });
+
+test('LAN pairing shows only the QR issued for this running listener without a cloud login', async () => {
+  const { activePairing } = await import('../src/features/remote/remoteAccess.ts');
+  const pairing = { id: 'one', expires_at_ms: 10 };
+  const status = { enabled: true, web_tunnel: { bound: false }, lan_url: 'http://192.168.1.2:4567', pairing };
+  const credential = { ...pairing, web: { link: status.lan_url + '/#code' } };
+  assert.deepEqual(activePairing(status, credential, 1).web, credential.web);
+  assert.equal(activePairing({...status, lan_url: null}, credential, 1).web, null);
+});
+
+test('Agent offers LAN pairing without an account only while phone control is on', async () => {
+  const { canPairLan } = await import('../src/features/remote/remoteAccess.ts');
+  assert.equal(canPairLan(null), false);
+  assert.equal(canPairLan({enabled: false}), false);
+  assert.equal(canPairLan({enabled: true, web_tunnel: {bound: false}}), true);
+});

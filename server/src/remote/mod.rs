@@ -8,6 +8,7 @@ mod git;
 mod handoff;
 mod images;
 mod kept;
+mod lan;
 mod markdown;
 mod models;
 pub(crate) mod presence;
@@ -88,6 +89,7 @@ pub enum DeviceLoginResult {
 }
 
 struct Active {
+    lan_url: Option<String>,
     phones: web::Phones,
     access: Arc<Access>,
     stop: CancellationToken,
@@ -127,6 +129,7 @@ pub struct WebTunnelStatus {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct RemoteStatus {
+    pub lan_url: Option<String>,
     pub enabled: bool,
     pub web_tunnel: WebTunnelStatus,
     /// Cursor's Agents Window is connected.
@@ -231,6 +234,7 @@ impl RemoteControl {
             },
         };
         Ok(RemoteStatus {
+            lan_url: state.active.as_ref().and_then(|a| a.lan_url.clone()),
             enabled: state.active.is_some(),
             web_tunnel: WebTunnelStatus {
                 bound: web_cfg.is_bound(),
@@ -429,6 +433,7 @@ impl RemoteControl {
         let phones = web::Phones::new(access.clone(), self.inner.workspace(state));
         let tunnel = tunnel::Tunnel::start(&self.inner, web_cfg, phones.clone(), &stop);
         state.active = Some(Active {
+            lan_url: None,
             phones,
             access,
             stop,
@@ -457,6 +462,34 @@ impl RemoteControl {
         self.inner.agents.shutdown().await;
     }
 
+    pub async fn lan_pairing_link(&self) -> Result<PairingLink> {
+        self.start_lan(lan::address()?).await
+    }
+
+    async fn start_lan(&self, ip: std::net::Ipv4Addr) -> Result<PairingLink> {
+        let mut state = self.inner.state.lock().await;
+        let active = state
+            .active
+            .as_mut()
+            .ok_or_else(|| Error::Config("remote control is off".into()))?;
+        if active.lan_url.is_none() {
+            let listener = tokio::net::TcpListener::bind((ip, 0)).await?;
+            let addr = listener.local_addr()?;
+            let app = web::router(active.phones.clone());
+            let stop = active.stop.clone();
+            tokio::spawn(async move {
+                if let Err(error) = axum::serve(listener, app)
+                    .with_graceful_shutdown(stop.cancelled_owned())
+                    .await
+                {
+                    tracing::warn!(%error,"LAN phone listener stopped");
+                }
+            });
+            active.lan_url = Some(format!("http://{addr}"));
+        }
+        Self::issue_pairing(active, active.lan_url.as_deref().unwrap()).await
+    }
+
     pub async fn pairing_link(&self) -> Result<PairingLink> {
         let state = self.inner.state.lock().await;
         let active = state
@@ -466,6 +499,10 @@ impl RemoteControl {
         let url = active
             .web_url()
             .ok_or_else(|| Error::Config("pairing requires a connected web tunnel".into()))?;
+        Self::issue_pairing(active, url).await
+    }
+
+    async fn issue_pairing(active: &Active, url: &str) -> Result<PairingLink> {
         let issued = active.access.new_pairing_code().await;
         // Browsers keep the pairing credential out of HTTP requests and server logs.
         let web = Qr::new(format!("{url}/#{}", issued.code))?;
@@ -690,6 +727,34 @@ mod tests {
             UpstreamRetries::default(),
         );
         RemoteControl::build(store, None, relay, sessions)
+    }
+
+    #[tokio::test]
+    async fn lan_pairing_without_cloud_stops_with_phones() {
+        let remote = remote().await;
+        let ip = std::net::Ipv4Addr::LOCALHOST;
+        assert!(remote.start_lan(ip).await.is_err());
+        remote.enable().await.unwrap();
+        let link = remote.start_lan(ip).await.unwrap().web.link;
+        let (url, code) = link.split_once("/#").unwrap();
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let response = client
+            .post(format!("{url}/api/pair"))
+            .json(&serde_json::json!({"code":code,"name":"phone"}))
+            .send()
+            .await
+            .unwrap();
+        assert!(response.status().is_success());
+        assert!(!client
+            .get(format!("{url}/__byok-api__/api/remote"))
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .is_success());
+        remote.disable().await.unwrap();
+        assert!(remote.status().await.unwrap().lan_url.is_none());
+        assert!(client.get(url).send().await.is_err());
     }
 
     async fn start_mock_relay(close_after: Option<Duration>) -> String {

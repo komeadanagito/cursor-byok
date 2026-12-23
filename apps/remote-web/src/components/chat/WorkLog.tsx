@@ -6,7 +6,6 @@ import {
   EyeIcon,
   FileCode2Icon,
   FilePenLineIcon,
-  LayersIcon,
   SearchIcon,
   TerminalIcon,
   WrenchIcon,
@@ -188,7 +187,6 @@ function WorkLogStepRow({
   );
 }
 
-/** T3 Code grouped WorkLog section: collapses 3+ finished steps behind a clean summary row. */
 export const WorkLogGroup = memo(function WorkLogGroup({
   rows,
   onPreviewFile,
@@ -198,28 +196,16 @@ export const WorkLogGroup = memo(function WorkLogGroup({
 }) {
   const locale = useRemoteStore((s) => s.locale);
   const copy = getCopy(locale);
-  const hasActive = rows.some((r) => r.status === "loading" || r.status === "error");
-  const shouldFoldByDefault = rows.length >= 4 && !hasActive;
-  const [open, setOpen] = useState(!shouldFoldByDefault);
-
-  if (rows.length < 4 || hasActive) {
-    return (
-      <div className="space-y-0.5 py-1">
-        {rows.map((row) => (
-          <WorkLogStepRow key={row.key} row={row} onPreviewFile={onPreviewFile} />
-        ))}
-      </div>
-    );
-  }
+  const [open, setOpen] = useState(false);
 
   return (
     <div className="py-1">
       <button
         type="button"
+        aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
         className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-1.5 py-1 text-[13px] text-secondary-label transition-colors hover:bg-accent/65 hover:text-foreground select-none"
       >
-        <LayersIcon className="size-3.5 shrink-0 text-icon-muted" />
         <span className="font-medium tabular-nums">{copy.timeline.stepsSummary(rows.length)}</span>
         <ChevronRightIcon
           className={cn(

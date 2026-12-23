@@ -7,11 +7,15 @@
     "build:web": "VITE_MOBILE=1 npm --prefix ../remote-web run build",
     "sync:android": "node scripts/sync-android.mjs",
     "test:android": "cd android && ./gradlew testDebugUnitTest",
-    "build:apk": "npm run sync:android && cd android && ./gradlew assembleDebug"
+    "build:apk": "npm run sync:android && cd android && ./gradlew assembleDebug",
+    "sync:ios": "npm run build:web && QUERYONE_IOS=1 cap sync ios",
+    "test:ios": "node --test test/ios.test.mjs",
+    "build:ios": "npm run sync:ios && xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -destination \"generic/platform=iOS Simulator\" -derivedDataPath ios/DerivedData CODE_SIGNING_ALLOWED=NO build"
   },
   "dependencies": {
     "@capacitor/android": "^7.4.3",
-    "@capacitor/core": "^7.4.3"
+    "@capacitor/core": "^7.4.3",
+    "@capacitor/ios": "^7.6.11"
   },
   "devDependencies": {
     "@capacitor/cli": "^7.4.3",

@@ -354,6 +354,7 @@ export interface RemoteAgentAvailability {
 }
 
 export interface RemoteStatus {
+  lan_url?: string | null;
   enabled: boolean;
   web_tunnel: WebTunnelStatus;
   cursor: boolean;
@@ -1024,6 +1025,7 @@ export const api = {
     request<RemoteHostRequestResponse>(`/remote/web-tunnel/host-request?request_id=${encodeURIComponent(requestId)}`, { method: "DELETE" }),
   checkRemoteReachability: () => request<RemoteStatus>("/remote/web-tunnel/reachability", { method: "POST" }),
   remoteEnvironments: () => request<RemoteEnvironments>("/remote/environments"),
+  pairLan: () => request<PairingLink>("/remote/lan", { method: "POST" }),
   pairRemote: () => request<PairingLink>("/remote/pairing", { method: "POST" }),
   revokeRemotePairing: (id: string) => request<RemoteStatus>(`/remote/pairing/${encodeURIComponent(id)}`, { method: "DELETE" }),
   decideRemoteApproval: (id: string, allow: boolean) =>

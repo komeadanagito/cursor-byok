@@ -15,7 +15,7 @@ use axum::{
 };
 use tauri::{
     async_runtime::JoinHandle, webview::Color, AppHandle, Manager, RunEvent, WebviewUrl,
-    WebviewWindow, WebviewWindowBuilder,
+    WebviewWindowBuilder, Window,
 };
 use tauri_plugin_opener::OpenerExt;
 use tokio_util::sync::CancellationToken;
@@ -174,10 +174,7 @@ fn desktop_api_router(app: AppHandle) -> Router {
         .layer(Extension(app))
 }
 
-fn create_main_window(
-    app: &AppHandle,
-    address: std::net::SocketAddr,
-) -> tauri::Result<WebviewWindow> {
+fn create_main_window(app: &AppHandle, address: std::net::SocketAddr) -> tauri::Result<Window> {
     let url = format!("http://{address}/__byok-api__/")
         .parse()
         .expect("local frontend URL");
@@ -197,10 +194,10 @@ fn create_main_window(
         .title_bar_style(tauri::TitleBarStyle::Overlay)
         .hidden_title(true);
 
-    builder.build()
+    Ok(builder.build()?.as_ref().window())
 }
 
-fn bring_window_to_front(window: &WebviewWindow) -> tauri::Result<()> {
+fn bring_window_to_front(window: &Window) -> tauri::Result<()> {
     let _ = window.unminimize();
     window.show()?;
     // Windows' foreground lock often keeps an already-running app behind Chrome/Cursor
@@ -226,7 +223,7 @@ pub(crate) fn open_main_window(app: &AppHandle) -> tauri::Result<()> {
         return Ok(());
     };
 
-    if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
+    if let Some(window) = app.get_window(MAIN_WINDOW_LABEL) {
         match bring_window_to_front(&window) {
             Ok(()) if window.is_visible().unwrap_or(false) => return Ok(()),
             Ok(()) => {
@@ -249,7 +246,7 @@ pub(crate) fn open_main_window(app: &AppHandle) -> tauri::Result<()> {
 
 /// 销毁现有主窗口并重新创建,用于低内存导致 WebView 渲染进程白屏/卡死时一键恢复。
 pub(crate) fn recreate_main_window(app: &AppHandle) -> tauri::Result<()> {
-    if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
+    if let Some(window) = app.get_window(MAIN_WINDOW_LABEL) {
         let _ = window.destroy();
     }
     open_main_window(app)
@@ -342,9 +339,12 @@ pub fn run() -> ExitCode {
 
     let app = tauri::Builder::default()
         .manage(PendingWindowOpen::new())
+        .manage(crate::workspace::terminal::Terminal::default())
         .invoke_handler(tauri::generate_handler![
             open_terminal_with_command,
             choose_agent_folder,
+            crate::workspace::terminal::workspace_terminal,
+            crate::workspace::workspace_browser,
             crate::update::check_portable_update,
             crate::update::install_portable_update,
         ])

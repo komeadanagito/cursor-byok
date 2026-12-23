@@ -396,6 +396,18 @@ pub(super) async fn diff(workspace: &Path, path: Option<&str>) -> Result<GitDiff
     })
 }
 
+pub(super) async fn create_branch(workspace: &Path, name: &str) -> Result<()> {
+    let root = repo_root(workspace)
+        .await
+        .ok_or_else(|| Error::Config("workspace is not a git repository".into()))?;
+    if name.is_empty() || name.starts_with('-') || name.contains("@{") || name.contains('\0') {
+        return Err(Error::Config("invalid Git branch name".into()));
+    }
+    run_git_checked(&root, &["check-ref-format", "--branch", name]).await?;
+    run_git_checked(&root, &["branch", "--", name]).await?;
+    Ok(())
+}
+
 pub(super) async fn commit(workspace: &Path, message: &str, push: bool) -> Result<GitCommitResult> {
     let message = message.trim();
     if message.is_empty() {
@@ -466,6 +478,28 @@ pub(super) mod tests {
             .await
             .unwrap();
         dir
+    }
+
+    #[tokio::test]
+    async fn creating_a_branch_preserves_head_and_uncommitted_files() {
+        let repo = init_temp_repo().await;
+        let root = repo.path();
+        std::fs::write(root.join("README.md"), "draft").unwrap();
+        create_branch(root, "topic/a").await.unwrap();
+        assert_eq!(
+            run_git_checked(root, &["branch", "--show-current"])
+                .await
+                .unwrap()
+                .trim(),
+            "main"
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join("README.md")).unwrap(),
+            "draft"
+        );
+        for name in ["topic/a", "-f", "bad..name", "@{-1}", ""] {
+            assert!(create_branch(root, name).await.is_err());
+        }
     }
 
     #[tokio::test]

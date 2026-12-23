@@ -6,7 +6,8 @@ const config: CapacitorConfig = {
   webDir: "../remote-web/dist-mobile",
   server: {
     androidScheme: "https",
-    hostname: "app.queryone.local",
+    iosScheme: "capacitor",
+    hostname: process.env.QUERYONE_IOS === "1" ? "localhost" : "app.queryone.local",
     cleartext: true,
   },
   android: {

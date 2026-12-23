@@ -6,6 +6,7 @@ import { useRemoteStore } from "./store";
 const tell = vi.fn();
 let callbacks: RemoteLinkCallbacks;
 vi.mock("~/transport/link", () => ({
+  sideWorkspace: () => undefined,
   pairBrowser: async () => ({ status: "paired", id: "desktop", token: "" }),
   RemoteLink: class {
     constructor(_id: string, _token: string, cb: RemoteLinkCallbacks) { callbacks = cb; }
@@ -81,4 +82,26 @@ it.each(["cursor", null])("does not accept a file-only Cursor reply while the ag
   await useRemoteStore.getState().revertCheckpoint(cp, "before", true);
   expect(useRemoteStore.getState().toast).not.toHaveBeenCalledWith(expect.anything(), "success");
   expect(useRemoteStore.getState().rows).toHaveLength(2);
+});
+
+it("branches into a separate same-agent draft without changing Git, sending or overwriting the parent", async () => {
+  const send=vi.fn().mockResolvedValueOnce({type:"refused"}).mockResolvedValue({type:"done",session:"child"});
+  useRemoteStore.setState({online:true,loadingThread:false,sendCommand:send,
+    overview:{type:"overview",cursor:true,reachable:true,agents:[{id:"codex",available:true}],workspaces:[{id:"/repo",chats:[{id:"source",agent:"codex",label:"original"}]}]},
+    place:{kind:"session",session:"source",workspace:"/repo",agent:"codex"},
+    rows:[{key:"1",kind:"human",text:"question"},{key:"2",kind:"assistant",blocks:[{runs:[{text:"answer"}]}]},{key:"3",kind:"thinking",text:"private"}],
+    draftTextByKey:{"session:source":"unsent","draft:/repo:codex":"other"},
+  });
+  useRemoteStore.getState().branchConversation();
+  expect(send).not.toHaveBeenCalled();
+  expect(useRemoteStore.getState().place).toMatchObject({kind:"draft",agent:"codex",workspace:"/repo",worktree:false,branch:null});
+  expect(await useRemoteStore.getState().sendPrompt("continue")).toBe(false);
+  expect(await useRemoteStore.getState().sendPrompt("continue")).toBe(true);
+  expect(send.mock.calls[0][0]).toEqual(send.mock.calls[1][0]);
+  expect(send.mock.calls[0][0].text).toMatch(/question[\s\S]*answer/);
+  expect(send.mock.calls[0][0].text).not.toContain("private");
+  expect(useRemoteStore.getState().place).toMatchObject({session:"child"});
+  useRemoteStore.getState().selectSession("source");
+  expect(useRemoteStore.getState().rows).toHaveLength(3);
+  expect(useRemoteStore.getState().draftTextByKey).toMatchObject({"session:source":"unsent","draft:/repo:codex":"other"});
 });

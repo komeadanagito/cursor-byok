@@ -790,7 +790,7 @@ async fn the_phone_is_told_while_the_model_is_tried_again_and_when_it_answers() 
 }
 
 #[tokio::test]
-async fn an_ssh_conversation_is_followed_but_cannot_be_steered() {
+async fn ssh_text_goes_to_the_original_cursor_session_without_local_workspace_access() {
     let asked = |id: &str, text: &str| {
         let text = format!("<user_query>{text}</user_query>");
         CanonicalMessage::text(id, Role::User, Origin::User, text)
@@ -801,7 +801,7 @@ async fn an_ssh_conversation_is_followed_but_cannot_be_steered() {
     computer
         .runs_over_ssh("first", std::slice::from_ref(&first))
         .await;
-    let _agents = Agents::open(&computer.relay, Vec::new());
+    let mut agents = Agents::open(&computer.relay, Vec::new());
     let mut phone = computer.phone().await;
     let overview = phone
         .hear(|it| {
@@ -819,8 +819,17 @@ async fn an_ssh_conversation_is_followed_but_cannot_be_steered() {
     let chat = phone.hear(|it| it["rows"][0]["text"] == "deploy it").await;
     assert_eq!(chat["readOnly"], true);
     assert_eq!(chat["running"], true);
+    phone
+        .say(json!({"command":{"type":"send","text":"and now"}}))
+        .await;
+    let (id, message) = agents
+        .called::<pb::SendAgentHostMessageRequest>("SendMessage")
+        .await;
+    assert_eq!(message.session_id, "far");
+    assert_eq!(message.text, "and now");
+    agents.answer(&id, pb::SendAgentHostMessageResponse::default());
+    phone.hear_type("done").await;
     for command in [
-        json!({"type": "send", "text": "and now"}),
         json!({"type": "stop"}),
         json!({"type": "pick", "kind": "mode", "id": "plan"}),
     ] {
@@ -1197,6 +1206,10 @@ async fn git_status_diff_and_commit_work_over_remote_websocket() {
         .await;
     let _chat = phone.hear_type("chat").await;
 
+    let created = phone
+        .command(json!({"type":"git_branch","name":"topic/test"}))
+        .await;
+    assert_eq!(created["type"], "done");
     let status = phone.command(json!({ "type": "git_status" })).await;
     assert_eq!(status["type"], "git_status");
     assert_eq!(status["status"]["isRepo"], true);

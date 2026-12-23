@@ -77,6 +77,7 @@ struct CodexState {
     client: Mutex<Option<CodexConnection>>,
     sessions: Mutex<HashMap<String, SharedSession>>,
     active_turns: Mutex<HashMap<String, String>>,
+    observed: Mutex<HashMap<String, (PathBuf, std::time::SystemTime)>>,
     resumed: Mutex<std::collections::HashSet<String>>,
 }
 
@@ -92,12 +93,61 @@ impl CodexState {
         self.active_turns.lock().clear();
         for shared in self.sessions.lock().values() {
             let mut session = shared.lock();
-            if session.transcript.running().is_some() {
+            if !session.observing_codex && session.transcript.running().is_some() {
                 session.finish_turn(Some("Codex app-server disconnected during the turn".into()));
             }
         }
         *self.client.lock() = None;
     }
+}
+
+// A separate app-server reports unfinished external turns as interrupted.
+// Only lifecycle events count; never infer activity from message text.
+fn rollout_running(path: &std::path::Path) -> bool {
+    use std::io::{BufRead, BufReader, Read};
+    let Ok(file) = std::fs::File::open(path) else {
+        return false;
+    };
+    if !file
+        .metadata()
+        .ok()
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.elapsed().ok())
+        .is_some_and(|age| age.as_secs() < 600)
+    {
+        return false;
+    }
+    let mut reader = BufReader::new(file);
+    let mut line = Vec::new();
+    let mut live = false;
+    loop {
+        line.clear();
+        match reader.by_ref().take(4096).read_until(b'\n', &mut line) {
+            Ok(0) | Err(_) => break,
+            _ => (),
+        }
+        if !line.ends_with(b"\n") {
+            if reader.skip_until(b'\n').is_err() {
+                break;
+            }
+            continue;
+        }
+        if !line.windows(5).any(|w| w == b"task_" || w == b"turn_") {
+            continue;
+        }
+        let Ok(record) = serde_json::from_slice::<Value>(&line) else {
+            continue;
+        };
+        if record["type"] != "event_msg" {
+            continue;
+        }
+        match record["payload"]["type"].as_str() {
+            Some("task_started") => live = true,
+            Some("task_complete" | "turn_aborted") => live = false,
+            _ => (),
+        }
+    }
+    live
 }
 
 impl CodexDriver {
@@ -219,42 +269,145 @@ impl CodexDriver {
             .cloned()
             .unwrap_or_default();
 
-        items
-            .into_iter()
-            .filter_map(|item| {
-                let raw_id = item.get("id").and_then(Value::as_str)?.to_owned();
-                let workspace = item
-                    .get("cwd")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned();
-                let title = item
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .filter(|name| !name.trim().is_empty())
-                    .or_else(|| item["preview"].as_str())
-                    .unwrap_or("")
-                    .chars()
-                    .take(80)
-                    .collect::<String>();
-                let updated_ms = item
-                    .get("updatedAt")
-                    .and_then(Value::as_i64)
-                    .map(|ts| if ts < 10_000_000_000 { ts * 1000 } else { ts })
-                    .unwrap_or_else(now_ms);
-                Some(AgentSessionSummary {
-                    id: AgentKind::Codex.format_session_id(&raw_id),
-                    agent: AgentKind::Codex,
-                    workspace,
-                    title,
-                    state: "idle",
-                    updated_ms,
+        tokio::task::spawn_blocking(move || {
+            items
+                .into_iter()
+                .filter_map(|item| {
+                    let raw_id = item.get("id").and_then(Value::as_str)?.to_owned();
+                    let workspace = item
+                        .get("cwd")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_owned();
+                    let title = item
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .filter(|name| !name.trim().is_empty())
+                        .or_else(|| item["preview"].as_str())
+                        .unwrap_or("")
+                        .chars()
+                        .take(80)
+                        .collect::<String>();
+                    let updated_ms = item
+                        .get("updatedAt")
+                        .and_then(Value::as_i64)
+                        .map(|ts| if ts < 10_000_000_000 { ts * 1000 } else { ts })
+                        .unwrap_or_else(now_ms);
+                    Some(AgentSessionSummary {
+                        id: AgentKind::Codex.format_session_id(&raw_id),
+                        agent: AgentKind::Codex,
+                        workspace,
+                        title,
+                        state: if item.pointer("/status/type").and_then(Value::as_str)
+                            == Some("active")
+                            || item["path"]
+                                .as_str()
+                                .is_some_and(|path| rollout_running(std::path::Path::new(path)))
+                        {
+                            "running"
+                        } else {
+                            "idle"
+                        },
+                        updated_ms,
+                    })
                 })
-            })
-            .collect()
+                .collect()
+        })
+        .await
+        .unwrap_or_default()
+    }
+
+    pub async fn follow_history(&self) {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            let sessions = self.state.sessions.lock().clone();
+            for (id, shared) in sessions {
+                if shared.lock().notify.receiver_count() > 0 {
+                    let _ = self.attach(&id, &shared).await;
+                }
+            }
+        }
     }
 
     pub async fn attach(&self, raw_id: &str, shared: &SharedSession) -> Result<()> {
+        if self.state.resumed.lock().contains(raw_id) || shared.lock().rewound() {
+            return Ok(());
+        }
+        let last = self.state.observed.lock().get(raw_id).cloned();
+        if let Some((path, time)) = last {
+            if tokio::fs::metadata(path)
+                .await
+                .and_then(|m| m.modified())
+                .ok()
+                == Some(time)
+                && {
+                    let guard = shared.lock();
+                    guard.open
+                        && !(time.elapsed().is_ok_and(|age| age.as_secs() >= 600)
+                            && guard.transcript.running().is_some())
+                }
+            {
+                return Ok(());
+            }
+        }
+        let rpc = self.ensure_connected().await?;
+        let started = std::time::SystemTime::now();
+        let res = rpc
+            .request(
+                "thread/read",
+                json!({"threadId":raw_id,"includeTurns":true}),
+            )
+            .await?;
+        let thread = &res["thread"];
+        let turns = thread["turns"]
+            .as_array()
+            .ok_or_else(|| Error::Provider("codex thread/read missing turns".into()))?;
+        let mut live = thread["status"]["type"] == "active"
+            || turns
+                .last()
+                .is_some_and(|turn| turn["status"] == "inProgress");
+        if let Some(path) = thread["path"].as_str().map(PathBuf::from) {
+            if let Ok(time) = tokio::fs::metadata(&path).await.and_then(|m| m.modified()) {
+                let source = path.clone();
+                live |= tokio::task::spawn_blocking(move || rollout_running(&source))
+                    .await
+                    .unwrap_or(false);
+                // A write racing the RPC must trigger another read on the next tick.
+                if time < started {
+                    self.state
+                        .observed
+                        .lock()
+                        .insert(raw_id.into(), (path, time));
+                }
+            }
+        }
+        let mut transcript = Transcript::default();
+        restore_turns(&mut transcript, turns);
+        if live {
+            transcript.start_turn(raw_id.to_owned())
+        }
+        self.state
+            .sessions
+            .lock()
+            .insert(raw_id.into(), shared.clone());
+        let mut guard = shared.lock();
+        if self.state.resumed.lock().contains(raw_id) || guard.rewound() {
+            return Ok(());
+        }
+        if let Some(cwd) = thread["cwd"].as_str().filter(|s| !s.is_empty()) {
+            guard.workspace = cwd.into()
+        }
+        if let Some(ts) = thread["updatedAt"].as_i64() {
+            guard.updated_ms = ts.saturating_mul(1000)
+        }
+        guard.open = true;
+        guard.observing_codex = true;
+        guard.transcript = transcript;
+        guard.bump();
+        Ok(())
+    }
+
+    async fn resume(&self, raw_id: &str, shared: &SharedSession) -> Result<()> {
         self.state
             .sessions
             .lock()
@@ -277,10 +430,10 @@ impl CodexDriver {
             if let Some(effort) = res.get("reasoningEffort").and_then(Value::as_str) {
                 guard.effort = Some(effort.to_owned());
             }
-            if guard.transcript.rows().is_empty() {
-                if let Some(turns) = res.pointer("/thread/turns").and_then(Value::as_array) {
-                    restore_turns(&mut guard.transcript, turns);
-                }
+            guard.observing_codex = false;
+            if let Some(turns) = res.pointer("/thread/turns").and_then(Value::as_array) {
+                guard.transcript = Transcript::default();
+                restore_turns(&mut guard.transcript, turns);
             }
             guard.open = true;
             guard.bump();
@@ -349,7 +502,7 @@ impl CodexDriver {
         effort: Option<&str>,
     ) -> Result<()> {
         let rpc = self.ensure_connected().await?;
-        self.attach(raw_id, shared).await?;
+        self.resume(raw_id, shared).await?;
         let params = turn_start_params(raw_id, prompt, model, mode, effort);
         {
             let mut guard = shared.lock();
@@ -1061,6 +1214,58 @@ mod tests {
     }
 
     #[cfg(unix)]
+    #[test]
+    fn external_turn_stays_live_until_completion_or_abort() {
+        use std::io::Write;
+        let mut file = tempfile::NamedTempFile::new().unwrap();
+        for (event, active) in [
+            ("task_started", true),
+            ("token_count", true),
+            ("task_complete", false),
+            ("task_started", true),
+            ("turn_aborted", false),
+        ] {
+            writeln!(
+                file,
+                "{}",
+                json!({"type":"event_msg","payload":{"type":event}})
+            )
+            .unwrap();
+            assert_eq!(rollout_running(file.path()), active);
+        }
+    }
+
+    #[tokio::test]
+    async fn external_writer_history_refreshes_without_claiming_the_thread() {
+        let driver = CodexDriver::default();
+        let script = r#"
+            for n in 1 2; do
+              read -r line
+              case "$line" in *thread/read*) ;; *) exit 1;; esac
+              if [ "$n" = 1 ]; then status=inProgress; else status=completed; fi
+              echo '{"id":'$n',"result":{"thread":{"turns":[{"status":"'$status'","items":[{"type":"agentMessage","text":"reply'$n'"}]}]}}}'
+            done
+        "#;
+        let mut cmd = build_command(std::path::Path::new("/bin/sh"), &["-ec", script], None);
+        cmd.env_clear();
+        let (rpc, _incoming, child) = JsonRpcProcess::spawn(cmd, "fixture").unwrap();
+        *driver.state.client.lock() = Some(CodexConnection {
+            rpc,
+            child: Arc::new(AsyncMutex::new(Some(child))),
+        });
+        let hub = AgentHub::new();
+        let shared =
+            hub.get_or_create_session("codex:t", AgentKind::Codex, "/tmp".into(), String::new());
+        driver.attach("t", &shared).await.unwrap();
+        assert_eq!(shared.lock().state_label(), "running");
+        assert_eq!(shared.lock().snapshot().status["externalRunning"], true);
+        driver.attach("t", &shared).await.unwrap();
+        let guard = shared.lock();
+        assert_eq!(guard.state_label(), "idle");
+        assert_eq!(guard.transcript.rows().len(), 1);
+        assert_eq!(guard.transcript.rows()[0].text(), "reply2");
+    }
+
     #[tokio::test]
     async fn losing_access_during_thread_resume_must_not_start_the_queued_turn() {
         let driver = CodexDriver::default();

@@ -27,6 +27,10 @@ export function verificationChallenge(response: WebTunnelLoginResponse, origin: 
   return { token: response.temp_token, origin };
 }
 
+export function canPairLan(status: RemoteStatus | null): boolean {
+  return status?.enabled === true;
+}
+
 export function canPair({ enabled, web_tunnel }: RemoteStatus): boolean {
   const { bound, phase, server_url, machine_id, url } = web_tunnel;
   return enabled && bound && phase === "connected" && matchesMachine(relayOrigin(server_url), machine_id, url);
@@ -36,9 +40,10 @@ export function canPair({ enabled, web_tunnel }: RemoteStatus): boolean {
 export function activePairing(status: RemoteStatus, credential: PairingLink | null, now: number) {
   const { pairing, web_tunnel } = status;
   if (!status.enabled || !pairing || pairing.expires_at_ms <= now) return null;
-  const matches = canPair(status) && credential?.id === pairing.id &&
+  const matches = credential?.id === pairing.id &&
     credential.expires_at_ms === pairing.expires_at_ms &&
-    credential.web.link.startsWith(`${web_tunnel.url}/#`);
+    ((canPair(status) && credential.web.link.startsWith(`${web_tunnel.url}/#`)) ||
+      (status.lan_url && credential.web.link.startsWith(`${status.lan_url}/#`)));
   return { ...pairing, web: matches ? credential.web : null };
 }
 

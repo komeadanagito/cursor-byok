@@ -123,7 +123,7 @@ export interface QueuedItem {
 
 export interface ProjectFileEntry {
   path: string;
-  kind?: "file" | "dir" | string;
+  kind?: "file" | "directory" | string;
 }
 
 export interface ChatPayload {
@@ -137,6 +137,7 @@ export interface ChatPayload {
   modelName?: string | null;
   tuning?: ChatTuning | null;
   running?: boolean;
+  externalRunning?: boolean;
   asked?: AskedItem[];
   queued?: QueuedItem[];
   queuePaused?: boolean;
@@ -158,8 +159,8 @@ export interface MenuItemOption {
 export interface GitFileStatus {
   path: string;
   status: string;
-  added?: number;
-  deleted?: number;
+  additions: number;
+  deletions: number;
 }
 
 export interface GitStatusInfo {
@@ -186,6 +187,7 @@ export type ActivePlace =
   | { kind: "session"; session: string; workspace?: string; agent?: string | null }
   | {
       kind: "draft";
+      conversation?: {commentId?:string;source:string;title:string;text:string};
       workspace: string;
       agent: string;
       worktree?: boolean;
@@ -202,6 +204,7 @@ export interface DirectoryPage {
 }
 
 export type CommandReply =
+  | {type:"comments";revision:number;saved?:boolean;notes?:unknown[]}
   | DirectoryPage
   | { type: "done"; session?: string | null; workspace?: string }
   | { type: "refused"; code?: string; message?: string }

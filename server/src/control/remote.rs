@@ -114,6 +114,10 @@ pub async fn set_enabled(
     Ok(Json(service.remote().status().await?))
 }
 
+pub async fn lan_pair(State(service): State<ControlService>) -> Result<Json<PairingLink>> {
+    Ok(Json(service.remote().lan_pairing_link().await?))
+}
+
 pub async fn pair(State(service): State<ControlService>) -> Result<Json<PairingLink>> {
     Ok(Json(service.remote().pairing_link().await?))
 }

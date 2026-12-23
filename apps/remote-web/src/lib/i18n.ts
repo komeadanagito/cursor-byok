@@ -79,9 +79,9 @@ export function getCopy(locale: Locale) {
       failed: zh ? "出错" : "Failed",
     },
     composer: {
-      placeholder: zh ? "输入消息、指令或问题…（Enter 发送，Shift+Enter 换行）" : "Ask anything… (Enter to send, Shift+Enter for newline)",
+      placeholder: zh ? "输入消息、指令或问题…" : "Ask anything…",
       queuePlaceholder: zh ? "Agent 运行中，可继续补充指令…" : "Agent is working — send a follow-up…",
-      readOnly: zh ? "此 SSH 远程会话为只读视图" : "This SSH session is read-only",
+      sshText: zh ? "向 Cursor SSH 会话发送文字…" : "Send text to Cursor SSH…",
       send: zh ? "发送" : "Send",
       stop: zh ? "停止生成" : "Stop",
       model: zh ? "模型" : "Model",
@@ -156,7 +156,7 @@ export function getCopy(locale: Locale) {
           : zh
             ? "正在处理…"
             : "Working…",
-      stepsSummary: (count: number) => (zh ? `${count} 个执行步骤` : `${count} tool steps`),
+      stepsSummary: (count: number) => (zh ? `${count} 个执行步骤` : count === 1 ? "1 tool step" : `${count} tool steps`),
       previewFile: zh ? "预览文件" : "Preview file",
       latest: zh ? "回到底部" : "Jump to latest",
       loadingThread: zh ? "正在加载会话记录…" : "Loading conversation…",

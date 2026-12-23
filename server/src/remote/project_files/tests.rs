@@ -296,3 +296,28 @@ fn unsupported_binary_files_are_not_delivered_as_images_by_file_extension_alone(
         "image/png"
     );
 }
+
+#[test]
+fn folder_lists_only_visible_direct_children_even_when_nested_files_fill_search() {
+    let dir = tempdir().unwrap();
+    for i in 0..120 {
+        write(&dir, &format!("a b/nested/{i}"), "");
+    }
+    write(&dir, "a b/z.js", "");
+    write(&dir, "a b/secret", "");
+    write(&dir, ".gitignore", "secret\n");
+    let children = |path: &str| {
+        read(
+            dir.path(),
+            Operation::Children(path.into()),
+            &CancellationToken::new(),
+        )
+    };
+    let result = children("a b").unwrap();
+    assert_eq!(
+        result["entries"],
+        json!([{"path":"a b/nested","kind":"directory"},{"path":"a b/z.js","kind":"file"}])
+    );
+    assert!(children("../").is_none());
+    assert!(children(".git").is_none());
+}

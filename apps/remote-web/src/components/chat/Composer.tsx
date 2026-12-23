@@ -1,4 +1,7 @@
 //! T3 Code floating Liquid Glass Composer with Model/Mode/Tuning pickers, @ file mentions, / commands, image attachments, and QueuedStrip.
+import { elementPattern } from "./ElementTag";
+import { InlineDraft } from "./InlineDraft";
+import type { EditorView } from "@codemirror/view";
 import {
   AlertTriangleIcon,
   ArrowUpIcon,
@@ -9,9 +12,11 @@ import {
   FileCode2Icon,
   GaugeIcon,
   GitBranchIcon,
+  MessageSquarePlusIcon,
+  SplitIcon,
   ImagePlusIcon,
   InfinityIcon,
-  LockIcon,
+  SendIcon,
   SearchIcon,
   SlidersHorizontalIcon,
   SquareIcon,
@@ -26,7 +31,7 @@ import { Button } from "~/components/ui/button";
 import { Popover, PopoverOption, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Input, Spinner } from "~/components/ui/primitives";
 import { getCopy } from "~/lib/i18n";
-import { normalizeTuningGroup, type MenuItemOption, type ProjectFileEntry } from "~/lib/protocol";
+import { projectAgents, normalizeTuningGroup, type MenuItemOption, type ProjectFileEntry } from "~/lib/protocol";
 import { cn, workspaceTitle } from "~/lib/utils";
 import { MAX_IMAGES } from "~/transport/images";
 import { placeKey, useRemoteStore } from "~/transport/store";
@@ -246,8 +251,13 @@ export function Composer() {
 
   const copy = getCopy(locale);
   const key = placeKey(place);
+
   const text = draftTextByKey[key] ?? "";
   const [sending, setSending] = useState(false);
+  const rows = useRemoteStore(s=>s.rows);
+  const [branchName,setBranchName]=useState<string|null>(null);
+  const [creating,setCreating]=useState(false);
+  const [forkOpen,setForkOpen]=useState(false);
   const [wtOpen, setWtOpen] = useState(false);
   const [branchInput, setBranchInput] = useState("");
   const [photos, setPhotos] = useState<AttachedPhoto[]>([]);
@@ -263,6 +273,27 @@ export function Composer() {
 
   const running = Boolean(chat?.running);
   const readOnly = Boolean(chat?.readOnly);
+  const editor = useRef<EditorView | null>(null);
+  const caret = useRef<number | null>(null);
+  const inline = text.search(elementPattern) >= 0;
+  useEffect(() => {
+    if (readOnly) return;
+    const insert = (event: Event) => {
+      const path = (event as CustomEvent<string>).detail;
+      const token = "⟦DOM Path: " + path.replaceAll("⟧", "\\27e7 ") + "⟧";
+      const view = editor.current;
+      if (view) {
+        view.dispatch(view.state.replaceSelection(token));
+        view.focus();
+      } else if (textareaRef.current) {
+        const { selectionStart, selectionEnd } = textareaRef.current;
+        caret.current = selectionStart + token.length;
+        setDraftText(key, text.slice(0, selectionStart) + token + text.slice(selectionEnd));
+      }
+    };
+    window.addEventListener("workspace-element", insert);
+    return () => window.removeEventListener("workspace-element", insert);
+  }, [key, text, readOnly, setDraftText]);
   const asked = chat?.asked ?? [];
   const queued = chat?.queued ?? [];
   const effort = normalizeTuningGroup(chat?.tuning?.effort);
@@ -280,15 +311,16 @@ export function Composer() {
 
   // Detect active `@query` mention at end of text or `/command` at start of text
   const mentionMatch = useMemo(() => {
+    if (readOnly) return null;
     const m = /(?:^|\s)@([^\s@]*)$/.exec(text);
     return m ? { query: m[1], start: m.index + (m[0].startsWith("@") ? 0 : 1) } : null;
-  }, [text]);
+  }, [text, readOnly]);
 
   const slashQuery = useMemo(() => {
-    if (mentionMatch) return null;
+    if (readOnly || mentionMatch) return null;
     const m = /^\/([a-z-]*)$/i.exec(text.trimStart());
     return m ? m[1].toLowerCase() : null;
-  }, [text, mentionMatch]);
+  }, [text, mentionMatch, readOnly]);
 
   const slashCommands = useMemo(() => {
     if (slashQuery === null) return [];
@@ -336,6 +368,11 @@ export function Composer() {
   useEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
+    if(caret.current!==null){
+      el.focus();
+      el.setSelectionRange(caret.current,caret.current);
+      caret.current=null;
+    }
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 210)}px`;
   }, [text, key]);
@@ -369,9 +406,9 @@ export function Composer() {
     textareaRef.current?.focus();
   };
 
-  const canStop = running && !text.trim() && photos.length === 0;
+  const canStop = !chat?.externalRunning && !readOnly && running && !text.trim() && photos.length === 0;
   const canSend =
-    online && !sending && !readOnly && (canStop || text.trim().length > 0 || photos.length > 0);
+    online && !chat?.externalRunning && !sending && (canStop || text.trim().length > 0 || photos.length > 0);
 
   const submit = async () => {
     if (!canSend) return;
@@ -382,7 +419,7 @@ export function Composer() {
       return;
     }
     setSending(true);
-    const attachedFiles = photos.map((p) => p.file);
+    const attachedFiles = readOnly ? [] : photos.map((p) => p.file);
     const ok = await sendPrompt(text, attachedFiles);
     setSending(false);
     if (ok && photos.length > 0) {
@@ -393,7 +430,7 @@ export function Composer() {
     textareaRef.current?.focus();
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
     // Handle @ file mention keyboard navigation
     if (mentionMatch && fileResults.length > 0) {
       if (e.key === "ArrowDown") {
@@ -535,21 +572,13 @@ export function Composer() {
 
         {/* Main Liquid Glass Composer Card */}
         {readOnly ? (
-          <div className="composer-glass flex items-center justify-between gap-3 rounded-[26px] px-4 py-3 text-xs text-muted-foreground">
-            <div className="flex items-center gap-2">
-              <LockIcon className="size-3.5 shrink-0" />
-              <span>{copy.composer.readOnly}</span>
-            </div>
-            {chat?.model ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-secondary px-2.5 py-0.5 font-medium text-foreground">
-                <ModelBrandIcon
-                  names={[chat.modelName, chat.model]}
-                  fallbackAgent={activeAgent}
-                  className="size-3.5"
-                />
-                <span>{chat.model}</span>
-              </span>
-            ) : null}
+          <div className="composer-glass flex items-center gap-2 rounded-[26px] px-4 py-3">
+            <textarea ref={textareaRef} rows={1} className="min-w-0 flex-1 resize-none bg-transparent outline-none"
+              value={text} onChange={(e) => setDraftText(key, e.target.value)} onKeyDown={handleKeyDown}
+              placeholder={copy.composer.sshText} aria-label={copy.composer.sshText} />
+            <Button size="icon-sm-pill" disabled={!canSend} aria-label={copy.composer.send} onClick={() => void submit()}>
+              <SendIcon className="size-4" />
+            </Button>
           </div>
         ) : (
           <div
@@ -597,13 +626,7 @@ export function Composer() {
               </div>
             ) : null}
 
-            <div className="px-4 pt-3 pb-1.5">
-              <textarea
-                ref={textareaRef}
-                rows={1}
-                value={text}
-                onChange={(e) => setDraftText(key, e.target.value)}
-                onKeyDown={handleKeyDown}
+            <div className="px-4 pt-3 pb-1.5" onKeyDownCapture={handleKeyDown}
                 onPaste={(e) => {
                   const files = e.clipboardData?.files;
                   if (files && files.length > 0) {
@@ -614,16 +637,24 @@ export function Composer() {
                     }
                   }
                 }}
+            >
+              {inline?<InlineDraft editor={editor} caret={caret} text={text} label={copy.composer.placeholder} onChange={value=>setDraftText(key,value)}/>:<textarea
+                ref={textareaRef}
+                rows={1}
+                value={text}
+                onChange={(e) => setDraftText(key, e.target.value)}
                 placeholder={
                   dragActive
                     ? copy.composer.dropImages
+                    : chat?.externalRunning
+                      ? (copy.zh ? "正在其他位置运行，可创建对话分支继续" : "Running elsewhere. Create a conversation branch to continue.")
                     : running
                       ? copy.composer.queuePlaceholder
                       : copy.composer.placeholder
                 }
                 aria-label={copy.composer.placeholder}
                 className="max-h-[210px] min-h-[28px] w-full resize-none bg-transparent text-[16px] leading-relaxed text-foreground placeholder:text-muted-foreground/75 outline-none sm:text-[14.5px]"
-              />
+              />}
             </div>
 
             {/* T3 Code ComposerControlsBar */}
@@ -695,7 +726,7 @@ export function Composer() {
                 {context ? <TuningPicker kind="context" group={context} /> : null}
 
                 {/* Draft Worktree selector (non-Cursor agents) */}
-                {place?.kind === "draft" && activeAgent !== "cursor" ? (
+                {place?.kind === "draft" && !place.conversation && activeAgent !== "cursor" ? (
                   <Popover
                     open={wtOpen}
                     onOpenChange={(next) => {
@@ -790,12 +821,51 @@ export function Composer() {
             {workspace ? (
               <span className="truncate font-mono">{workspaceTitle(workspace)}</span>
             ) : null}
-            {gitStatus?.branch ? (
-              <span className="inline-flex shrink-0 items-center gap-1 font-mono opacity-80">
-                <GitBranchIcon className="size-3" />
-                <span>{gitStatus.branch}</span>
-              </span>
-            ) : null}
+            {place?.kind==="session" && place.workspace && !readOnly ? (
+              <Popover open={forkOpen} onOpenChange={open=>{setForkOpen(open);setBranchName(null)}}>
+                <PopoverTrigger aria-label={copy.zh?"对话分支":"Conversation branches"} className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-1 py-0.5 hover:bg-secondary">
+                  <GitBranchIcon className="size-3"/>{gitStatus?.branch || (copy.zh?"对话分支":"Branch")}<ChevronDownIcon className="size-2.5"/>
+                </PopoverTrigger>
+                <PopoverPopup side="top" align="start" className="w-52 rounded-xl bg-card p-1 text-[13px]">
+                  <button className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 hover:bg-secondary"
+                    onClick={()=>{setForkOpen(false);useRemoteStore.getState().startDraft(place.workspace!,activeAgent)}}>
+                    <MessageSquarePlusIcon className="size-3.5"/>{copy.zh?"新建对话":"New conversation"}
+                  </button>
+                  <button className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 hover:bg-secondary disabled:opacity-40"
+                    disabled={!online||sending||!projectAgents(overview,place.workspace).includes(activeAgent)||!rows.some(r=>r.kind==="human"||r.kind==="assistant")}
+                    onClick={()=>{setForkOpen(false);useRemoteStore.getState().branchConversation()}}>
+                    <SplitIcon className="size-3.5"/>{copy.zh?"创建对话分支":"Create conversation branch"}
+                  </button>
+                  <div className="mt-1 border-t pt-1">
+                    {branchName===null ? (
+                      <button className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 hover:bg-secondary"
+                        disabled={!online} onClick={()=>setBranchName("")}>
+                        <GitBranchIcon className="size-3.5"/>{copy.zh?"创建 Git 分支":"Create Git branch"}
+                      </button>
+                    ):(
+                      <form className="flex items-center gap-2 p-1" onSubmit={async event=>{
+                        event.preventDefault();
+                        event.stopPropagation();
+                        const name=branchName.trim();
+                        if(!name||creating)return;
+                        setCreating(true);
+                        try {
+                          const store=useRemoteStore.getState();
+                          const result=await store.sendCommand({type:"git_branch",name});
+                          if(result.type==="done"){
+                            store.toast(copy.zh?"已创建 Git 分支 "+name:"Created Git branch "+name,"success");
+                            setForkOpen(false);
+                          }
+                        } finally { setCreating(false) }
+                      }}>
+                        <input autoFocus className="min-w-0 flex-1 rounded-md border px-2 py-1" placeholder={copy.zh?"分支名称":"Branch name"} value={branchName} onChange={e=>setBranchName(e.target.value)}/>
+                        <button type="submit" className="cursor-pointer rounded-md bg-primary px-2 py-1 text-primary-foreground disabled:opacity-40" disabled={creating||!branchName.trim()}>{copy.zh?"创建":"Create"}</button>
+                      </form>
+                    )}
+                  </div>
+                </PopoverPopup>
+              </Popover>
+            ):place?.kind==="draft"&&place.conversation?<button className="cursor-pointer hover:underline" onClick={()=>useRemoteStore.getState().selectSession(place.conversation!.source)}>{copy.zh?"返回原聊天":"Back to original chat"}</button>:gitStatus?.branch}
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
             <span className="font-medium">{copy.agents[activeAgent] ?? activeAgent}</span>

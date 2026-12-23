@@ -1,4 +1,7 @@
 //! Zustand workspace store driving the T3 Code Agent Web UI over the cursor-byok remote WebSocket.
+import { linkCommentFork, promoteDraftComments } from "./comments";
+import { reviewReference } from "~/lib/conversation";
+import {contextDivider,conversationText} from "~/lib/conversation";
 import { create } from "zustand";
 
 import { detectLocale, getCopy, saveLocale, type Locale } from "~/lib/i18n";
@@ -25,6 +28,7 @@ import {
 } from "~/lib/theme";
 import {
   browserId,
+  sideWorkspace,
   cancelApproval as cancelPendingApproval,
   pairBrowser,
   pollApproval,
@@ -252,7 +256,8 @@ interface RemoteStoreState {
   toggleFolder: (workspaceId: string) => void;
 
   selectSession: (sessionId: string, source?: ActivePlace) => void;
-  startDraft: (workspaceId: string, agent?: string) => void;
+  branchConversation:(commentId?: string)=>void;
+  startDraft: (workspaceId: string, agent?: string, conversation?:Extract<ActivePlace,{kind:"draft"}>["conversation"]) => void;
   updateDraftOptions: (patch: { agent?: string; worktree?: boolean; branch?: string | null }) => void;
   setDraftText: (key: string, text: string) => void;
 
@@ -284,6 +289,7 @@ interface RemoteStoreState {
 
 export function placeKey(place: ActivePlace | null): string {
   if (!place) return "none";
+  if(place.kind==="draft" && place.conversation)return "conversation:"+place.conversation.source+(place.conversation.commentId ? ":"+place.conversation.commentId : "");
   return place.kind === "session" ? `session:${place.session}` : `draft:${place.workspace}:${place.agent}`;
 }
 
@@ -497,7 +503,7 @@ export const useRemoteStore = create<RemoteStoreState>((set, get) => {
             activePlace?.kind === "draft" &&
             activePlace.workspace === payload.draft;
           const transitionedFromDraft =
-            Boolean(payload.session) && activePlace?.kind === "draft";
+            Boolean(payload.session) && activePlace?.kind === "draft" && (!activePlace.conversation || get().rows.some(r=>r.status==="sending") && payload.session!==activePlace.conversation.source);
 
           if (!matchesSession && !matchesDraft && !transitionedFromDraft) {
             continue;
@@ -590,6 +596,11 @@ export const useRemoteStore = create<RemoteStoreState>((set, get) => {
                 const overview = raw as unknown as OverviewPayload;
                 const prevPlace = get().place;
                 set({ overview, gate: "ready" });
+                const side = sideWorkspace();
+                if (side && !prevPlace) {
+                  if (overview.workspaces.some(w => w.id === side)) get().startDraft(side);
+                  return;
+                }
                 if (pendingInitialSessionId) {
                   const wanted = pendingInitialSessionId;
                   const exists = overview.workspaces.some((w) =>
@@ -748,7 +759,18 @@ export const useRemoteStore = create<RemoteStoreState>((set, get) => {
       }
     },
 
-    startDraft: (workspaceId, preferredAgent) => {
+    branchConversation:(commentId)=>{
+      const {place,chat,overview,rows,loadingThread,online,startDraft}=get();
+      if(place?.kind!=="session"||!place.workspace||loadingThread||!online)return;
+      const agent=chat?.agent??place.agent??"cursor";
+      if(!projectAgents(overview,place.workspace).includes(agent))return;
+      const text=conversationText(rows);
+      if(!text && !commentId)return;
+      const title=workspaceOfSession(overview,place.session)?.chats.find(c=>c.id===place.session)?.label||place.session;
+      startDraft(place.workspace,agent,{source:place.session,title,text,commentId});
+    },
+
+    startDraft: (workspaceId, preferredAgent, conversation) => {
       const current = get();
       if (current.place?.kind === "session" && (current.rows.length > 0 || current.chat)) {
         cacheThread(current.place.session, {
@@ -767,6 +789,7 @@ export const useRemoteStore = create<RemoteStoreState>((set, get) => {
         kind: "draft",
         workspace: workspaceId,
         agent,
+        conversation,
         worktree: false,
         branch: null,
       };
@@ -815,9 +838,12 @@ export const useRemoteStore = create<RemoteStoreState>((set, get) => {
     },
 
     sendPrompt: async (text, images = []) => {
-      const trimmed = text.trim();
-      if (!trimmed && images.length === 0) return false;
       const key = placeKey(get().place);
+      const message = text.trim();
+      if (!message && images.length === 0) return false;
+      const origin=get().place;
+      const context=origin?.kind==="draft"?origin.conversation?.text:undefined;
+      const trimmed=context?message+contextDivider+context:message;
       const isRunning = Boolean(get().chat?.running);
       const optimisticKey = `sending:${Date.now()}`;
 
@@ -862,23 +888,10 @@ export const useRemoteStore = create<RemoteStoreState>((set, get) => {
         }
       }
 
-      if (!isRunning) {
-        set((s) => ({
-          rows: [
-            ...s.rows,
-            {
-              key: optimisticKey,
-              kind: "human",
-              status: "sending",
-              text: trimmed,
-              images: images.length || undefined,
-            },
-          ],
-          draftTextByKey: { ...s.draftTextByKey, [key]: "" },
-        }));
-      } else {
-        set((s) => ({ draftTextByKey: { ...s.draftTextByKey, [key]: "" } }));
-      }
+      set(s=>({
+        rows:isRunning?s.rows:[...s.rows,{key:optimisticKey,kind:"human",status:"sending",text:trimmed,images:images.length||undefined}],
+        draftTextByKey:{...s.draftTextByKey,[key]:""},
+      }));
 
       const cmd: Record<string, unknown> =
         imageIds.length > 0
@@ -891,9 +904,17 @@ export const useRemoteStore = create<RemoteStoreState>((set, get) => {
         );
         set((s) => ({
           rows: s.rows.filter((r) => r.key !== optimisticKey),
-          draftTextByKey: { ...s.draftTextByKey, [key]: trimmed },
+          draftTextByKey: { ...s.draftTextByKey, [key]: text },
         }));
         return false;
+      }
+      if (origin?.kind === "draft" && reply.type === "done" && reply.session) {
+        promoteDraftComments(key, reply.session);
+      }
+      const review = origin?.kind === "draft" ? origin.conversation : undefined;
+      if (review?.commentId && message.includes(reviewReference(review.commentId)) &&
+          reply.type === "done" && reply.session && reply.session !== review.source) {
+        linkCommentFork(review.source, review.commentId, reply.session);
       }
       const current = get().place;
       if (reply.type === "done" && reply.session && current && placeKey(current) === key &&

@@ -94,7 +94,7 @@ pub fn asset(content_type: &'static str, body: &'static [u8], desktop: bool) -> 
                 header::CONTENT_SECURITY_POLICY,
                 format!(
                     "default-src 'none'; script-src 'self'; manifest-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; connect-src {connect}; \
-                 base-uri 'none'; form-action 'none'; frame-ancestors {ancestors}"
+                 frame-src {ancestors}; base-uri 'none'; form-action 'none'; frame-ancestors {ancestors}"
                 ),
             ),
         ],

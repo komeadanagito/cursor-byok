@@ -1,4 +1,4 @@
-//! T3 Code NoProjectsHero and DraftHeroHeadline views styled with QueryOne typography and pills.
+//! T3 Code NoProjectsHero and DraftHeroHeadline views styled with QueryOne typography and a segmented agent picker.
 import { FolderIcon, MessageSquareDashedIcon, PlusIcon, SearchIcon } from "lucide-react";
 
 import { AgentIcon } from "~/components/brand/AgentIcon";
@@ -29,7 +29,7 @@ export function NoProjectsHero() {
           {hasProjects ? copy.selectThreadDesc : copy.heroDesc}
         </EmptyDescription>
 
-        <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
+        <div className="mt-6 inline-flex max-w-full flex-wrap items-center justify-center gap-1 rounded-xl border border-border/70 bg-secondary/75 p-1.5">
           {hasProjects ? (
             <Button size="pill" onClick={() => setCommandPaletteOpen(true)}>
               <SearchIcon className="size-3.5" />
@@ -72,7 +72,7 @@ export function DraftHero() {
 
   return (
     <div className="q-fade-up flex flex-1 flex-col items-center justify-center px-6 text-center">
-      <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1 text-xs font-medium text-muted-foreground">
+      <div className="mb-3 inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
         <FolderIcon className="size-3.5" />
         <span>{workspace ? workspaceTitle(workspace) : place.workspace}</span>
       </div>
@@ -82,23 +82,25 @@ export function DraftHero() {
       </h1>
       <p className="mt-2 text-sm text-muted-foreground">{copy.draftSubtitle}</p>
 
-      {agents.length > 1 ? (
-        <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
+      {agents.length > 0 ? (
+        <div className="mt-6 inline-flex max-w-full flex-wrap items-center justify-center gap-1 rounded-xl border border-border/70 bg-secondary/75 p-1">
           {agents.map((agentId) => {
             const active = place.agent === agentId;
             return (
               <button
                 key={agentId}
                 type="button"
+                aria-label={copy.agents[agentId] ?? agentId}
+                aria-pressed={active}
                 onClick={() => updateDraftOptions({ agent: agentId })}
                 className={cn(
-                  "inline-flex cursor-pointer items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-all duration-150 active:scale-[0.97]",
+                  "inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg px-3.5 text-[13px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring",
                   active
-                    ? "border-primary bg-primary text-primary-foreground shadow-xs"
-                    : "border-border bg-card text-foreground hover:bg-accent",
+                    ? "bg-card text-foreground shadow-sm ring-1 ring-border/60"
+                    : "text-muted-foreground hover:bg-card/60 hover:text-foreground",
                 )}
               >
-                <AgentIcon agent={agentId} className={cn(active && "text-current")} />
+                <AgentIcon agent={agentId} className="size-4" />
                 <span>{copy.agents[agentId] ?? agentId}</span>
               </button>
             );

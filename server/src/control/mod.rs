@@ -304,6 +304,7 @@ pub fn api_router(service: ControlService) -> Router {
         .route("/__byok-api__/api/remote/environments",get(remote::environments))
         .route("/__byok-api__/api/remote/pairing/{id}",axum::routing::delete(remote::revoke_pairing))
         .route("/__byok-api__/api/remote/approvals/{id}",post(remote::decide_approval))
+        .route("/__byok-api__/api/remote/lan", post(remote::lan_pair))
         .route("/__byok-api__/api/remote/pairing", post(remote::pair))
         .route(
             "/__byok-api__/api/remote/devices/{id}",

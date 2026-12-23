@@ -26,6 +26,7 @@ pub(super) const MAX_FILE_BYTES: u64 = 256 * 1024;
 
 pub(super) enum Operation {
     Search(String),
+    Children(String),
     Preview(String),
 }
 
@@ -73,7 +74,18 @@ fn read(root: &Path, operation: Operation, grant: &CancellationToken) -> Option<
     {
         return None;
     }
+    let folder = match &operation {
+        Operation::Children(path) => {
+            if path.len() > MAX_PATH_BYTES || (!path.is_empty() && !path.split('/').all(valid_name))
+            {
+                return None;
+            }
+            Some(path.as_str())
+        }
+        _ => None,
+    };
     let mut search = match &operation {
+        Operation::Children(_) => Some(Search::default()),
         Operation::Search(query) => Some(Search::new(query)?),
         Operation::Preview(path) => {
             if path.len() > MAX_PATH_BYTES || !path.split('/').all(valid_name) {
@@ -88,6 +100,7 @@ fn read(root: &Path, operation: Operation, grant: &CancellationToken) -> Option<
     };
     let mut scan = Scan {
         grant,
+        folder,
         deadline: Instant::now() + SCAN_TIME,
         visits: 0,
         incomplete: false,
@@ -127,6 +140,7 @@ fn generated(name: &str) -> bool {
 
 struct Scan<'a> {
     grant: &'a CancellationToken,
+    folder: Option<&'a str>,
     deadline: Instant,
     visits: usize,
     incomplete: bool,
@@ -211,6 +225,23 @@ impl Scan<'_> {
             if self.ignored(&path, entry.directory) {
                 continue;
             }
+            if let Some(folder) = self.folder {
+                if prefix == folder {
+                    self.search
+                        .as_mut()
+                        .unwrap()
+                        .consider(path, entry.directory);
+                    continue;
+                }
+                if !entry.directory
+                    || !(path == folder
+                        || folder
+                            .strip_prefix(&path)
+                            .is_some_and(|rest| rest.starts_with('/')))
+                {
+                    continue;
+                }
+            }
             if entry.directory {
                 if self.rules.len() >= MAX_DEPTH {
                     self.incomplete = true;
@@ -228,6 +259,9 @@ impl Scan<'_> {
                 }
             } else if wanted.is_some() && tail.is_none() {
                 return Ok(preview::read(dir.file(name)?, &path));
+            }
+            if self.folder.is_some() {
+                break;
             }
             if let Some(search) = self.search.as_mut() {
                 search.consider(path, entry.directory);

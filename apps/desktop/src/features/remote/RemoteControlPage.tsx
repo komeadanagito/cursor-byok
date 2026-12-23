@@ -13,7 +13,7 @@ import { Card } from "../../shared/ui/Card";
 import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
 import { Icon } from "../../shared/ui/Icon";
 import { Modal } from "../../shared/ui/Modal";
-import { claudeIcon, openAiIcon, qrCodeIcon } from "../../shared/ui/icons";
+import { claudeIcon, openAiIcon, qrCodeIcon, refreshIcon } from "../../shared/ui/icons";
 import { Switch } from "../../shared/ui/Switch";
 import { AccessLink, Countdown } from "./AccessLink";
 import { ApprovalRow, ConnectedClientListRow, PairingLinkListRow } from "./AuthorizedClients";
@@ -35,6 +35,7 @@ function RemoteAccess() {
   const machines = useCloudEnvironments(status?.web_tunnel);
   const [confirming, setConfirming] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
+  const [lan, setLan] = useState(false);
   const enabled = status?.enabled ?? false;
   const turn = (next: boolean) => update(() => api.setRemote(next));
   const controls = { busy, update };
@@ -63,7 +64,14 @@ function RemoteAccess() {
         <Switch label={t("开启手机遥控")} checked={enabled} disabled={busy}
           onChange={next => next ? setConfirming(true) : void turn(false)} />
       </div>
-      <AgentStatus status={status} />
+      <AgentStatus status={status} refresh={() => void update(api.remote)} busy={busy} />
+      {enabled && <div className={styles.lanRow}>
+        <Button className={styles.lanButton} disabled={busy} onClick={() => void openQrModal(true)}>
+          <Icon icon={qrCodeIcon} size="1.25em" />
+          {status.lan_url ? t("局域网已开启 · 扫码配对") : t("局域网配对")}
+        </Button>
+        <small>{t("同一 Wi-Fi 下用手机浏览器扫码，无需登录。HTTP 未加密，仅限可信网络。关闭手机遥控即可停止。")}</small>
+      </div>}
     </Card> });
 
     if (pairing) sections.push({ key: `pairing:${pairing.id}`, estimatedHeight: pairing.web ? 248 : 104,
@@ -90,10 +98,13 @@ function RemoteAccess() {
     sections.push({ key: "loading", estimatedHeight: 76, content: <Card className={styles.item} role="status">{t("加载中…")}</Card> });
   }
 
-  const openQrModal = () => {
-    setQrOpen(true);
-    if (!activePair?.web) void pair();
-  };
+  async function openQrModal(local: boolean) {
+    const origin = local ? status?.lan_url : status?.web_tunnel.url;
+    if (activePair?.web?.link.startsWith(`${origin}/#`) || await pair(local)) {
+      setLan(local);
+      setQrOpen(true);
+    }
+  }
 
   return <>
     <PageActions>
@@ -104,7 +115,7 @@ function RemoteAccess() {
         disabled={!status || !canPair(status) || busy}
         title={t("扫码配对")}
         aria-label={t("扫码配对")}
-        onClick={openQrModal}
+        onClick={() => void openQrModal(false)}
       >
         <Icon icon={qrCodeIcon} size="1.25em" />
       </button>
@@ -117,8 +128,8 @@ function RemoteAccess() {
       title={t("扫码配对")}
       closeLabel={t("关闭")}
       onClose={() => setQrOpen(false)}
-      secondaryAction={status && canPair(status) ? (
-        <Button disabled={busy} onClick={() => void pair()}>{t("刷新二维码")}</Button>
+      secondaryAction={status && (lan || canPair(status)) ? (
+        <Button disabled={busy} onClick={() => void pair(lan)}>{t("刷新二维码")}</Button>
       ) : undefined}
     >
       <div className={styles.qrModal}>
@@ -130,7 +141,7 @@ function RemoteAccess() {
               alt={t("配对二维码")}
             />
             <div className={styles.actions}>
-              <strong>{t("用手机 App 扫码即可连接")}</strong>
+              <strong>{lan ? t("请用手机浏览器扫码") : t("用手机 App 扫码即可连接")}</strong>
               <small className={styles.expiry}><Countdown deadline={activePair.expires_at_ms} /></small>
             </div>
             <small className={styles.qrHint}>
@@ -158,7 +169,7 @@ function RemoteAccess() {
   </>;
 }
 
-function AgentStatus({ status }: { status: RemoteStatus }) {
+function AgentStatus({ status, refresh, busy }: { status: RemoteStatus; refresh: () => void; busy: boolean }) {
   const tools = [
     { label: "Grok Build", src: cursorIcon, ready: status.cursor, connected: true },
     { label: "Claude Code", icon: claudeIcon, ready: status.agents.some(a => a.id === "claude_code" && a.available) },
@@ -170,9 +181,15 @@ function AgentStatus({ status }: { status: RemoteStatus }) {
       <Icon icon={tool.icon} src={tool.src} size="1.55em" />
       <div className={styles.details}>
         <strong>{tool.label}</strong>
-        <span className={styles.state} data-state={tool.ready ? "online" : "idle"}>
-          {tool.connected ? (tool.ready ? t("已连接") : t("未连接")) : (tool.ready ? t("已就绪") : t("未安装"))}
-        </span>
+        {tool.connected && !tool.ready ? (
+          <button type="button" className={styles.state} disabled={busy} onClick={refresh}
+            aria-label={t("刷新连接")} title={t("刷新连接")}>
+            {t("未连接")}
+            <Icon icon={refreshIcon} size="1.2em" />
+          </button>
+        ) : <span className={styles.state} data-state={tool.ready ? "online" : "idle"}>
+          {tool.connected ? t("已连接") : (tool.ready ? t("已就绪") : t("未安装"))}
+        </span>}
       </div>
     </div>)}
   </div>;

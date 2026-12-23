@@ -588,3 +588,10 @@
     transition-duration: 0.001ms !important;
   }
 }
+
+::highlight(comment-source) {
+  background-color: rgb(250 190 44 / 34%);
+}
+::highlight(saved-review) { background-color: rgb(250 190 44 / 30%); }
+.review-selecting::selection, .review-selecting *::selection { background-color: transparent; }
+::highlight(review-target) { background-color: rgba(62, 141, 246, .22); }

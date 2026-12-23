@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type PairingLink, type RemoteStatus } from "../../shared/api";
 import { useMessage } from "../../shared/ui/message";
-import { activePairing, canPair } from "./remoteAccess";
+import { activePairing, canPair, canPairLan } from "./remoteAccess";
 
 export type UpdateRemote = (action: () => Promise<RemoteStatus>) => Promise<boolean>;
 
@@ -128,11 +128,18 @@ export function useRemoteControl() {
     }
   }, [apply, message, refresh]);
 
-  const pair = () => status && canPair(status) && update(async () => {
-    const link = await api.pairRemote();
-    setCredential(link);
-    return { ...status, pairing: { id: link.id, expires_at_ms: link.expires_at_ms } };
-  });
+  const pair = async (lan = false) => {
+    if (!status || !(lan ? canPairLan(status) : canPair(status))) return false;
+    return update(async () => {
+      const link = await (lan ? api.pairLan() : api.pairRemote());
+      setCredential(link);
+      return {
+        ...status,
+        lan_url: lan ? new URL(link.web.link).origin : status.lan_url,
+        pairing: { id: link.id, expires_at_ms: link.expires_at_ms },
+      };
+    });
+  };
 
   return { status, error, busy, update, refresh, pair, credential };
 }

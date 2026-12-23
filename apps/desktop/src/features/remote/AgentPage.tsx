@@ -9,7 +9,8 @@ import { chevronLeftIcon, qrCodeIcon } from "../../shared/ui/icons";
 import { Modal } from "../../shared/ui/Modal";
 import { useMessage } from "../../shared/ui/message";
 import { AccessLink, Countdown } from "./AccessLink";
-import { canPair } from "./remoteAccess";
+import { canPair, canPairLan } from "./remoteAccess";
+import { connectWorkspaceTools } from "./workspaceTools";
 import styles from "./AgentPage.module.scss";
 
 export function AgentPage() {
@@ -40,17 +41,23 @@ export function AgentPage() {
       }
     };
     host.addEventListener("choose-project", receive);
-    return () => host.removeEventListener("choose-project", receive);
+    const disconnect = "__TAURI_INTERNALS__" in window ? connectWorkspaceTools(host, message) : null;
+    return () => {
+      host.removeEventListener("choose-project", receive);
+      disconnect?.();
+    };
   }, [message]);
 
-  const loadQrPairing = async () => {
+  const [lan, setLan] = useState(false);
+  const loadQrPairing = async (local = false) => {
+    setLan(local);
     setQrBusy(true);
     setQrError(null);
     try {
       const status = await api.remote();
       setQrStatus(status);
-      if (canPair(status)) {
-        const link = await api.pairRemote();
+      if (local ? canPairLan(status) : canPair(status)) {
+        const link = await (local ? api.pairLan() : api.pairRemote());
         setPairing(link);
       } else {
         setPairing(null);
@@ -75,7 +82,7 @@ export function AgentPage() {
   };
 
   const qrReady = Boolean(pairing?.web);
-  const needsSetup = Boolean(qrStatus && !canPair(qrStatus));
+  const needsSetup = Boolean(qrStatus && !qrReady && !canPair(qrStatus));
 
   return <>
     <div className={styles.controls}>
@@ -104,7 +111,7 @@ export function AgentPage() {
       onSubmit={needsSetup ? () => { closeQr(); navigate("/remote"); } : undefined}
       submitLabel={needsSetup ? t("前往手机遥控设置") : undefined}
       secondaryAction={qrReady ? (
-        <Button disabled={qrBusy} onClick={() => void loadQrPairing()}>{t("刷新二维码")}</Button>
+        <Button disabled={qrBusy} onClick={() => void loadQrPairing(lan)}>{t("刷新二维码")}</Button>
       ) : undefined}
     >
       <div className={styles.qrModal}>
@@ -118,7 +125,7 @@ export function AgentPage() {
               alt={t("配对二维码")}
             />
             <div className={styles.qrMeta}>
-              <strong>{t("用手机 App 扫码即可连接")}</strong>
+              <strong>{lan ? t("请用手机浏览器扫码") : t("用手机 App 扫码即可连接")}</strong>
               <small><Countdown deadline={pairing.expires_at_ms} /></small>
             </div>
             <p className={styles.qrHint}>
@@ -128,13 +135,17 @@ export function AgentPage() {
               <AccessLink value={pairing.web.link} label={t("复制配对链接")} />
             </div>
           </>
-        ) : needsSetup ? (
-          <p className={styles.qrHint}>
-            {t("请先在「手机遥控」开启遥控并连接中继账号，随后即可生成扫码配对二维码。")}
-          </p>
         ) : qrError ? (
           <p className={styles.qrError} role="alert">{qrError}</p>
+        ) : needsSetup && !qrStatus?.enabled ? (
+          <p className={styles.qrHint}>{t("请先在「手机遥控」开启遥控。")}</p>
         ) : null}
+        {canPairLan(qrStatus) && (!lan || !qrReady) && <>
+          <Button disabled={qrBusy} onClick={() => void loadQrPairing(true)}>
+            <Icon icon={qrCodeIcon} size="1.2em" />{t("局域网配对")}
+          </Button>
+          <p className={styles.qrHint}>{t("同一 Wi-Fi 下用手机浏览器扫码，无需登录。HTTP 未加密，仅限可信网络。关闭手机遥控即可停止。")}</p>
+        </>}
       </div>
     </Modal>
   </>;

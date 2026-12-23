@@ -135,8 +135,13 @@ impl Overview {
     }
 
     pub fn has_workspace(&self, path: &str) -> bool {
-        let open = self.open.as_ref();
-        open.is_some_and(|open| open.workspaces.iter().any(|known| known == path))
+        self.open.as_ref().is_some_and(|open| {
+            open.workspaces.iter().any(|known| known == path)
+                || open.sessions.values().any(|session| {
+                    session.parent.is_none()
+                        && workspace_path(session.workspace.as_ref()) == Some(path)
+                })
+        })
     }
 
     /// The open workspaces of this computer, for what may be read through it:
@@ -798,5 +803,27 @@ mod tests {
         keep(&mut sessions, session(Some("Renamed"), Some(200), None));
         assert_eq!(sessions["s"].title.as_deref(), Some("Renamed"));
         assert_eq!(updated_ms(&sessions["s"]), 200_000);
+    }
+
+    #[test]
+    fn local_cursor_sessions_allow_new_chats_before_the_workspace_list_catches_up() {
+        let session = pb::AgentHostSession {
+            workspace: Some(pb::AgentHostWorkspace {
+                workspace_paths: vec!["/repo".into()],
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let mut overview = Overview {
+            open: Some(Open {
+                sessions: BTreeMap::from([("existing".into(), session)]),
+                ..Default::default()
+            }),
+        };
+        assert_eq!(overview.view()["workspaces"][0]["cursor"], true);
+        assert!(overview.has_workspace("/repo"));
+        assert!(!overview.has_workspace("/other"));
+        overview.open.as_mut().unwrap().sessions.clear();
+        assert!(!overview.has_workspace("/repo"));
     }
 }

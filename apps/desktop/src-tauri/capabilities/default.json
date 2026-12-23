@@ -8,7 +8,7 @@
       "http://localhost:*"
     ]
   },
-  "windows": ["main"],
+  "webviews": ["main"],
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",
@@ -19,6 +19,8 @@
     "core:app:allow-set-dock-visibility",
     "allow-open-terminal-with-command",
     "allow-choose-agent-folder",
+    "allow-workspace-terminal",
+    "allow-workspace-browser",
     "allow-check-portable-update",
     "allow-install-portable-update",
     "clipboard-manager:allow-write-text",
